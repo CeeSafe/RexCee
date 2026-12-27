@@ -1,0 +1,431 @@
+// The system's calls that lib/std has not: Unix sockets, poll and pseudo-terminals. All of RexCee's `unsafe` is here.
+// Written after ceessh's unix/src/libc.cee and terminal.cee.
+
+@header(
+    "errno.h", "fcntl.h", "poll.h", "signal.h", "stdlib.h", "sys/ioctl.h", "sys/socket.h", "sys/stat.h",
+    "sys/syscall.h", "sys/un.h", "sys/wait.h", "termios.h", "unistd.h",
+)
+extern "C" {
+    struct sockaddr;
+    struct pollfd;
+    static errno: i32;
+    const EINTR: i32;
+    const EAGAIN: i32;
+    const O_NONBLOCK: i32;
+    const O_RDWR: i32;
+    const O_NOCTTY: i32;
+    const F_GETFL: i32;
+    const F_SETFL: i32;
+    const F_SETFD: i32;
+    const FD_CLOEXEC: i32;
+    const POLLIN: i32;
+    const POLLOUT: i32;
+    const POLLHUP: i32;
+    const POLLERR: i32;
+    const AF_UNIX: i32;
+    const SOCK_STREAM: i32;
+    const WNOHANG: i32;
+    const SIGHUP: i32;
+    const SIGKILL: i32;
+    const SIGPIPE: i32;
+    const SYS_ioctl: isize;
+    const TIOCSWINSZ: usize;
+    const TIOCSCTTY: usize;
+    @cvalue("sizeof(struct pollfd)")
+    const POLLFD_SIZE: usize = 8;
+    @cvalue("sizeof(struct winsize)")
+    const WINSIZE_SIZE: usize = 8;
+
+    fn read(fd: i32, buffer: *mut void, count: usize) -> isize;
+    fn write(fd: i32, buffer: *void, count: usize) -> isize;
+    fn close(fd: i32) -> i32;
+    fn dup(from: i32) -> i32;
+    fn dup2(from: i32, to: i32) -> i32;
+    fn fcntl(fd: i32, command: i32, ...) -> i32;
+    fn open(path: *CChar, flags: i32, ...) -> i32;
+    @cname("_exit")
+    fn leave(status: i32);
+    fn socket(family: i32, kind: i32, protocol: i32) -> i32;
+    fn bind(fd: i32, address: *sockaddr, length: u32) -> i32;
+    fn connect(fd: i32, address: *sockaddr, length: u32) -> i32;
+    fn listen(fd: i32, backlog: i32) -> i32;
+    fn accept(fd: i32, address: *mut sockaddr, length: *mut u32) -> i32;
+    fn fork() -> i32;
+    fn setsid() -> i32;
+    fn execve(path: *CChar, arguments: **mut CChar, environment: **mut CChar) -> i32;
+    fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+    fn kill(pid: i32, signal: i32) -> i32;
+    fn chdir(path: *CChar) -> i32;
+    fn signal(number: i32, handler: extern "C" fn(i32)) -> extern "C" fn(i32);
+    fn posix_openpt(flags: i32) -> i32;
+    fn grantpt(fd: i32) -> i32;
+    fn unlockpt(fd: i32) -> i32;
+    fn ptsname(fd: i32) -> *mut CChar;
+    fn tcgetpgrp(fd: i32) -> i32;
+    // The count's type is each system's own, and a C name can be declared only once: so `ppoll` on Linux.
+    struct timespec;
+    @cfg("target.linux")
+    fn ppoll(entries: *mut pollfd, count: usize, timeout: *timespec, mask: *void) -> i32;
+    @cfg("!target.linux")
+    fn poll(entries: *mut pollfd, count: u32, timeout: i32) -> i32;
+    // On Linux through `syscall`: its second argument is a `long` in glibc and an `int` in musl.
+    @cfg("target.linux")
+    fn syscall(number: isize, ...) -> isize;
+    @cfg("!target.linux")
+    fn ioctl(fd: i32, request: usize, ...) -> i32;
+}
+
+@cfg("target.macos")
+@header("libproc.h")
+extern "C" {
+    fn proc_name(pid: i32, buffer: *mut void, size: u32) -> i32;
+    fn proc_pidinfo(pid: i32, flavor: i32, argument: u64, buffer: *mut void, size: i32) -> i32;
+}
+
+fn both(a: i32, b: i32) -> i32 => truncate<i32>(truncate<u32>(a) | truncate<u32>(b));
+
+/// `struct pollfd`.
+@repr(C)
+struct PollEntry {
+    fd: i32;
+    events: i16;
+    ready: i16;
+}
+
+/// What is waited for, all at once.
+public struct Waits {
+    entries: Vector<PollEntry>;
+
+    public fn create() -> Waits => Waits { entries: Vector<PollEntry>.create() };
+
+    public fn clear(borrow mut this) { this.entries.clear(); }
+
+    /// Its place, to ask for after the wait.
+    public fn add(borrow mut this, fd: borrow Fd, reads: bool, writes: bool) -> usize {
+        let events = both(if (reads) POLLIN else 0, if (writes) POLLOUT else 0);
+        this.entries.push(PollEntry { fd: fd.n, events: truncate<i16>(events), ready: 0 });
+        return this.entries.length - 1;
+    }
+
+    /// Waits until something is ready, or so many milliseconds.
+    /// Safety: `PollEntry` has `struct pollfd`'s layout; the pointer and the count are the vector's, and `most` is a
+    /// `struct timespec` of a 64-bit system.
+    public fn wait(borrow mut this, timeout: i32) {
+        let n = this.entries.length;
+        let at = this.entries.viewMut().ptr as *mut void as *mut pollfd;
+        if (cfg("target.linux")) {
+            let most = [(timeout / 1000) as i64, (timeout % 1000) as i64 * 1000000];
+            unsafe { ppoll(at, n, borrow most[0] as *i64 as *timespec, 0 as *void); }
+        } else {
+            unsafe { poll(at, truncate<u32>(n), timeout); }
+        }
+    }
+
+    fn has(borrow this, place: usize, what: i32) -> bool =>
+        (truncate<u16>(this.entries[place].ready) & truncate<u16>(what)) != 0;
+
+    /// It can be read, or has ended, which reading tells.
+    public fn reads(borrow this, place: usize) -> bool => this.has(place, both(POLLIN, both(POLLHUP, POLLERR)));
+    public fn writes(borrow this, place: usize) -> bool => this.has(place, POLLOUT);
+}
+
+public enum Transfer {
+    /// So many bytes; 0 from a read is the end.
+    Moved(usize),
+    /// Nothing now.
+    Later,
+    Failed,
+}
+
+/// A descriptor this program owns. No call on it waits, and started programs do not get it.
+public struct Fd {
+    n: i32;
+
+    /// Safety: the descriptor is this value's alone.
+    drop { if (this.n >= 0) { unsafe { close(this.n); } } }
+
+    /// Safety: these requests take and give integers.
+    fn own(n: i32) -> Fd {
+        unsafe {
+            fcntl(n, F_SETFD, FD_CLOEXEC);
+            fcntl(n, F_SETFL, both(fcntl(n, F_GETFL), O_NONBLOCK));
+        }
+        return Fd { n: n };
+    }
+
+    /// Another descriptor of the same connection: so that one thread reads while another writes. Null when the system has
+    /// none to give.
+    /// Safety: the new number is the new value's alone.
+    public fn twin(borrow this) -> Fd? {
+        let n = unsafe { dup(this.n) };
+        return if (n < 0) null else Some(Fd.own(n));
+    }
+
+    /// Safety: the slice is that many writable bytes for the call; `errno` is this thread's own.
+    public fn read(borrow this, into: SliceMut<u8>) -> Transfer {
+        let n = unsafe { read(this.n, into.ptr as *mut void, into.length) };
+        return moved(n);
+    }
+
+    /// Safety: the slice is that many readable bytes for the call.
+    public fn write(borrow this, bytes: Slice<u8>) -> Transfer {
+        let n = unsafe { write(this.n, bytes.ptr as *void, bytes.length) };
+        return moved(n);
+    }
+}
+
+/// Safety: `errno` is this thread's own.
+fn moved(n: isize) -> Transfer {
+    if (n >= 0) { return Transfer.Moved(truncate<usize>(n)); }
+    let e = unsafe { errno };
+    return if (e == EAGAIN || e == EINTR) Transfer.Later else Transfer.Failed;
+}
+
+/// `struct sockaddr_un` with a path; null when that is too long.
+struct UnixAddress {
+    words: [u64; 16];
+    length: u32;
+
+    /// Safety: the bytes are the words' own, of which there are 128.
+    fn of(path: StringView) -> UnixAddress? {
+        let text = path.bytes();
+        if (text.length == 0 || text.length > 103) { return null; }
+        var made = UnixAddress { words: [0u64; 16], length: truncate<u32>(text.length) + 3 };
+        let to: SliceMut<u8> = unsafe { SliceMut.fromRaw(borrow mut made.words[0] as *mut u64 as *mut u8, 128) };
+        if (cfg("target.linux")) {
+            to[0] = truncate<u8>(AF_UNIX);
+        } else {
+            to[0] = truncate<u8>(made.length);
+            to[1] = truncate<u8>(AF_UNIX);
+        }
+        for (i in 0..text.length) { to[2 + i] = text[i]; }
+        return Some(made);
+    }
+
+    fn ptr(borrow this) -> *sockaddr => borrow this.words[0] as *u64 as *sockaddr;
+}
+
+public enum SocketError {
+    BadPath,
+    Refused,
+}
+
+/// A connection to the server at `path`.
+/// Safety: the address lives through the call, and has the length that is given.
+public fn connectTo(path: StringView) -> Result<Fd, SocketError> {
+    let address = UnixAddress.of(path) ?? { return Err(SocketError.BadPath); };
+    let n = unsafe { socket(AF_UNIX, SOCK_STREAM, 0) };
+    if (n < 0) { return Err(SocketError.Refused); }
+    let connected = unsafe { connect(n, address.ptr(), address.length) } == 0;
+    let fd = Fd.own(n);
+    return if (connected) Ok(fd) else Err(SocketError.Refused);
+}
+
+/// Listens at `path`, where no file may be. Its folder is what keeps others out.
+/// Safety: as `connectTo`.
+public fn listenAt(path: StringView) -> Result<Fd, SocketError> {
+    let address = UnixAddress.of(path) ?? { return Err(SocketError.BadPath); };
+    let n = unsafe { socket(AF_UNIX, SOCK_STREAM, 0) };
+    if (n < 0) { return Err(SocketError.Refused); }
+    let fd = Fd.own(n);
+    if (unsafe { bind(n, address.ptr(), address.length) } != 0) { return Err(SocketError.Refused); }
+    if (unsafe { listen(n, 64) } != 0) { return Err(SocketError.Refused); }
+    return Ok(fd);
+}
+
+/// The next client that waits, or null.
+/// Safety: no address is asked for.
+public fn acceptFrom(listener: borrow Fd) -> Fd? {
+    let n = unsafe { accept(listener.n, 0 as *mut sockaddr, 0 as *mut u32) };
+    return if (n < 0) null else Some(Fd.own(n));
+}
+
+/// Leaves the terminal and session this program was started from, and has writes to a gone client fail, not kill.
+/// Safety: SIG_IGN is 1 on every Unix, and is no function that is called.
+public fn becomeServer() {
+    unsafe {
+        setsid();
+        signal(SIGPIPE, 1usize as extern "C" fn(i32));
+    }
+}
+
+/// For a client: as `becomeServer`, but it stays where it is.
+/// Safety: as there.
+public fn ignoreBrokenPipes() { unsafe { signal(SIGPIPE, 1usize as extern "C" fn(i32)); } }
+
+// ---- pseudo-terminals ----------------------------------------------------------------------------------------------
+
+/// `struct winsize`.
+@repr(C)
+struct WindowSize {
+    rows: u16;
+    columns: u16;
+    width: u16;
+    height: u16;
+}
+
+/// Safety: `argument` is what `request` takes.
+unsafe fn control(fd: i32, request: usize, argument: *mut void) -> i32 {
+    if (cfg("target.linux")) {
+        return truncate<i32>(syscall(SYS_ioctl, fd as isize, request, argument));
+    } else {
+        return ioctl(fd, request, argument);
+    }
+}
+
+/// Safety: `WindowSize` has `struct winsize`'s layout.
+fn setSize(fd: i32, columns: usize, rows: usize) {
+    let size = WindowSize {
+        rows: saturatingTruncate<u16>(rows), columns: saturatingTruncate<u16>(columns), width: 0, height: 0,
+    };
+    unsafe { control(fd, TIOCSWINSZ, borrow size as *WindowSize as *void as *mut void); }
+}
+
+/// Texts for `execve`: each with a zero byte at its end, and the pointers to them with a null one.
+struct Texts {
+    texts: Vector<Vector<u8>>;
+    pointers: Vector<*mut CChar>;
+
+    fn of(from: Slice<String>) -> Texts {
+        var made = Texts { texts: Vector<Vector<u8>>.create(), pointers: Vector<*mut CChar>.create() };
+        for (i in 0..from.length) { made.texts.push(zeroEnded(from[i].view())); }
+        for (i in 0..made.texts.length) { made.pointers.push(made.texts[i].view().ptr as *CChar as *mut CChar); }
+        made.pointers.push(0 as *mut CChar);
+        return made;
+    }
+
+    /// It must not outlive this value.
+    fn ptr(borrow this) -> **mut CChar => this.pointers.view().ptr;
+}
+
+fn zeroEnded(text: StringView) -> Vector<u8> {
+    var bytes = Vector<u8>.create();
+    for (b in text.bytes()) { if (b != 0) { bytes.push(b); } }
+    bytes.push(0);
+    return bytes;
+}
+
+/// Our end of a pseudo-terminal, and the program at the other.
+public struct Pty {
+    public end: Fd;
+    process: i32;
+    /// Once its end was told; the number may be another program's then.
+    over: bool;
+
+    /// Starts a program in a new terminal. `arguments` begin with its own name; `environment` is all it gets, each
+    /// `NAME=value`. Null when the system refuses.
+    /// Safety: everything the child uses is made before `fork`, and it calls nothing that takes a lock; the texts live
+    /// until `execve`, or the parent's return. `ptsname`'s text is used at once.
+    public fn start(
+        program: StringView,
+        arguments: Slice<String>,
+        environment: Slice<String>,
+        folder: StringView,
+        columns: usize,
+        rows: usize,
+    ) -> Pty? {
+        let path = zeroEnded(program);
+        let place = zeroEnded(folder);
+        let root = zeroEnded("/");
+        let given = Texts.of(arguments);
+        let known = Texts.of(environment);
+        let n = unsafe { posix_openpt(both(O_RDWR, O_NOCTTY)) };
+        if (n < 0) { return null; }
+        let end = Fd.own(n);
+        if (unsafe { grantpt(n) } != 0 || unsafe { unlockpt(n) } != 0) { return null; }
+        let inner = unsafe { open(ptsname(n) as *CChar, both(O_RDWR, O_NOCTTY)) };
+        if (inner < 0) { return null; }
+        let theirs = Fd { n: inner };
+        unsafe { fcntl(inner, F_SETFD, FD_CLOEXEC); }
+        setSize(n, columns, rows);
+        let process = unsafe { fork() };
+        if (process < 0) { return null; }
+        if (process == 0) {
+            unsafe {
+                setsid();
+                control(theirs.n, TIOCSCTTY, 0 as *mut void);
+                for (k in 0i32..3) { dup2(theirs.n, k); }
+                // Every other descriptor of ours is closed by execve.
+                signal(SIGPIPE, 0usize as extern "C" fn(i32));
+                if (chdir(place.view().ptr as *CChar) != 0) { chdir(root.view().ptr as *CChar); }
+                execve(path.view().ptr as *CChar, given.ptr(), known.ptr());
+                leave(127);
+            }
+        }
+        return Some(Pty { end: end, process: process, over: false });
+    }
+
+    public fn processId(borrow this) -> i32 => this.process;
+
+    public fn resize(borrow this, columns: usize, rows: usize) { setSize(this.end.n, columns, rows); }
+
+    /// How the program ended, once: its status, or 1000 and the signal. Null while it runs.
+    /// Safety: only here is it waited for, so the number is still its own.
+    public fn ended(borrow mut this) -> i64? {
+        if (this.over) { return null; }
+        var status: i32 = 0;
+        let seen = unsafe { waitpid(this.process, borrow mut status as *mut i32, WNOHANG) };
+        if (seen == 0) { return null; }
+        if (seen < 0) {
+            if (unsafe { errno } == EINTR) { return null; }
+            this.over = true;
+            return Some(0);
+        }
+        this.over = true;
+        let word = truncate<u32>(status);
+        let by = word & 0x7F;
+        return Some(if (by == 0) ((word >> 8) & 0xFF) as i64 else 1000 + by as i64);
+    }
+
+    /// Hangs up, or kills, the program and those it started in its group.
+    /// Safety: the process was not waited for yet, so the group is still its own.
+    public fn stop(borrow this, force: bool) {
+        if (!this.over) { unsafe { kill(-this.process, if (force) SIGKILL else SIGHUP); } }
+    }
+
+    /// The number of the program that has the terminal now.
+    /// Safety: only numbers are passed.
+    fn front(borrow this) -> i32 {
+        let group = unsafe { tcgetpgrp(this.end.n) };
+        return if (group > 0) group else this.process;
+    }
+
+    /// The name of the program that has the terminal now, or "".
+    /// Safety: the buffer has the size that is given.
+    public fn frontName(borrow this) -> String {
+        let pid = this.front();
+        if (cfg("target.macos")) {
+            var name = [0u8; 256];
+            let n = unsafe { proc_name(pid, borrow mut name[0] as *mut u8 as *mut void, 256) };
+            if (n <= 0) { return String.create(); }
+            return String.from(StringView.fromUtf8(name[..truncate<usize>(n).min(256)]) ?? "");
+        } else {
+            let path = String.format($"/proc/{pid}/comm");
+            let Ok(var file) = File.open(path.view()) else { return String.create(); };
+            var name = [0u8; 64];
+            let Ok(n) = file.read(mut name[..]) else { return String.create(); };
+            return String.from((StringView.fromUtf8(name[..n]) ?? "").trim());
+        }
+    }
+
+    /// The folder that program is in, or "".
+    /// Safety: the buffer has the size that is given. `struct proc_vnodepathinfo` begins with the folder: 152 bytes of
+    /// what it is, then its path in 1024.
+    public fn frontFolder(borrow this) -> String {
+        let pid = this.front();
+        if (cfg("target.macos")) {
+            var words = [0u64; 294];
+            let at = borrow mut words[0] as *mut u64;
+            let n = unsafe { proc_pidinfo(pid, 9, 0, at as *mut void, 2352) };
+            if (n != 2352) { return String.create(); }
+            let bytes: Slice<u8> = unsafe { Slice.fromRaw(at as *u8, 2352) };
+            var end: usize = 152;
+            while (end < 1176 && bytes[end] != 0) { end += 1; }
+            return String.from(StringView.fromUtf8(bytes[152..end]) ?? "");
+        } else {
+            let path = String.format($"/proc/{pid}/cwd");
+            let Ok(found) = File.readSymbolicLink(path.view()) else { return String.create(); };
+            return String.from(StringView.fromUtf8(found.view().bytes()) ?? "");
+        }
+    }
+}

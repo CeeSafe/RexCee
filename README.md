@@ -1,0 +1,34 @@
+# RexCee
+
+A terminal multiplexer in pure CeeSafe. A server keeps the shells; a window and a command line show and steer them, and may
+come and go. It is modelled on the behaviour of the Rex app, without any of its code (docs/SPEC.md).
+
+    cd cli && ceesafec build      # out/rexcee
+    cd app && ceesafec build      # out/rexcee_app
+
+Either starts a server when none runs. The command line in short:
+
+    rexcee new -n work            # a session
+    rexcee run -- make test       # a command in a window of its own
+    rexcee split --way right      # beside the focused block
+    rexcee send --enter 'ls'      # types into a block
+    rexcee capture --trim         # what a block shows
+    rexcee ls
+
+Session, window and block are numbers, shown as `s2`, `w3` and `b1`, or labels.
+
+| Folder | What |
+|---|---|
+| model | sessions, windows, blocks and the layout of splits; no input or output |
+| wire | the socket, its frames, and the system's calls: the only `unsafe` |
+| server | the poll loop that keeps the terminals, and its methods |
+| cli | `rexcee` |
+| app | the window, with CeeUI |
+
+The dependencies are paths: `../ceesafe-editor` with its CeeUI submodule, and `../../CeeSafeLibs`. The server, the command line
+and the app use the editor's terminal. **ceesafe-editor is not public yet**, so without access to it only model and wire build.
+
+docs/PLAN.md says what is done and what is
+next, docs/PROTOCOL.md what goes over the socket, CEESAFE_FINDINGS.md what is missing in CeeSafe.
+
+Tests: `ceesafec test` in each folder, and `cli/tests/live.sh` for a real server with real shells.

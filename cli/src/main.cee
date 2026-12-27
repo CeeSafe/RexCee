@@ -1,0 +1,649 @@
+// The command line: `rexcee`. It asks the server, and starts that when there is none.
+
+import args;
+import json;
+import rex_model;
+import rex_server;
+import rex_wire;
+
+fn main() -> i32 {
+    ignoreBrokenPipes();
+    var words = Vector<StringView>.create();
+    for (i in 1..Process.argumentCount()) { words.push(Process.argument(i) ?? ""); }
+    let Ok(command) = commandLine() else {
+        Console.writeErrorLine("rexcee: not enough memory");
+        return 1;
+    };
+    // By itself it says what it can do.
+    if (words.length == 0) { words.push("--help"); }
+    let matches = match (command.parse(words[..])) {
+        Ok(m) => m,
+        Err(e) => {
+            if (e.isDisplay()) {
+                Console.write(e.describe());
+                return 0;
+            }
+            Console.writeError(e.describe());
+            return 2;
+        }
+    };
+    match (perform(matches)) {
+        Ok(status) => { return status; }
+        Err(why) => {
+            Console.writeError("rexcee: ");
+            Console.writeErrorLine(why.view());
+            return 1;
+        }
+    }
+}
+
+fn named(name: StringView, value: StringView, help: StringView) -> Arg => Arg.named(name).valueName(value).help(help);
+fn target() -> Arg => named("block", "BLOCK", "The block, by its number or label; yours if left out").short('b');
+fn sessionOption() -> Arg =>
+    named("session", "SESSION", "The session, by its number or name; yours if left out").short('s');
+fn flagOf(name: StringView, help: StringView) -> Arg => Arg.named(name).flag().help(help);
+
+/// What all that start a program take.
+fn starting(command: borrow mut Command) -> Result<void, ArgError> {
+    command.option(named("folder", "DIR", "The folder to start in").short('c'))?;
+    command.option(named("label", "LABEL", "The new block's label"))?;
+    command.option(flagOf("keep-open", "Keep the block when its program ends"))?;
+    command.option(flagOf("no-focus", "Leave the focus where it is"))?;
+    command.option(flagOf("json", "Write JSON"))?;
+    return command.argument(
+        Arg.named("command").many().trailing().help("The program and its arguments; a shell if left out"),
+    );
+}
+
+fn commandLine() -> Result<Command, ArgError> {
+    let ways = ["left", "right", "up", "down"];
+    var all = Command.create("rexcee", "Keeps terminals in sessions, windows and blocks.")?;
+    all.version(VERSION)?;
+
+    var new = Command.create("new", "Create a session")?;
+    new.option(named("name", "NAME", "The session's name").short('n'))?;
+    starting(mut new)?;
+    all.subcommand(new)?;
+
+    var list = Command.create("ls", "List the sessions, windows and blocks")?;
+    list.option(flagOf("json", "Write JSON"))?;
+    all.subcommand(list)?;
+
+    var run = Command.create("run", "Run a program in a new window")?;
+    run.option(sessionOption())?;
+    run.option(named("name", "NAME", "The window's name").short('n'))?;
+    run.option(flagOf("wait", "Wait for the program, and end as it does"))?;
+    starting(mut run)?;
+    all.subcommand(run)?;
+
+    var split = Command.create("split", "Run a program beside a block")?;
+    split.option(target())?;
+    split.option(named("way", "WAY", "Where the new block goes").choices(ways[..]).defaultValue("right"))?;
+    split.option(named("ratio", "PERCENT", "The new block's part").defaultValue("50"))?;
+    split.option(flagOf("wait", "Wait for the program, and end as it does"))?;
+    starting(mut split)?;
+    all.subcommand(split)?;
+
+    var send = Command.create("send", "Type text into a block")?;
+    send.option(target())?;
+    send.option(flagOf("enter", "Press Return after it"))?;
+    send.argument(Arg.named("text").required().help("The text, as it is"))?;
+    all.subcommand(send)?;
+
+    var keys = Command.create("send-key", "Press keys in a block")?;
+    keys.option(target())?;
+    keys.argument(Arg.named("keys").many().required().help("Such as enter, ctrl+c, alt+b, up or f5"))?;
+    all.subcommand(keys)?;
+
+    var capture = Command.create("capture", "Print what a block shows, and its past")?;
+    capture.option(target())?;
+    capture.option(flagOf("trim", "Without the empty lines at the end"))?;
+    all.subcommand(capture)?;
+
+    var wait = Command.create("wait", "Wait for a block's program, and end as it does")?;
+    wait.option(target())?;
+    all.subcommand(wait)?;
+
+    var focus = Command.create("focus", "Focus a block, or the one beside it")?;
+    focus.option(target())?;
+    focus.argument(Arg.named("way").choices(ways[..]).help("The one that way"))?;
+    all.subcommand(focus)?;
+
+    var zoom = Command.create("zoom", "Let a block fill its window, or no longer")?;
+    zoom.option(target())?;
+    zoom.option(flagOf("on", "Fill it"))?;
+    zoom.option(flagOf("off", "Fill it no longer").conflictsWith("on"))?;
+    all.subcommand(zoom)?;
+
+    var moving = Command.create("move", "Move a block beside another")?;
+    moving.option(target())?;
+    moving.argument(Arg.named("way").required().choices(ways[..]).help("The side it goes to"))?;
+    moving.argument(Arg.named("beside").required().help("The other block"))?;
+    all.subcommand(moving)?;
+
+    var swap = Command.create("swap", "Swap two blocks")?;
+    swap.option(target())?;
+    swap.argument(Arg.named("with").required().help("The other block"))?;
+    all.subcommand(swap)?;
+
+    var resize = Command.create("resize", "Move the edge of a block")?;
+    resize.option(target())?;
+    resize.argument(Arg.named("way").required().choices(ways[..]).help("Where the edge goes"))?;
+    resize.argument(Arg.named("percent").defaultValue("5").help("How far"))?;
+    all.subcommand(resize)?;
+
+    var rename = Command.create("rename", "Name a session, a window or a block")?;
+    rename.argument(Arg.named("what").required().help("Its number or name"))?;
+    rename.argument(Arg.named("name").required().help("The new name"))?;
+    all.subcommand(rename)?;
+
+    var close = Command.create("close", "Close a session, a window or a block, and end its programs")?;
+    close.argument(Arg.named("what").required().help("Its number or name"))?;
+    all.subcommand(close)?;
+
+    var events = Command.create("events", "Print the state as JSON with every change")?;
+    all.subcommand(events)?;
+
+    var api = Command.create("api", "Call a method of the server")?;
+    api.argument(Arg.named("method").required().help("Such as state.get"))?;
+    api.argument(Arg.named("params").defaultValue("{}").help("A JSON object"))?;
+    all.subcommand(api)?;
+
+    var server = Command.create("server", "Run or stop the server")?;
+    server.argument(Arg.named("what").required().choices(["run", "status", "stop"][..]))?;
+    all.subcommand(server)?;
+    return Ok(all);
+}
+
+/// A connection that waits for each answer.
+struct Caller {
+    link: Link;
+    next: u64;
+}
+
+fn text(what: StringView) -> String => String.from(what);
+
+/// Starts the server beside this program, which it outlives.
+fn startServer() -> Result<void, String> {
+    let Ok(own) = Process.executable() else { return Err(text("cannot find its own file")); };
+    var words = Vector<StringView>.create();
+    words.push("server");
+    words.push("run");
+    if (Process.spawn(own.view(), words, ChildOptions.quiet()).isErr()) { return Err(text("cannot start the server")); }
+    return Ok();
+}
+
+impl Caller {
+    fn open(starts: bool) -> Result<Caller, String> {
+        let path = socketPath() ?? { return Err(text("there is no folder for its socket")); };
+        var started = false;
+        let until = Timer.now() + 5000;
+        loop {
+            match (connectTo(path.view())) {
+                Ok(fd) => { return Ok(Caller { link: Link.over(fd), next: 1 }); }
+                Err(SocketError.BadPath) => { return Err(text("the socket's path is too long")); }
+                Err(SocketError.Refused) => {}
+            }
+            if (!starts) { return Err(text("no server runs")); }
+            if (!started) { startServer()?; }
+            started = true;
+            if (Timer.now() > until) { return Err(text("the server does not answer")); }
+            Thread.sleep(20);
+        }
+    }
+
+    /// The next message, however long it takes.
+    fn hear(borrow mut this) -> Result<JsonValue, String> {
+        var waits = Waits.create();
+        loop {
+            this.link.flush();
+            if (this.link.next() is Some(frame)) {
+                if (frame.kind != FrameKind.Message) { continue; }
+                return match (Json.parse(frame.bytes[..])) {
+                    Ok(v) => Ok(v),
+                    Err(_) => Err(text("the server's answer makes no sense")),
+                };
+            }
+            if (this.link.broken) { return Err(text("the server is gone")); }
+            waits.clear();
+            waits.add(this.link.fd, true, this.link.waiting() > 0);
+            waits.wait(60000);
+            this.link.fill();
+        }
+    }
+
+    fn call(borrow mut this, method: StringView, params: JsonValue) -> Result<JsonValue, String> {
+        let id = this.next;
+        this.next += 1;
+        this.link.send(request(id, method, params));
+        loop {
+            var answer = this.hear()?;
+            if (numberAt(answer, "id") != Some(id)) { continue; }
+            if (answer.get("error").isSome()) { return Err(text(textAt(answer, "error"))); }
+            return match (answer.asObjectMut()!.remove("result")) { Some(v) => Ok(v), null => Ok(JsonValue.object()) };
+        }
+    }
+
+    fn state(borrow mut this) -> Result<State, String> {
+        let value = this.call("state.get", JsonValue.object())?;
+        return match (State.fromJson(value)) {
+            Some(s) => Ok(s),
+            null => Err(text("the server is of another version")),
+        };
+    }
+}
+
+enum Kind {
+    Session,
+    Window,
+    Block,
+}
+
+struct Found {
+    kind: Kind;
+    id: u64;
+}
+
+/// What a number or a name means. A number may have the letter that `ls` shows before it. An error for a name that several
+/// have.
+fn find(state: borrow State, name: StringView) -> Result<Found, String> {
+    let letter = if (name.length > 1) name[..1] else "";
+    let lettered = letter == "s" || letter == "w" || letter == "b";
+    let bare = if (lettered) name[1..] else name;
+    var found = Vector<Found>.create();
+    if (bare.parseInt<u64>() is Some(id)) {
+        if ((!lettered || letter == "s") && state.sessionAt(id).isSome()) {
+            found.push(Found { kind: Kind.Session, id: id });
+        }
+        if ((!lettered || letter == "w") && state.windowAt(id).isSome()) {
+            found.push(Found { kind: Kind.Window, id: id });
+        }
+        if ((!lettered || letter == "b") && state.blockAt(id).isSome()) {
+            found.push(Found { kind: Kind.Block, id: id });
+        }
+    }
+    if (found.length == 0) {
+        for (s in 0..state.sessions.length) {
+            let session = borrow state.sessions[s];
+            if (session.label.view() == name) { found.push(Found { kind: Kind.Session, id: session.id }); }
+            for (w in 0..session.windows.length) {
+                if (session.windows[w].label.view() == name) {
+                    found.push(Found { kind: Kind.Window, id: session.windows[w].id });
+                }
+            }
+        }
+        for (b in 0..state.blocks.length) {
+            if (state.blocks[b].label.view() == name) {
+                found.push(Found { kind: Kind.Block, id: state.blocks[b].id });
+            }
+        }
+    }
+    if (found.length == 0) { return Err(String.format($"nothing is called {name}")); }
+    if (found.length > 1) { return Err(String.format($"several are called {name}: give its number")); }
+    return Ok(found[0]);
+}
+
+/// The block that a command is for: the one it names, that it runs in, or the only session's focused one.
+fn blockFor(state: borrow State, name: StringView?) -> Result<u64, String> {
+    if (name is Some(given)) {
+        let found = find(state, given)?;
+        return match (found.kind) {
+            Kind.Block => Ok(found.id),
+            Kind.Window => match (state.windowAt(found.id)) {
+                Some(at) => Ok(state.sessions[at.session].windows[at.window].focused),
+                null => Err(text("no such window")),
+            },
+            Kind.Session => focusedOf(state, found.id),
+        };
+    }
+    let own = (Environment.variable("REXCEE_BLOCK") ?? "").parseInt<u64>() ?? 0;
+    if (state.blockAt(own).isSome()) { return Ok(own); }
+    if (state.sessions.length == 1) { return focusedOf(state, state.sessions[0].id); }
+    return Err(text(if (state.sessions.length == 0) "there are no sessions" else "which block? Give one with -b"));
+}
+
+fn focusedOf(state: borrow State, session: u64) -> Result<u64, String> {
+    let s = state.sessionAt(session) ?? { return Err(text("no such session")); };
+    let w = state.activeWindow(s) ?? { return Err(text("the session is empty")); };
+    return Ok(state.sessions[s].windows[w].focused);
+}
+
+/// The bytes of a key by its name, with ctrl+, alt+ and shift+ before it; null for none.
+public fn keyBytes(name: StringView) -> Vector<u8>? {
+    var rest = name;
+    var control = false;
+    var alt = false;
+    var shift = false;
+    loop {
+        if (rest.length > 5 && rest.startsWith("ctrl+")) {
+            control = true;
+            rest = rest[5..];
+        } else if (rest.length > 4 && rest.startsWith("alt+")) {
+            alt = true;
+            rest = rest[4..];
+        } else if (rest.length > 6 && rest.startsWith("shift+")) {
+            shift = true;
+            rest = rest[6..];
+        } else {
+            break;
+        }
+    }
+    var out = Vector<u8>.create();
+    let letter: StringView = match (rest) {
+        "up" => "A",
+        "down" => "B",
+        "right" => "C",
+        "left" => "D",
+        "end" => "F",
+        "home" => "H",
+        "f1" => "P",
+        "f2" => "Q",
+        "f3" => "R",
+        "f4" => "S",
+        _ => "",
+    };
+    let number: StringView = match (rest) {
+        "insert" => "2",
+        "delete" => "3",
+        "pageup" => "5",
+        "pagedown" => "6",
+        "f5" => "15",
+        "f6" => "17",
+        "f7" => "18",
+        "f8" => "19",
+        "f9" => "20",
+        "f10" => "21",
+        "f11" => "23",
+        "f12" => "24",
+        _ => "",
+    };
+    let held = 1 + (if (shift) 1u32 else 0) + (if (alt) 2u32 else 0) + (if (control) 4u32 else 0);
+    if (letter.length > 0) {
+        let made = if (held > 1) String.format($"\u{1B}[1;{held}{letter}")
+            else if (rest.startsWith("f")) String.format($"\u{1B}O{letter}") else String.format($"\u{1B}[{letter}");
+        out.extend(made.view().bytes());
+        return Some(out);
+    }
+    if (number.length > 0) {
+        let made = if (held > 1) String.format($"\u{1B}[{number};{held}~") else String.format($"\u{1B}[{number}~");
+        out.extend(made.view().bytes());
+        return Some(out);
+    }
+    if (rest == "tab" && shift) {
+        out.extend("\u{1B}[Z".bytes());
+        return Some(out);
+    }
+    if (alt) { out.push(0x1B); }
+    let plain: StringView = match (rest) {
+        "enter" => "\r",
+        "return" => "\r",
+        "tab" => "\t",
+        "escape" => "\u{1B}",
+        "esc" => "\u{1B}",
+        "backspace" => "\u{7F}",
+        "space" => " ",
+        _ => "",
+    };
+    if (plain.length > 0 && !(control && rest == "space")) {
+        out.extend(plain.bytes());
+        return Some(out);
+    }
+    if (rest == "space") {
+        out.push(0);
+        return Some(out);
+    }
+    if (rest.length != 1) { return null; }
+    let c = rest.bytes()[0];
+    if (control) {
+        if (c < 0x40 || c > 0x7E) { return null; }
+        out.push(c & 0x1F);
+    } else {
+        out.push(if (shift && c >= 'a' && c <= 'z') c - 32 else c);
+    }
+    return Some(out);
+}
+
+/// The parameters of all that start a program.
+fn startOf(m: borrow Matches) -> Result<JsonValue, String> {
+    var out = JsonValue.object();
+    var command = JsonValue.array();
+    let Ok(words) = m.values("command") else { return Err(text("not enough memory")); };
+    for (w in words[..]) { command.push(JsonValue.string(w)); }
+    out.insert("command", command);
+    // The server's own folder is another.
+    let here = match (Directory.current()) { Ok(d) => d, Err(_) => text("/") };
+    let folder = m.value("folder") ?? here.view();
+    if (folder.startsWith("/")) {
+        out.insert("folder", JsonValue.string(folder));
+    } else {
+        let start = here.view();
+        let whole = String.format($"{start}/{folder}");
+        out.insert("folder", JsonValue.string(whole.view()));
+    }
+    out.insert("label", JsonValue.string(m.value("label") ?? ""));
+    out.insert("keep", JsonValue.fromBool(m.flag("keep-open")));
+    out.insert("focus", JsonValue.fromBool(!m.flag("no-focus")));
+    return Ok(out);
+}
+
+fn printJson(value: borrow JsonValue) {
+    let Ok(bytes) = Json.encode(value) else { return; };
+    Console.writeLine(StringView.fromUtf8(bytes[..]) ?? "");
+}
+
+fn printMade(m: borrow Matches, made: borrow JsonValue) {
+    if (m.flag("json")) {
+        printJson(made);
+        return;
+    }
+    let block = numberAt(made, "block") ?? 0;
+    Console.writeLine($"b{block}");
+}
+
+/// What a program that ended has this one end with.
+fn statusOf(answer: borrow JsonValue) -> i32 {
+    let exit = match (answer.get("exit")) { Some(v) => v.asI64() ?? 0, null => 0 };
+    return saturatingTruncate<i32>(if (exit >= 1000) 128 + exit - 1000 else exit);
+}
+
+fn blockParams(block: u64) -> JsonValue {
+    var out = JsonValue.object();
+    out.insert("block", JsonValue.fromU64(block));
+    return out;
+}
+
+fn percent(m: borrow Matches, name: StringView) -> Result<f64, String> {
+    let value = (m.value(name) ?? "").parseFloat<f64>() ?? {
+        return Err(text("a percentage is a number from 1 to 99"));
+    };
+    if (!(value >= 1.0 && value <= 99.0)) { return Err(text("a percentage is a number from 1 to 99")); }
+    return Ok(value / 100.0);
+}
+
+fn perform(all: borrow Matches) -> Result<i32, String> {
+    let name = all.subcommandName() ?? { return Err(text("what? See --help")); };
+    let m = all.subcommand();
+    if (name == "server") {
+        let what = m.value("what") ?? "";
+        if (what == "run") {
+            return match (serve()) { Ok() => Ok(0), Err(why) => Err(text(why.message())) };
+        }
+        var server = Caller.open(false)?;
+        printJson(server.call(if (what == "stop") "server.stop" else "server.status", JsonValue.object())?);
+        return Ok(0);
+    }
+    var server = Caller.open(true)?;
+    match (name) {
+        "new" => {
+            var params = startOf(m)?;
+            params.insert("name", JsonValue.string(m.value("name") ?? ""));
+            let made = server.call("session.create", params)?;
+            if (m.flag("json")) {
+                printJson(made);
+            } else {
+                let session = numberAt(made, "session") ?? 0;
+                Console.writeLine($"s{session}");
+            }
+            return Ok(0);
+        }
+        "ls" => {
+            if (m.flag("json")) {
+                printJson(server.call("state.get", JsonValue.object())?);
+            } else {
+                printState(server.state()?);
+            }
+            return Ok(0);
+        }
+        "events" => {
+            server.link.send(request(0, "state.watch", JsonValue.object()));
+            loop {
+                let event = server.hear()?;
+                if (event.get("event").isSome()) { printJson(event); }
+            }
+        }
+        "api" => {
+            let Ok(params) = Json.parse(
+                (m.value("params") ?? "{}").bytes(),
+            ) else { return Err(text("params is no JSON")); };
+            printJson(server.call(m.value("method") ?? "", params)?);
+            return Ok(0);
+        }
+        _ => {}
+    }
+
+    let state = server.state()?;
+    match (name) {
+        "run" => {
+            var params = startOf(m)?;
+            var session: u64 = 0;
+            if (m.value("session") is Some(given)) {
+                let found = find(state, given)?;
+                let block = blockFor(state, Some(given))?;
+                let at = state.spotOf(block) ?? { return Err(text("no such session")); };
+                let _ = found;
+                session = state.sessions[at.session].id;
+            } else {
+                let at = state.spotOf(blockFor(state, null)?) ?? { return Err(text("no such session")); };
+                session = state.sessions[at.session].id;
+            }
+            params.insert("session", JsonValue.fromU64(session));
+            params.insert("name", JsonValue.string(m.value("name") ?? ""));
+            let made = server.call("window.create", params)?;
+            printMade(m, made);
+            return waitIfAsked(mut server, m, made);
+        }
+        "split" => {
+            var params = startOf(m)?;
+            params.insert("block", JsonValue.fromU64(blockFor(state, m.value("block"))?));
+            params.insert("way", JsonValue.string(m.value("way") ?? "right"));
+            params.insert("ratio", JsonValue.fromF64(percent(m, "ratio")?));
+            let made = server.call("block.split", params)?;
+            printMade(m, made);
+            return waitIfAsked(mut server, m, made);
+        }
+        "rename" => {
+            let found = find(state, m.value("what") ?? "")?;
+            var params = JsonValue.object();
+            params.insert(kindName(found.kind), JsonValue.fromU64(found.id));
+            params.insert("name", JsonValue.string(m.value("name") ?? ""));
+            server.call(match (found.kind) {
+                Kind.Session => "session.rename",
+                Kind.Window => "window.rename",
+                Kind.Block => "block.rename",
+            }, params)?;
+            return Ok(0);
+        }
+        "close" => {
+            let found = find(state, m.value("what") ?? "")?;
+            var params = JsonValue.object();
+            params.insert(kindName(found.kind), JsonValue.fromU64(found.id));
+            server.call(match (found.kind) {
+                Kind.Session => "session.close",
+                Kind.Window => "window.close",
+                Kind.Block => "block.close",
+            }, params)?;
+            return Ok(0);
+        }
+        _ => {}
+    }
+
+    let block = blockFor(state, m.value("block"))?;
+    var params = blockParams(block);
+    match (name) {
+        "send" => {
+            var typed = text(m.value("text") ?? "");
+            if (m.flag("enter")) { typed.append("\r"); }
+            params.insert("text", JsonValue.string(typed.view()));
+            server.call("block.write", params)?;
+        }
+        "send-key" => {
+            let Ok(keys) = m.values("keys") else { return Err(text("not enough memory")); };
+            var typed = Vector<u8>.create();
+            for (key in keys[..]) {
+                let bytes = keyBytes(key) ?? { return Err(String.format($"no such key: {key}")); };
+                typed.extend(bytes[..]);
+            }
+            params.insert("text", JsonValue.string(StringView.fromUtf8(typed[..]) ?? ""));
+            server.call("block.write", params)?;
+        }
+        "capture" => {
+            let shown = server.call("block.capture", params)?;
+            let whole = textAt(shown, "text");
+            if (m.flag("trim")) { Console.writeLine(whole.trimEnd()); } else { Console.write(whole); }
+        }
+        "wait" => { return Ok(statusOf(server.call("block.wait", params)?)); }
+        "focus" => {
+            if (m.value("way") is Some(way)) { params.insert("way", JsonValue.string(way)); }
+            server.call("block.focus", params)?;
+        }
+        "zoom" => {
+            if (m.flag("on") || m.flag("off")) { params.insert("on", JsonValue.fromBool(m.flag("on"))); }
+            server.call("block.zoom", params)?;
+        }
+        "move" => {
+            params.insert("way", JsonValue.string(m.value("way") ?? ""));
+            params.insert("beside", JsonValue.fromU64(blockFor(state, m.value("beside"))?));
+            server.call("block.move", params)?;
+        }
+        "swap" => {
+            params.insert("with", JsonValue.fromU64(blockFor(state, m.value("with"))?));
+            server.call("block.swap", params)?;
+        }
+        "resize" => {
+            params.insert("way", JsonValue.string(m.value("way") ?? ""));
+            params.insert("amount", JsonValue.fromF64(percent(m, "percent")?));
+            server.call("block.widen", params)?;
+        }
+        _ => { return Err(text("what? See --help")); }
+    }
+    return Ok(0);
+}
+
+fn waitIfAsked(server: borrow mut Caller, m: borrow Matches, made: borrow JsonValue) -> Result<i32, String> {
+    if (!m.flag("wait")) { return Ok(0); }
+    return Ok(statusOf(server.call("block.wait", blockParams(numberAt(made, "block") ?? 0))?));
+}
+
+fn kindName(kind: Kind) -> StringView<static> => match (kind) {
+    Kind.Session => "session",
+    Kind.Window => "window",
+    Kind.Block => "block",
+};
+
+fn printState(state: borrow State) {
+    for (s in 0..state.sessions.length) {
+        let session = borrow state.sessions[s];
+        Console.writeLine($"s{session.id}  {session.label}");
+        for (w in 0..session.windows.length) {
+            let window = borrow session.windows[w];
+            let mark = if (window.id == session.active) "*" else " ";
+            Console.writeLine($"  {mark} w{window.id}  {window.label}");
+            for (id in window.layout.blocks()[..]) {
+                let b = borrow state.blocks[state.blockAt(id) ?? { continue; }];
+                let here = if (id == window.focused) "*" else " ";
+                let more = if (window.zoomed == id) "  (zoomed)" else if (!b.running) "  (ended)" else "";
+                Console.writeLine($"      {here} b{id}  {b.label}  {b.title}  {b.folder}{more}");
+            }
+        }
+    }
+}

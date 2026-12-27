@@ -1,0 +1,380 @@
+// How the blocks of one window share its room: a tree of splits, whose leaves are blocks.
+
+import json;
+
+@derive(Equal)
+public enum Axis {
+    /// Side by side.
+    Horizontal,
+    /// One above the other.
+    Vertical,
+}
+
+@derive(Equal)
+public enum Way {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+impl Way {
+    public fn parse(text: StringView) -> Way? => match (text) {
+        "left" => Some(Way.Left),
+        "right" => Some(Way.Right),
+        "up" => Some(Way.Up),
+        "above" => Some(Way.Up),
+        "down" => Some(Way.Down),
+        "below" => Some(Way.Down),
+        _ => null,
+    };
+
+    public fn direction(this) -> Axis =>
+        if (this == Way.Left || this == Way.Right) Axis.Horizontal else Axis.Vertical;
+
+    /// Whether it leads to the left or the top.
+    public fn isBefore(this) -> bool => this == Way.Left || this == Way.Up;
+}
+
+/// A leaf when `block` is not 0, else a split.
+struct Node {
+    id: u64;
+    parent: u64;
+    block: u64;
+    direction: Axis;
+    /// How much of the room the first part has.
+    ratio: f64;
+    before: u64;
+    after: u64;
+}
+
+public struct Area {
+    public x: f64;
+    public y: f64;
+    public w: f64;
+    public h: f64;
+}
+
+public struct Placed {
+    public block: u64;
+    public area: Area;
+}
+
+/// The line between the two parts of a split.
+public struct Seam {
+    public split: u64;
+    public direction: Axis;
+    /// All that the split has.
+    public whole: Area;
+    /// Where the line is, from the whole's left or top.
+    public at: f64;
+}
+
+const LEAST_RATIO: f64 = 0.05;
+
+fn heldRatio(ratio: f64) -> f64 => if (ratio > LEAST_RATIO) ratio.min(1.0 - LEAST_RATIO) else LEAST_RATIO;
+
+public struct Layout {
+    nodes: Vector<Node>;
+    root: u64;
+    next: u64;
+
+    public fn create(block: u64) -> Layout {
+        var nodes = Vector<Node>.create();
+        nodes.push(leaf(1, 0, block));
+        return Layout { nodes: nodes, root: 1, next: 2 };
+    }
+
+    fn at(borrow this, id: u64) -> usize? {
+        for (i in 0..this.nodes.length) { if (this.nodes[i].id == id) { return Some(i); } }
+        return null;
+    }
+
+    fn leafOf(borrow this, block: u64) -> usize? {
+        if (block == 0) { return null; }
+        for (i in 0..this.nodes.length) { if (this.nodes[i].block == block) { return Some(i); } }
+        return null;
+    }
+
+    public fn contains(borrow this, block: u64) -> bool => this.leafOf(block).isSome();
+
+    /// Points `parent`'s link to `old`, or the root, at `new`.
+    fn relink(borrow mut this, parent: u64, old: u64, new: u64) {
+        match (this.at(parent)) {
+            Some(p) => {
+                if (this.nodes[p].before == old) { this.nodes[p].before = new; } else { this.nodes[p].after = new; }
+            }
+            null => { this.root = new; }
+        }
+        match (this.at(new)) { Some(i) => { this.nodes[i].parent = parent; } null => {} }
+    }
+
+    /// Puts `block` next to `anchor`. `ratio` is the new block's part. False when there is no such anchor, or the block
+    /// is in the layout already.
+    public fn split(borrow mut this, anchor: u64, block: u64, way: Way, ratio: f64) -> bool {
+        if (block == 0 || this.contains(block)) { return false; }
+        let i = this.leafOf(anchor) ?? { return false; };
+        let old = this.nodes[i].id;
+        let parent = this.nodes[i].parent;
+        let split = this.next;
+        let new = this.next + 1;
+        this.next += 2;
+        let share = heldRatio(ratio);
+        let first = way.isBefore();
+        this.nodes.push(Node {
+            id: split,
+            parent: parent,
+            block: 0,
+            direction: way.direction(),
+            ratio: if (first) share else 1.0 - share,
+            before: if (first) new else old,
+            after: if (first) old else new,
+        });
+        this.relink(parent, old, split);
+        this.nodes[i].parent = split;
+        this.nodes.push(leaf(new, split, block));
+        return true;
+    }
+
+    /// Takes a block out; what was beside it gets its room. The last block stays: its window is what closes.
+    public fn remove(borrow mut this, block: u64) -> bool {
+        let i = this.leafOf(block) ?? { return false; };
+        let id = this.nodes[i].id;
+        let parent = this.nodes[i].parent;
+        let p = this.at(parent) ?? { return false; };
+        let other = if (this.nodes[p].before == id) this.nodes[p].after else this.nodes[p].before;
+        let above = this.nodes[p].parent;
+        this.relink(above, parent, other);
+        this.forget(id);
+        this.forget(parent);
+        return true;
+    }
+
+    fn forget(borrow mut this, id: u64) {
+        match (this.at(id)) { Some(i) => { let _ = this.nodes.remove(i); } null => {} }
+    }
+
+    public fn swap(borrow mut this, a: u64, b: u64) -> bool {
+        let i = this.leafOf(a) ?? { return false; };
+        let j = this.leafOf(b) ?? { return false; };
+        this.nodes[i].block = b;
+        this.nodes[j].block = a;
+        return true;
+    }
+
+    /// Puts another block in the place of one, which leaves the layout.
+    public fn exchange(borrow mut this, old: u64, new: u64) -> bool {
+        let i = this.leafOf(old) ?? { return false; };
+        this.nodes[i].block = new;
+        return true;
+    }
+
+    /// Where every block is within `area`, in the order of the tree.
+    public fn place(borrow this, area: Area) -> Vector<Placed> {
+        var placed = Vector<Placed>.create();
+        var edges = Vector<Seam>.create();
+        this.walk(this.root, area, mut placed, mut edges);
+        return placed;
+    }
+
+    public fn edges(borrow this, area: Area) -> Vector<Seam> {
+        var placed = Vector<Placed>.create();
+        var edges = Vector<Seam>.create();
+        this.walk(this.root, area, mut placed, mut edges);
+        return edges;
+    }
+
+    fn walk(borrow this, id: u64, area: Area, placed: borrow mut Vector<Placed>, edges: borrow mut Vector<Seam>) {
+        let i = this.at(id) ?? { return; };
+        let block = this.nodes[i].block;
+        if (block != 0) {
+            placed.push(Placed { block: block, area: area });
+            return;
+        }
+        let ratio = this.nodes[i].ratio;
+        let direction = this.nodes[i].direction;
+        var one = area;
+        var two = area;
+        var at = 0.0;
+        if (direction == Axis.Horizontal) {
+            at = area.w * ratio;
+            one.w = at;
+            two.x = area.x + at;
+            two.w = area.w - at;
+        } else {
+            at = area.h * ratio;
+            one.h = at;
+            two.y = area.y + at;
+            two.h = area.h - at;
+        }
+        edges.push(Seam { split: id, direction: direction, whole: area, at: at });
+        this.walk(this.nodes[i].before, one, mut placed, mut edges);
+        this.walk(this.nodes[i].after, two, mut placed, mut edges);
+    }
+
+    /// The blocks in the order of the tree.
+    public fn blocks(borrow this) -> Vector<u64> {
+        var out = Vector<u64>.create();
+        let placed = this.place(Area { x: 0.0, y: 0.0, w: 1.0, h: 1.0 });
+        for (i in 0..placed.length) { out.push(placed[i].block); }
+        return out;
+    }
+
+    /// The nearest block that way: of those that touch the block's edge, the one across from most of it.
+    public fn neighbor(borrow this, block: u64, way: Way) -> u64? {
+        let placed = this.place(Area { x: 0.0, y: 0.0, w: 1.0, h: 1.0 });
+        var own: Area? = null;
+        for (i in 0..placed.length) { if (placed[i].block == block) { own = Some(placed[i].area); } }
+        let from = own ?? { return null; };
+        var best: u64? = null;
+        var most = 0.000001;
+        for (i in 0..placed.length) {
+            let to = placed[i].area;
+            if (placed[i].block == block) { continue; }
+            let gap = match (way) {
+                Way.Left => from.x - (to.x + to.w),
+                Way.Right => to.x - (from.x + from.w),
+                Way.Up => from.y - (to.y + to.h),
+                Way.Down => to.y - (from.y + from.h),
+            };
+            if (gap.abs() > 0.000001) { continue; }
+            let shared = if (way.direction() == Axis.Horizontal) (from.y + from.h).min(to.y + to.h) - from.y.max(to.y)
+                else (from.x + from.w).min(to.x + to.w) - from.x.max(to.x);
+            if (shared > most) {
+                most = shared;
+                best = Some(placed[i].block);
+            }
+        }
+        return best;
+    }
+
+    /// The block after this one in the order of the tree, or before it; round from the end to the start.
+    public fn following(borrow this, block: u64, back: bool) -> u64? {
+        let all = this.blocks();
+        for (i in 0..all.length) {
+            if (all[i] == block) { return Some(all[(i + (if (back) all.length - 1 else 1)) % all.length]); }
+        }
+        return null;
+    }
+
+    public fn setRatio(borrow mut this, split: u64, ratio: f64) -> bool {
+        let i = this.at(split) ?? { return false; };
+        if (this.nodes[i].block != 0) { return false; }
+        this.nodes[i].ratio = heldRatio(ratio);
+        return true;
+    }
+
+    /// Moves the nearest edge around the block that lies in this direction, by a part of its split.
+    public fn resize(borrow mut this, block: u64, way: Way, amount: f64) -> bool {
+        var i = this.leafOf(block) ?? { return false; };
+        loop {
+            i = this.at(this.nodes[i].parent) ?? { return false; };
+            if (this.nodes[i].direction == way.direction()) {
+                let change = if (way.isBefore()) -amount else amount;
+                this.nodes[i].ratio = heldRatio(this.nodes[i].ratio + change);
+                return true;
+            }
+        }
+    }
+
+    /// Gives every block in a row, or a column, as much as the others.
+    public fn balance(borrow mut this) {
+        for (i in 0..this.nodes.length) {
+            if (this.nodes[i].block != 0) { continue; }
+            let direction = this.nodes[i].direction;
+            let one = this.weight(this.nodes[i].before, direction);
+            let two = this.weight(this.nodes[i].after, direction);
+            this.nodes[i].ratio = heldRatio(one / (one + two));
+        }
+    }
+
+    fn weight(borrow this, id: u64, direction: Axis) -> f64 {
+        let i = this.at(id) ?? { return 0.0; };
+        if (this.nodes[i].block != 0 || this.nodes[i].direction != direction) { return 1.0; }
+        return this.weight(this.nodes[i].before, direction) + this.weight(this.nodes[i].after, direction);
+    }
+
+    public fn toJson(borrow this) -> JsonValue => this.nodeJson(this.root);
+
+    fn nodeJson(borrow this, id: u64) -> JsonValue {
+        var out = JsonValue.object();
+        let i = this.at(id) ?? { return out; };
+        if (this.nodes[i].block != 0) {
+            out.insert("block", JsonValue.fromU64(this.nodes[i].block));
+            return out;
+        }
+        let across = this.nodes[i].direction == Axis.Horizontal;
+        out.insert("split", JsonValue.fromU64(id));
+        out.insert("direction", JsonValue.string(if (across) "horizontal" else "vertical"));
+        out.insert("ratio", JsonValue.fromF64(this.nodes[i].ratio));
+        out.insert("before", this.nodeJson(this.nodes[i].before));
+        out.insert("after", this.nodeJson(this.nodes[i].after));
+        return out;
+    }
+
+    /// The layout that `toJson` wrote, with the same numbers for its splits; null when it is not one.
+    public fn fromJson(value: borrow JsonValue) -> Layout? {
+        // Leaves get numbers after all of the splits' own.
+        var layout = Layout { nodes: Vector<Node>.create(), root: 0, next: largestSplit(value) + 1 };
+        layout.root = layout.read(value, 0) ?? { return null; };
+        return Some(layout);
+    }
+
+    fn read(borrow mut this, value: borrow JsonValue, parent: u64) -> u64? {
+        match (numberAt(value, "block")) {
+            Some(block) => {
+                if (block == 0 || this.contains(block)) { return null; }
+                let id = this.next;
+                this.next += 1;
+                this.nodes.push(leaf(id, parent, block));
+                return Some(id);
+            }
+            null => {}
+        }
+        let id = numberAt(value, "split") ?? { return null; };
+        if (id == 0 || this.at(id).isSome()) { return null; }
+        let direction = match (textAt(value, "direction")) {
+            "horizontal" => Axis.Horizontal,
+            "vertical" => Axis.Vertical,
+            _ => { return null; }
+        };
+        let ratio = (value.get("ratio") ?? { return null; }).asF64() ?? { return null; };
+        let place = this.nodes.length;
+        this.nodes.push(
+            Node { id: id, parent: parent, block: 0, direction: direction, ratio: ratio, before: 0, after: 0 },
+        );
+        let before = this.read(value.get("before") ?? { return null; }, id) ?? { return null; };
+        let after = this.read(value.get("after") ?? { return null; }, id) ?? { return null; };
+        this.nodes[place].before = before;
+        this.nodes[place].after = after;
+        return Some(id);
+    }
+}
+
+fn leaf(id: u64, parent: u64, block: u64) -> Node => Node {
+    id: id, parent: parent, block: block, direction: Axis.Horizontal, ratio: 0.5, before: 0, after: 0,
+};
+
+fn largestSplit(value: borrow JsonValue) -> u64 {
+    var most = numberAt(value, "split") ?? 0;
+    match (value.get("before")) { Some(v) => { most = most.max(largestSplit(v)); } null => {} }
+    match (value.get("after")) { Some(v) => { most = most.max(largestSplit(v)); } null => {} }
+    return most;
+}
+
+/// A number of an object, or null.
+public fn numberAt(value: borrow JsonValue, name: StringView) -> u64? => match (value.get(name)) {
+    Some(v) => v.asU64(),
+    null => null,
+};
+
+/// A text of an object, or "".
+public fn textAt(value: borrow JsonValue, name: StringView) -> borrow(value) StringView => match (value.get(name)) {
+    Some(v) => v.asStr() ?? "",
+    null => "",
+};
+
+public fn flagAt(value: borrow JsonValue, name: StringView) -> bool => match (value.get(name)) {
+    Some(v) => v.asBool() ?? false,
+    null => false,
+};

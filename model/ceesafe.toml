@@ -1,0 +1,10 @@
+[package]
+name = "rex_model"
+version = "0.1.0"
+kind = "library"
+out-of-memory = "panic"
+ceesafec = ">=0.95.127"
+tests = ["tests"]
+
+[dependencies]
+json = { path = "../../../CeeSafeLibs/json" }

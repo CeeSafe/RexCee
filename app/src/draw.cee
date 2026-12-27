@@ -1,0 +1,413 @@
+// How the window looks.
+
+import ceeui;
+import ceeui_desktop;
+import code_terminal;
+import json;
+import rex_model;
+
+const GROUND: u32 = 0x12151BFF;
+const SIDE: u32 = 0x181C24FF;
+const RAISED: u32 = 0x232936FF;
+const EDGE: u32 = 0x2A3140FF;
+const INK: u32 = 0xD9DEE8FF;
+const QUIET: u32 = 0x8790A3FF;
+const ACCENT: u32 = 0x4FC3A1FF;
+const ALARM: u32 = 0xF07178FF;
+
+const SIDE_WIDTH: f32 = 216.0;
+const TABS_HEIGHT: f32 = 36.0;
+const HEAD_HEIGHT: f32 = 24.0;
+/// How near the pointer must be to an edge to take hold of it.
+const GRIP: f32 = 4.0;
+
+fn shades() -> TerminalShades {
+    var s = TerminalShades.dark();
+    s.paper = GROUND;
+    s.ink = INK;
+    s.caret = ACCENT;
+    return s;
+}
+
+/// The last part of a path, with ~ for the home folder.
+fn shortFolder(folder: StringView) -> StringView {
+    if (folder == (Environment.variable("HOME") ?? "")) { return "~"; }
+    let slash = folder.lastIndexOf("/") ?? { return folder; };
+    return if (slash + 1 < folder.length) folder[slash + 1..] else folder;
+}
+
+fn look(size: f32, color: u32) -> TextStyle => TextStyle.of().size(size).color(color).clamp(1);
+
+impl App {
+    fn draw(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        ui.open(Style.row().id("root").w(Size.grow()).h(Size.grow()).bg(GROUND));
+        if (this.sidebar) { this.drawSide(mut ui); }
+        ui.open(Style.column().w(Size.grow()).h(Size.grow()));
+        this.drawTabs(mut ui);
+        this.drawBlocks(mut ui, metrics);
+        ui.close();
+        this.drawNotice(mut ui);
+        if (this.asking != Asking.Nothing) { this.drawField(mut ui, metrics); }
+        ui.close();
+    }
+
+    /// What a window is called: by its name, else by its focused block's program.
+    fn windowTitle(borrow this, window: borrow rex_model.Tab) -> borrow(this, window) StringView {
+        if (window.label.length > 0) { return window.label.view(); }
+        let b = this.state.blockAt(window.focused) ?? { return ""; };
+        return this.blockTitle(b);
+    }
+
+    fn blockTitle(borrow this, b: usize) -> StringView {
+        let block = borrow this.state.blocks[b];
+        return if (block.label.length > 0) block.label.view()
+            else if (block.title.length > 0) block.title.view()
+            else "shell";
+    }
+
+    fn drawSide(borrow mut this, ui: borrow mut Ui) {
+        var to: u64 = 0;
+        var toWindow: u64 = 0;
+        ui.open(
+            Style.column().id("side").w(
+                Size.fixed(SIDE_WIDTH),
+            ).h(Size.grow()).bg(SIDE).borderR(1.0, EDGE).p(8.0).gap(2.0)
+                .clip(),
+        );
+        for (s in 0..this.state.sessions.length) {
+            let session = borrow this.state.sessions[s];
+            let shown = session.id == this.session;
+            let id = session.id;
+            let name = String.format($"session-{id}");
+            ui.open(
+                Style.row().id(name.view()).w(Size.grow()).h(Size.fixed(28.0)).px(8.0).rounded(Radius.Md)
+                    .alignXY(AxisAlign.Start, AxisAlign.Center).hover(Style.of().bg(RAISED)).cursor(Cursor.Pointer),
+            );
+            ui.label(session.label.view(), look(13.0, if (shown) INK else QUIET).bold());
+            ui.close();
+            let _ = ui.access(hashId(name.view()), AccessRole.Button, session.label.view().bytes());
+            if (ui.clicked(name.view())) { to = id; }
+            for (w in 0..session.windows.length) {
+                let window = borrow session.windows[w];
+                let active = shown && window.id == session.active;
+                let number = window.id;
+                let row = String.format($"side-window-{number}");
+                ui.open(
+                    Style.row().id(row.view()).w(Size.grow()).h(Size.fixed(26.0)).pl(20.0).pr(8.0).gap(8.0)
+                        .rounded(Radius.Md).alignXY(AxisAlign.Start, AxisAlign.Center).when(active, (x) => x.bg(RAISED))
+                        .hover(Style.of().bg(RAISED)).cursor(Cursor.Pointer),
+                );
+                ui.label(this.windowTitle(window), look(13.0, if (active) INK else QUIET));
+                if (this.state.blockAt(window.focused) is Some(b)) {
+                    ui.label(shortFolder(this.state.blocks[b].folder.view()), look(11.0, QUIET));
+                }
+                ui.close();
+                let _ = ui.access(hashId(row.view()), AccessRole.Button, this.windowTitle(window).bytes());
+                if (ui.clicked(row.view())) {
+                    to = id;
+                    toWindow = number;
+                }
+            }
+        }
+        let new = plainButton(mut ui, "side-new", "+ New Session");
+        ui.close();
+        if (to != 0) {
+            this.session = to;
+            this.keyed = 0;
+            ui.requestFrame();
+        }
+        if (toWindow != 0) { this.line.ask("window.focus", windowParams(toWindow)); }
+        if (new) { this.newSession(); }
+    }
+
+    fn drawTabs(borrow mut this, ui: borrow mut Ui) {
+        var show: usize? = null;
+        var close: u64 = 0;
+        ui.open(
+            Style.row().id("tabs").w(Size.grow()).h(
+                Size.fixed(TABS_HEIGHT),
+            ).bg(SIDE).borderB(1.0, EDGE).px(6.0).gap(4.0)
+                .alignXY(AxisAlign.Start, AxisAlign.Center).clip(),
+        );
+        if (this.shownSession() is Some(s)) {
+            for (w in 0..this.state.sessions[s].windows.length) {
+                let window = borrow this.state.sessions[s].windows[w];
+                let active = window.id == this.state.sessions[s].active;
+                let number = window.id;
+                let tab = String.format($"tab-{number}");
+                let cross = String.format($"tab-close-{number}");
+                ui.open(
+                    Style.row().id(tab.view()).h(Size.fixed(26.0)).pl(12.0).pr(6.0).gap(8.0).rounded(Radius.Md)
+                        .alignXY(AxisAlign.Start, AxisAlign.Center).when(active, (x) => x.bg(RAISED))
+                        .hover(Style.of().bg(RAISED)).cursor(Cursor.Pointer),
+                );
+                ui.label(this.windowTitle(window), look(13.0, if (active) INK else QUIET));
+                ui.open(
+                    Style.box().id(cross.view()).w(Size.fixed(16.0)).h(Size.fixed(16.0)).center().rounded(Radius.Sm)
+                        .hover(Style.of().bg(EDGE)),
+                );
+                ui.label("×", look(13.0, QUIET));
+                ui.close();
+                let _ = ui.access(hashId(cross.view()), AccessRole.Button, "Close window".bytes());
+                ui.close();
+                let _ = ui.access(hashId(tab.view()), AccessRole.Button, this.windowTitle(window).bytes());
+                if (ui.clicked(cross.view())) { close = number; } else if (ui.clicked(tab.view())) { show = Some(w); }
+            }
+        }
+        let new = plainButton(mut ui, "tab-new", "+");
+        ui.open(Style.box().w(Size.grow()).h(Size.fixed(1.0)));
+        ui.close();
+        let palette = plainButton(mut ui, "tab-commands", "Commands");
+        ui.close();
+        if (palette) { this.perform("palette"); }
+        if (close != 0) { this.line.ask("window.close", windowParams(close)); }
+        if (show is Some(w)) { this.showWindow(w); }
+        if (new) { this.perform("window-new"); }
+    }
+
+    fn drawBlocks(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        let area = hashId("blocks");
+        ui.open(Style.box().idHash(area).w(Size.grow()).h(Size.grow()).clip());
+        let box = ui.boxOfHash(area);
+        let at = this.shownWindow();
+        if (box.isNull()) {
+            ui.requestFrame();
+        } else if (at.isNull()) {
+            this.drawEmpty(mut ui);
+        } else {
+            this.drawWindow(mut ui, metrics, box!, at!);
+        }
+        ui.close();
+    }
+
+    fn drawEmpty(borrow mut this, ui: borrow mut Ui) {
+        ui.open(Style.column().w(Size.grow()).h(Size.grow()).center().gap(12.0));
+        if (!this.line.isOpen()) {
+            ui.label("The server is not running", look(15.0, INK));
+            if (plainButton(mut ui, "empty-connect", "Start It")) { this.connect(); }
+        } else if (this.known && this.awaited == 0) {
+            ui.label("No sessions", look(15.0, INK));
+            if (plainButton(mut ui, "empty-new", "New Session")) { this.newSession(); }
+        }
+        ui.close();
+    }
+
+    fn drawWindow(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster, box: Rect, at: Spot) {
+        let whole = Area { x: 0.0, y: 0.0, w: box.w as f64, h: box.h as f64 };
+        let window = this.state.sessions[at.session].windows[at.window].id;
+        let focused = this.state.sessions[at.session].windows[at.window].focused;
+        let zoomed = this.state.sessions[at.session].windows[at.window].zoomed;
+        var placed = Vector<Placed>.create();
+        var edges = Vector<Seam>.create();
+        if (zoomed != 0) {
+            placed.push(Placed { block: zoomed, area: whole });
+        } else {
+            placed = this.state.sessions[at.session].windows[at.window].layout.place(whole);
+            edges = this.state.sessions[at.session].windows[at.window].layout.edges(whole);
+        }
+        let headed = placed.length > 1 || zoomed != 0;
+        for (k in 0..placed.length) {
+            let (block, room) = (placed[k].block, placed[k].area);
+            let i = this.tileFor(block);
+            // Whole points, so that text is sharp and no line shows between two.
+            let x = round<f32>(room.x).round();
+            let y = round<f32>(room.y).round();
+            let w = round<f32>(room.x + room.w).round() - x;
+            let h = round<f32>(room.y + room.h).round() - y;
+            let name = String.format($"tile-{block}");
+            ui.open(
+                Style.column().id(name.view()).absolute().left(x).top(y).w(Size.fixed(w)).h(Size.fixed(h)).clip()
+                    .when(x > 0.0, (s) => s.borderL(1.0, EDGE)).when(y > 0.0, (s) => s.borderT(1.0, EDGE)),
+            );
+            if (headed) { this.drawHead(mut ui, block, block == focused, zoomed == block); }
+            this.drawTile(mut ui, metrics, i, block == focused);
+            ui.close();
+            if (ui.pressedOn(
+                hashId(name.view()),
+            ) && block != focused && this.dragged == 0 && this.asking == Asking.Nothing) {
+                this.line.ask("block.focus", blockParams(block));
+            }
+        }
+        this.dragEdges(mut ui, box, window, edges[..]);
+    }
+
+    fn drawHead(borrow this, ui: borrow mut Ui, block: u64, focused: bool, zoomed: bool) {
+        let b = this.state.blockAt(block) ?? { return; };
+        ui.open(
+            Style.row().w(Size.grow()).h(Size.fixed(HEAD_HEIGHT)).bg(SIDE).px(10.0).gap(8.0)
+                .alignXY(AxisAlign.Start, AxisAlign.Center),
+        );
+        ui.open(
+            Style.box().w(Size.fixed(6.0)).h(Size.fixed(6.0)).rounded(Radius.Full).bg(if (focused) ACCENT else EDGE),
+        );
+        ui.close();
+        ui.label(this.blockTitle(b), look(12.0, if (focused) INK else QUIET));
+        ui.label(shortFolder(this.state.blocks[b].folder.view()), look(11.0, QUIET));
+        if (zoomed) { ui.label("zoomed", look(11.0, ACCENT)); }
+        if (!this.state.blocks[b].running) {
+            let exit = this.state.blocks[b].exit;
+            ui.labelFormat($"ended with {exit}", look(11.0, if (exit == 0) QUIET else ALARM));
+        }
+        ui.close();
+    }
+
+    fn drawTile(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster, i: usize, focused: bool) {
+        let block = this.tiles[i].block;
+        if (focused && this.keyed != block && this.asking == Asking.Nothing) {
+            this.keyed = block;
+            this.tiles[i].view.takeFocus = true;
+        } else if (!focused || this.asking != Asking.Nothing) {
+            // A new view would take the keys by itself.
+            this.tiles[i].view.takeFocus = false;
+        }
+        let name = String.format($"terminal-{block}");
+        let laid = ui.boxOfHash(hashId(name.view())).isSome();
+        let tile = borrow mut this.tiles[i];
+        tile.view.fontSize = this.font;
+        tile.view.shades = shades();
+        tile.view.draw(mut ui, metrics, name.view(), mut tile.terminal, mut tile.out);
+        if (tile.view.copied.take() is Some(text)) { this.copied = Some(text); }
+        if (tile.out.length > 0) {
+            this.line.typeInto(block, tile.out[..]);
+            tile.out.clear();
+        }
+        if (laid && (tile.view.columns != tile.columns || tile.view.rows != tile.rows)) {
+            tile.columns = tile.view.columns;
+            tile.rows = tile.view.rows;
+            var params = blockParams(block);
+            params.insert("columns", JsonValue.fromU64(tile.columns as u64));
+            params.insert("rows", JsonValue.fromU64(tile.rows as u64));
+            this.line.ask("block.size", params);
+        }
+    }
+
+    /// The edges between blocks, which can be dragged.
+    fn dragEdges(borrow mut this, ui: borrow mut Ui, box: Rect, window: u64, edges: Slice<Seam>) {
+        let p = ui.pointer();
+        if (!p.down) { this.dragged = 0; }
+        for (i in 0..edges.length) {
+            let edge = edges[i];
+            let across = edge.direction == Axis.Horizontal;
+            let split = edge.split;
+            let name = String.format($"edge-{split}");
+            let start = round<f32>(if (across) edge.whole.x else edge.whole.y);
+            let middle = start + round<f32>(edge.at);
+            let held = this.dragged == split;
+            let grip = Style.box().id(name.view()).absolute().z(20).when(held, (s) => s.bg(ACCENT))
+                .hover(Style.of().bg(ACCENT)).cursor(Cursor.Pointer);
+            ui.open(if (across) grip.left(middle - GRIP / 2.0).top(round<f32>(edge.whole.y)).w(Size.fixed(GRIP))
+                .h(Size.fixed(round<f32>(edge.whole.h)))
+                else grip.left(round<f32>(edge.whole.x)).top(middle - GRIP / 2.0).h(Size.fixed(GRIP))
+                    .w(Size.fixed(round<f32>(edge.whole.w))));
+            ui.close();
+            if (ui.pressedOn(hashId(name.view())) && this.dragged == 0) { this.dragged = split; }
+            if (!held) { continue; }
+            let to = if (across) p.position.x - box.x else p.position.y - box.y;
+            let long = round<f32>(if (across) edge.whole.w else edge.whole.h).max(1.0);
+            let ratio = ((to - start) / long).max(0.05).min(0.95);
+            if (((middle - start) / long - ratio).abs() * long < 1.0) { continue; }
+            var params = windowParams(window);
+            params.insert("split", JsonValue.fromU64(split));
+            params.insert("ratio", JsonValue.fromF64(ratio as f64));
+            this.line.ask("window.ratio", params);
+        }
+    }
+
+    fn drawNotice(borrow mut this, ui: borrow mut Ui) {
+        let now = Timer.now();
+        if (now >= this.noticeUntil) { return; }
+        ui.requestFrameAfter(round<f64>(this.noticeUntil - now) / 1000.0);
+        ui.open(
+            Style.row().id("notice").absolute().left(16.0).top(ui.screenSize().h - 52.0).z(60).bg(RAISED)
+                .border(1.0, ALARM).rounded(Radius.Md).px(14.0).py(8.0),
+        );
+        ui.label(this.notice.view(), look(13.0, INK));
+        ui.close();
+    }
+
+    /// The palette, or the field for a name.
+    fn drawField(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        let screen = ui.screenSize();
+        let width = (screen.w - 40.0).min(520.0);
+        let opened = this.fieldFocus;
+        this.fieldFocus = false;
+        if (opened) { ui.setFocus(hashId("field")); }
+        if (ui.keyPressed(Key.Escape) || ui.pressedOutside(hashId("field-card"), 0)) {
+            this.closeField();
+            ui.requestFrame();
+            return;
+        }
+        let entered = ui.keyPressed(Key.Enter);
+        ui.open(
+            Style.column().id("field-card").absolute().left(
+                (screen.w - width) / 2.0,
+            ).top(70.0).z(80).w(Size.fixed(width))
+                .bg(SIDE).border(1.0, EDGE).rounded(Radius.Lg).p(8.0).gap(2.0),
+        );
+        let hint: StringView = match (this.asking) {
+            Asking.SessionName => "Name of the session",
+            Asking.WindowName => "Name of the window",
+            Asking.BlockName => "Name of the block",
+            _ => "What to do",
+        };
+        let before = this.fieldLength;
+        Controls.textFieldWith(
+            mut ui, metrics, "field", mut this.field[..], mut this.fieldLength, mut this.fieldEdit, hint, 8.0,
+        );
+        // The click that opened the field ends outside of it, for which the field gives the keys away.
+        if (opened) { ui.setFocus(hashId("field")); }
+        if (this.fieldLength != before) { this.chosen = 0; }
+        var act: StringView<static> = "";
+        if (this.asking == Asking.Command) {
+            var found: usize = 0;
+            for (one in allCommands()) { if (this.offers(one)) { found += 1; } }
+            if (found > 0) {
+                if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found; }
+                if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found - 1) % found; }
+            }
+            // As many as fit, with the chosen one among them.
+            let most: usize = 10;
+            let from = if (this.chosen >= most) this.chosen + 1 - most else 0;
+            var place: usize = 0;
+            for (one in allCommands()) {
+                if (!this.offers(one)) { continue; }
+                let own = place;
+                place += 1;
+                if (own < from || own >= from + most) { continue; }
+                let row = String.format("command-{}", one.name);
+                ui.open(
+                    Style.row().id(row.view()).w(Size.grow()).h(Size.fixed(30.0)).px(10.0).rounded(Radius.Md)
+                        .justify(Justify.Between).items(Items.Center).when(own == this.chosen, (s) => s.bg(RAISED))
+                        .hover(Style.of().bg(RAISED)).cursor(Cursor.Pointer),
+                );
+                ui.label(one.title, look(14.0, INK));
+                ui.label(if (ui.usesCommand()) one.mac else one.other, look(12.0, QUIET));
+                ui.close();
+                let _ = ui.access(hashId(row.view()), AccessRole.Button, one.title.bytes());
+                if (ui.clicked(row.view()) || (entered && own == this.chosen)) { act = one.name; }
+            }
+        }
+        ui.close();
+        if (act.length > 0) {
+            this.closeField();
+            this.perform(act);
+            ui.requestFrame();
+        } else if (entered && this.asking != Asking.Command) {
+            this.giveName();
+            ui.requestFrame();
+        }
+    }
+
+    fn offers(borrow this, one: Command) -> bool => one.name != "palette" && fits(one.title, this.fieldText());
+}
+
+fn plainButton(ui: borrow mut Ui, id: StringView, title: StringView) -> bool {
+    ui.open(
+        Style.row().id(id).h(Size.fixed(26.0)).px(10.0).rounded(Radius.Md).alignXY(AxisAlign.Center, AxisAlign.Center)
+            .hover(Style.of().bg(RAISED)).cursor(Cursor.Pointer),
+    );
+    ui.label(title, look(13.0, QUIET));
+    ui.close();
+    let _ = ui.access(hashId(id), AccessRole.Button, title.bytes());
+    return ui.clicked(id);
+}

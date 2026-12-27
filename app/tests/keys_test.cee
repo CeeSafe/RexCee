@@ -1,0 +1,112 @@
+// The keys, from the platform to what a program gets. A scripted window has no keys with modifiers
+// (CEESAFE_FINDINGS.md, 7), so they are tested here.
+
+import ceeui;
+import code_terminal;
+import rex_model;
+
+struct Hand {
+    struck: Keystroke?;
+    pressed: Key?;
+}
+
+impl Platform for Hand {
+    fn screenSize(borrow this) -> Dims => Dims { w: 800.0, h: 400.0 };
+    fn frameTime(borrow this) -> f32 => 1.0 / 60.0;
+    fn time(borrow this) -> f64 => 1.0;
+    fn pointer(borrow this) -> Pointer => Pointer.at(Vec2 { x: 50.0, y: 50.0 });
+    fn keyDown(borrow this, key: Key) -> bool => this.pressed == Some(key);
+    fn keyPressed(borrow this, key: Key) -> bool => this.pressed == Some(key);
+    fn keyRepeated(borrow this, _key: Key) -> bool => false;
+    fn nextChar(borrow mut this) -> u32 => 0;
+    fn nextKeystroke(borrow mut this) -> Keystroke? => this.struck.take();
+    fn setCursor(borrow mut this, _cursor: Cursor) {}
+}
+
+struct Cells {
+    unused: u8;
+}
+
+impl TextMetrics for Cells {
+    fn measure(borrow this, utf8: Slice<u8>, _config: TextConfig) -> Dims =>
+        Dims { w: round<f32>(utf8.length) * 10.0, h: 16.0 };
+    fn baseline(borrow this, _config: TextConfig) -> f32 => -1.0;
+}
+
+fn letter(c: u8, control: bool, command: bool, shift: bool) -> Keystroke => Keystroke {
+    key: null,
+    character: c as u32,
+    modifiers: Modifiers { shift: shift, control: control, alt: false, command: command },
+};
+
+fn named(key: Key, alt: bool, command: bool) -> Keystroke => Keystroke {
+    key: Some(key),
+    character: 0,
+    modifiers: Modifiers { shift: false, control: false, alt: alt, command: command },
+};
+
+/// Presses one key in a window with one terminal. What its program gets.
+fn press(app: borrow mut App, stroke: Keystroke) -> String {
+    var storage = Vector<u8>.create();
+    storage.resize(16777216, 0);
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    var ui = Ui.create(memory, UiCapacity.of(4096))!;
+    ui.setSecondaryIsCommand(true);
+    if (!bindKeys(mut ui)) { return String.from("not all keys are bound"); }
+    var hand = Hand { struck: null, pressed: null };
+    var out = Vector<u8>.create();
+    // It takes the keys in the first frame, so that its key context is there in the second.
+    for (n in 0..3) {
+        if (n == 2) {
+            hand.pressed = stroke.key;
+            hand.struck = Some(stroke);
+        }
+        ui.begin(mut hand);
+        app.keys(mut ui);
+        ui.setFocus(hashId("terminal"));
+        out.clear();
+        let tile = borrow mut app.tiles[0];
+        tile.view.draw(mut ui, Cells { unused: 0 }, "terminal", mut tile.terminal, mut out);
+        if (ui.endFrame(mut hand, Cells { unused: 0 }).isErr()) { return String.from("no frame"); }
+    }
+    return String.from(StringView.fromUtf8(out[..]) ?? "?");
+}
+
+fn appWithBlock() -> App {
+    var app = App.create();
+    let block = app.state.newBlock("", "/");
+    app.session = app.state.newSession("one");
+    let _ = app.state.newWindow(app.session, "", block, true);
+    let _ = app.tileFor(block);
+    return app;
+}
+
+@test
+fn controlReachesThePrograms() -> Result<void, TestFailure> {
+    var app = appWithBlock();
+    Check.equalText("\u{3}", press(mut app, letter('c', true, false, false)).view())?;
+    Check.equalText("\u{4}", press(mut app, letter('d', true, false, false)).view())?;
+    // CeeUI has its own use for this one.
+    Check.equalText("\u{19}", press(mut app, letter('y', true, false, false)).view())?;
+    Check.equalText("\u{1B}", press(mut app, letter('[', true, false, false)).view())?;
+    return Check.equalText("\r", press(mut app, named(Key.Enter, false, false)).view());
+}
+
+@test
+fn theAppsKeysDoNotReachThem() -> Result<void, TestFailure> {
+    var app = appWithBlock();
+    Check.equalText("", press(mut app, named(Key.Left, true, true)).view())?;
+    Check.equalText("", press(mut app, letter('b', false, true, false)).view())?;
+    Check.isTrue(!app.sidebar, "the sidebar is hidden")?;
+    Check.equalText("", press(mut app, letter('=', false, true, false)).view())?;
+    Check.isTrue(app.font == USUAL_FONT + 1.0, "the text is larger")?;
+    Check.equalText("", press(mut app, letter('p', false, true, true)).view())?;
+    return Check.isTrue(app.asking == Asking.Command, "the palette is open");
+}
+
+@test
+fn thePaletteFindsByLetters() -> Result<void, TestFailure> {
+    Check.isTrue(fits("Split Right", "spr"), "in their order")?;
+    Check.isTrue(fits("Split Right", ""), "nothing asked, all found")?;
+    return Check.isTrue(!fits("Split Right", "rs"), "not in another");
+}

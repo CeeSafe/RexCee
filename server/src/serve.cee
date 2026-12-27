@@ -1,0 +1,39 @@
+// The server as a program: the command line's `server run`, and the app's own.
+
+import rex_wire;
+
+public const VERSION: StringView = "0.1.0";
+
+public enum ServeError {
+    NoFolder,
+    NoLock,
+    /// Another has the lock.
+    Runs,
+    NoSocket,
+}
+
+impl ServeError {
+    public fn message(this) -> StringView<static> => match (this) {
+        ServeError.NoFolder => "there is no folder for its socket",
+        ServeError.NoLock => "cannot make its lock",
+        ServeError.Runs => "a server runs already",
+        ServeError.NoSocket => "cannot listen at its socket",
+    };
+}
+
+/// Serves until a client stops it.
+public fn serve() -> Result<void, ServeError> {
+    let path = socketPath() ?? { return Err(ServeError.NoFolder); };
+    // Held as long as this runs: so that of two that start at once none takes the other's socket away.
+    let beside = String.format("{}.lock", path.view());
+    let Ok(lock) = File.openOrCreate(beside.view()) else { return Err(ServeError.NoLock); };
+    let mine = match (lock.tryLock(FileLock.Exclusive, 0, 1)) { Ok(got) => got, Err(_) => false };
+    if (!mine) { return Err(ServeError.Runs); }
+    let _ = File.remove(path.view());
+    let Ok(listener) = listenAt(path.view()) else { return Err(ServeError.NoSocket); };
+    becomeServer();
+    var server = Server.create(listener, path.view());
+    server.run();
+    let _ = File.remove(path.view());
+    return Ok();
+}

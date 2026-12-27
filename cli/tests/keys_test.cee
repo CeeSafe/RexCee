@@ -1,0 +1,15 @@
+fn key(name: StringView) -> String {
+    let bytes = keyBytes(name) ?? { return String.from("?"); };
+    return String.from(StringView.fromUtf8(bytes[..]) ?? "?");
+}
+
+@test
+fn keysHaveTheirBytes() -> Result<void, TestFailure> {
+    Check.equalText("\r", key("enter").view())?;
+    Check.equalText("\u{3}", key("ctrl+c").view())?;
+    Check.equalText("\u{1B}b", key("alt+b").view())?;
+    Check.equalText("\u{1B}[1;5A", key("ctrl+up").view())?;
+    Check.equalText("G", key("shift+g").view())?;
+    Check.equalText("\u{1B}OP", key("f1").view())?;
+    return Check.isTrue(keyBytes("nonsense").isNull(), "no such key");
+}

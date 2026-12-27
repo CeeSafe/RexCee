@@ -1,0 +1,340 @@
+// All that a server has: sessions, their windows, and the blocks in these. No system calls are made here.
+
+import json;
+
+/// A session's window; it is no window of a screen, which is what CeeUI calls so.
+public struct Tab {
+    public id: u64;
+    public label: String;
+    public layout: Layout;
+    public focused: u64;
+    /// The block that fills the window, or 0.
+    public zoomed: u64;
+}
+
+public struct Session {
+    public id: u64;
+    public label: String;
+    public windows: Vector<Tab>;
+    /// The active window's number.
+    public active: u64;
+}
+
+public struct Block {
+    public id: u64;
+    public label: String;
+    /// What its program calls it, or the program that has the terminal now.
+    public title: String;
+    public folder: String;
+    public running: bool;
+    /// How its program ended; 1000 and more for a signal.
+    public exit: i64;
+}
+
+/// Where a block is: places in the lists.
+public struct Spot {
+    public session: usize;
+    public window: usize;
+}
+
+public struct State {
+    public sessions: Vector<Session>;
+    public blocks: Vector<Block>;
+    /// Every number is given once, whatever it is for.
+    next: u64;
+    /// Goes up with every change.
+    public revision: u64;
+
+    public fn create() -> State => State {
+        sessions: Vector<Session>.create(), blocks: Vector<Block>.create(), next: 1, revision: 0,
+    };
+
+    fn number(borrow mut this) -> u64 {
+        let n = this.next;
+        this.next += 1;
+        return n;
+    }
+
+    public fn touch(borrow mut this) { this.revision += 1; }
+
+    public fn sessionAt(borrow this, id: u64) -> usize? {
+        for (i in 0..this.sessions.length) { if (this.sessions[i].id == id) { return Some(i); } }
+        return null;
+    }
+
+    public fn blockAt(borrow this, id: u64) -> usize? {
+        for (i in 0..this.blocks.length) { if (this.blocks[i].id == id) { return Some(i); } }
+        return null;
+    }
+
+    public fn windowAt(borrow this, id: u64) -> Spot? {
+        for (s in 0..this.sessions.length) {
+            for (w in 0..this.sessions[s].windows.length) {
+                if (this.sessions[s].windows[w].id == id) { return Some(Spot { session: s, window: w }); }
+            }
+        }
+        return null;
+    }
+
+    public fn spotOf(borrow this, block: u64) -> Spot? {
+        for (s in 0..this.sessions.length) {
+            for (w in 0..this.sessions[s].windows.length) {
+                if (this.sessions[s].windows[w].layout.contains(block)) { return Some(Spot { session: s, window: w }); }
+            }
+        }
+        return null;
+    }
+
+    /// The place of a session's active window; null for a session without any.
+    public fn activeWindow(borrow this, session: usize) -> usize? {
+        let active = this.sessions[session].active;
+        for (w in 0..this.sessions[session].windows.length) {
+            if (this.sessions[session].windows[w].id == active) { return Some(w); }
+        }
+        return null;
+    }
+
+    /// A block that is in no window yet.
+    public fn newBlock(borrow mut this, label: StringView, folder: StringView) -> u64 {
+        let id = this.number();
+        this.blocks.push(Block {
+            id: id,
+            label: String.from(label),
+            title: String.create(),
+            folder: String.from(folder),
+            running: true,
+            exit: 0,
+        });
+        return id;
+    }
+
+    /// A session without windows. Without a name it gets its number for one.
+    public fn newSession(borrow mut this, label: StringView) -> u64 {
+        let id = this.number();
+        var name = String.from(label);
+        if (label.length == 0) { name = String.format($"session-{id}"); }
+        this.sessions.push(Session { id: id, label: name, windows: Vector<Tab>.create(), active: 0 });
+        this.touch();
+        return id;
+    }
+
+    /// A window with one block, after the session's others.
+    public fn newWindow(borrow mut this, session: u64, label: StringView, block: u64, focus: bool) -> u64? {
+        let s = this.sessionAt(session) ?? { return null; };
+        if (this.blockAt(block).isNull() || this.spotOf(block).isSome()) { return null; }
+        let id = this.number();
+        this.sessions[s].windows.push(Tab {
+            id: id, label: String.from(label), layout: Layout.create(block), focused: block, zoomed: 0,
+        });
+        if (focus || this.sessions[s].windows.length == 1) { this.sessions[s].active = id; }
+        this.touch();
+        return Some(id);
+    }
+
+    public fn split(borrow mut this, anchor: u64, block: u64, way: Way, ratio: f64, focus: bool) -> bool {
+        let spot = this.spotOf(anchor) ?? { return false; };
+        if (this.blockAt(block).isNull() || this.spotOf(block).isSome()) { return false; }
+        let id = this.sessions[spot.session].windows[spot.window].id;
+        if (!this.sessions[spot.session].windows[spot.window].layout.split(anchor, block, way, ratio)) { return false; }
+        this.sessions[spot.session].windows[spot.window].zoomed = 0;
+        if (focus) {
+            this.sessions[spot.session].windows[spot.window].focused = block;
+            this.sessions[spot.session].active = id;
+        }
+        this.touch();
+        return true;
+    }
+
+    /// Takes a block out of its window. A window without blocks goes, and a session without windows.
+    fn takeOut(borrow mut this, block: u64) {
+        let spot = this.spotOf(block) ?? { return; };
+        let (s, w) = (spot.session, spot.window);
+        // Who gets the keys: the block after it, or before it when it is the last.
+        let all = this.sessions[s].windows[w].layout.blocks();
+        var heir: u64 = 0;
+        for (i in 0..all.length) {
+            if (all[i] == block && all.length > 1) { heir = if (i + 1 < all.length) all[i + 1] else all[i - 1]; }
+        }
+        if (heir != 0) {
+            this.sessions[s].windows[w].layout.remove(block);
+            if (this.sessions[s].windows[w].focused == block) { this.sessions[s].windows[w].focused = heir; }
+            if (this.sessions[s].windows[w].zoomed == block) { this.sessions[s].windows[w].zoomed = 0; }
+            return;
+        }
+        let gone = this.sessions[s].windows.remove(w);
+        let left = this.sessions[s].windows.length;
+        if (left == 0) {
+            let _ = this.sessions.remove(s);
+        } else if (this.sessions[s].active == gone.id) {
+            this.sessions[s].active = this.sessions[s].windows[w.min(left - 1)].id;
+        }
+    }
+
+    public fn closeBlock(borrow mut this, block: u64) -> bool {
+        let i = this.blockAt(block) ?? { return false; };
+        this.takeOut(block);
+        let _ = this.blocks.remove(i);
+        this.touch();
+        return true;
+    }
+
+    /// The blocks of a window, or of all of a session's windows.
+    public fn blocksOfWindow(borrow this, id: u64) -> Vector<u64> => match (this.windowAt(id)) {
+        Some(spot) => this.sessions[spot.session].windows[spot.window].layout.blocks(),
+        null => Vector<u64>.create(),
+    };
+
+    public fn blocksOfSession(borrow this, id: u64) -> Vector<u64> {
+        var out = Vector<u64>.create();
+        let s = this.sessionAt(id) ?? { return out; };
+        for (w in 0..this.sessions[s].windows.length) {
+            let some = this.sessions[s].windows[w].layout.blocks();
+            out.extend(some[..]);
+        }
+        return out;
+    }
+
+    /// Focuses a block, and makes its window the active one. Another block's zoom ends.
+    public fn focus(borrow mut this, block: u64) -> bool {
+        let spot = this.spotOf(block) ?? { return false; };
+        let id = this.sessions[spot.session].windows[spot.window].id;
+        this.sessions[spot.session].active = id;
+        this.sessions[spot.session].windows[spot.window].focused = block;
+        if (this.sessions[spot.session].windows[spot.window].zoomed != block) {
+            this.sessions[spot.session].windows[spot.window].zoomed = 0;
+        }
+        this.touch();
+        return true;
+    }
+
+    public fn focusWindow(borrow mut this, id: u64) -> bool {
+        let spot = this.windowAt(id) ?? { return false; };
+        this.sessions[spot.session].active = id;
+        this.touch();
+        return true;
+    }
+
+    /// Zooms a block, or ends its zoom; the other of the two when `on` is null.
+    public fn zoom(borrow mut this, block: u64, on: bool?) -> bool {
+        let spot = this.spotOf(block) ?? { return false; };
+        let now = this.sessions[spot.session].windows[spot.window].zoomed == block;
+        let want = on ?? !now;
+        if (want) { this.focus(block); }
+        if (want || now) { this.sessions[spot.session].windows[spot.window].zoomed = if (want) block else 0; }
+        this.touch();
+        return true;
+    }
+
+    /// Swaps two blocks, also of two windows.
+    public fn swap(borrow mut this, a: u64, b: u64) -> bool {
+        let one = this.spotOf(a) ?? { return false; };
+        let two = this.spotOf(b) ?? { return false; };
+        if (a == b) { return true; }
+        if (one.session == two.session && one.window == two.window) {
+            this.sessions[one.session].windows[one.window].layout.swap(a, b);
+        } else {
+            this.replaceIn(one, a, b);
+            this.replaceIn(two, b, a);
+        }
+        this.touch();
+        return true;
+    }
+
+    fn replaceIn(borrow mut this, spot: Spot, old: u64, new: u64) {
+        let window = borrow mut this.sessions[spot.session].windows[spot.window];
+        window.layout.exchange(old, new);
+        if (window.focused == old) { window.focused = new; }
+        if (window.zoomed == old) { window.zoomed = 0; }
+    }
+
+    /// Moves a block next to another, which may be in another window. Its program goes on.
+    public fn moveBlock(borrow mut this, block: u64, anchor: u64, way: Way, ratio: f64) -> bool {
+        if (block == anchor || this.spotOf(block).isNull() || this.spotOf(anchor).isNull()) { return false; }
+        this.takeOut(block);
+        return this.split(anchor, block, way, ratio, true);
+    }
+
+    public fn toJson(borrow this) -> JsonValue {
+        var sessions = JsonValue.array();
+        for (i in 0..this.sessions.length) { sessions.push(sessionJson(this.sessions[i])); }
+        var blocks = JsonValue.array();
+        for (i in 0..this.blocks.length) { blocks.push(blockJson(this.blocks[i])); }
+        var out = JsonValue.object();
+        out.insert("revision", JsonValue.fromU64(this.revision));
+        out.insert("sessions", sessions);
+        out.insert("blocks", blocks);
+        return out;
+    }
+
+    /// What `toJson` wrote, for a client to show; null when it is not that.
+    public fn fromJson(value: borrow JsonValue) -> State? {
+        var state = State.create();
+        state.revision = numberAt(value, "revision") ?? { return null; };
+        let sessions = (value.get("sessions") ?? { return null; }).asArray() ?? { return null; };
+        for (i in 0..sessions.length) {
+            let from = borrow sessions[i];
+            var session = Session {
+                id: numberAt(from, "id") ?? { return null; },
+                label: String.from(textAt(from, "label")),
+                windows: Vector<Tab>.create(),
+                active: numberAt(from, "active") ?? 0,
+            };
+            let windows = (from.get("windows") ?? { return null; }).asArray() ?? { return null; };
+            for (k in 0..windows.length) {
+                let one = borrow windows[k];
+                session.windows.push(Tab {
+                    id: numberAt(one, "id") ?? { return null; },
+                    label: String.from(textAt(one, "label")),
+                    layout: Layout.fromJson(one.get("layout") ?? { return null; }) ?? { return null; },
+                    focused: numberAt(one, "focused") ?? 0,
+                    zoomed: numberAt(one, "zoomed") ?? 0,
+                });
+            }
+            state.sessions.push(session);
+        }
+        let blocks = (value.get("blocks") ?? { return null; }).asArray() ?? { return null; };
+        for (i in 0..blocks.length) {
+            let from = borrow blocks[i];
+            state.blocks.push(Block {
+                id: numberAt(from, "id") ?? { return null; },
+                label: String.from(textAt(from, "label")),
+                title: String.from(textAt(from, "title")),
+                folder: String.from(textAt(from, "folder")),
+                running: flagAt(from, "running"),
+                exit: match (from.get("exit")) { Some(v) => v.asI64() ?? 0, null => 0 },
+            });
+        }
+        return Some(state);
+    }
+}
+
+public fn sessionJson(session: borrow Session) -> JsonValue {
+    var windows = JsonValue.array();
+    for (i in 0..session.windows.length) {
+        let window = borrow session.windows[i];
+        var one = JsonValue.object();
+        one.insert("id", JsonValue.fromU64(window.id));
+        one.insert("label", JsonValue.string(window.label.view()));
+        one.insert("focused", JsonValue.fromU64(window.focused));
+        one.insert("zoomed", JsonValue.fromU64(window.zoomed));
+        one.insert("layout", window.layout.toJson());
+        windows.push(one);
+    }
+    var out = JsonValue.object();
+    out.insert("id", JsonValue.fromU64(session.id));
+    out.insert("label", JsonValue.string(session.label.view()));
+    out.insert("active", JsonValue.fromU64(session.active));
+    out.insert("windows", windows);
+    return out;
+}
+
+public fn blockJson(block: borrow Block) -> JsonValue {
+    var out = JsonValue.object();
+    out.insert("id", JsonValue.fromU64(block.id));
+    out.insert("label", JsonValue.string(block.label.view()));
+    out.insert("title", JsonValue.string(block.title.view()));
+    out.insert("folder", JsonValue.string(block.folder.view()));
+    out.insert("running", JsonValue.fromBool(block.running));
+    out.insert("exit", JsonValue.fromI64(block.exit));
+    return out;
+}

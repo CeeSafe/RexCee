@@ -1,0 +1,407 @@
+// The app: what it knows of the server, and what it does with that.
+
+import ceeui;
+import ceeui_desktop;
+import code_terminal;
+import json;
+import rex_model;
+import rex_wire;
+
+const PAST: usize = 10000;
+const USUAL_FONT: f32 = 13.0;
+/// How long a frame may take in what came: a program that never stops must not hold the window.
+const HEAR_MS: u64 = 10;
+const NOTICE_MS: u64 = 5000;
+
+/// A block as the window shows it.
+struct Tile {
+    block: u64;
+    terminal: Terminal;
+    view: TerminalView;
+    out: Vector<u8>;
+    /// What the server was asked for last.
+    columns: usize;
+    rows: usize;
+}
+
+/// What the palette's field is for.
+@derive(Equal)
+enum Asking {
+    Nothing,
+    Command,
+    SessionName,
+    WindowName,
+    BlockName,
+}
+
+struct App {
+    line: Line;
+    waker: WindowWaker?;
+    state: State;
+    /// The session that shows, by its number.
+    session: u64;
+    /// One that was asked for is to show once it is there: the request's number.
+    awaited: u64;
+    /// Whether the state came yet.
+    known: bool;
+    tiles: Vector<Tile>;
+    /// The block that was given the keys.
+    keyed: u64;
+    font: f32;
+    sidebar: bool;
+    asking: Asking;
+    field: [u8; 200];
+    fieldLength: usize;
+    fieldEdit: TextEdit;
+    chosen: usize;
+    fieldFocus: bool;
+    /// The split whose edge is dragged, or 0.
+    dragged: u64;
+    notice: String;
+    noticeUntil: u64;
+    copied: String?;
+}
+
+fn blockParams(block: u64) -> JsonValue {
+    var out = JsonValue.object();
+    out.insert("block", JsonValue.fromU64(block));
+    return out;
+}
+
+fn windowParams(window: u64) -> JsonValue {
+    var out = JsonValue.object();
+    out.insert("window", JsonValue.fromU64(window));
+    return out;
+}
+
+fn sessionParams(session: u64) -> JsonValue {
+    var out = JsonValue.object();
+    out.insert("session", JsonValue.fromU64(session));
+    return out;
+}
+
+impl App {
+    fn create() -> App => App {
+        line: Line.none(),
+        waker: null,
+        state: State.create(),
+        session: 0,
+        awaited: 0,
+        known: false,
+        tiles: Vector<Tile>.create(),
+        keyed: 0,
+        font: USUAL_FONT,
+        sidebar: true,
+        asking: Asking.Nothing,
+        field: [0u8; 200],
+        fieldLength: 0,
+        fieldEdit: TextEdit.at(0),
+        chosen: 0,
+        fieldFocus: false,
+        dragged: 0,
+        notice: String.create(),
+        noticeUntil: 0,
+        copied: null,
+    };
+
+    fn say(borrow mut this, what: StringView) {
+        this.notice = String.from(what);
+        this.noticeUntil = Timer.now() + NOTICE_MS;
+    }
+
+    fn connect(borrow mut this) {
+        this.tiles.clear();
+        this.keyed = 0;
+        this.known = false;
+        let waker = this.waker ?? { return; };
+        if (!this.line.open(waker)) { this.say("The server cannot be started"); }
+    }
+
+    fn shownSession(borrow this) -> usize? => this.state.sessionAt(this.session);
+
+    fn shownWindow(borrow this) -> Spot? {
+        let s = this.shownSession() ?? { return null; };
+        let w = this.state.activeWindow(s) ?? { return null; };
+        return Some(Spot { session: s, window: w });
+    }
+
+    /// The block that has the keys, or 0.
+    fn focusedBlock(borrow this) -> u64 => match (this.shownWindow()) {
+        Some(at) => this.state.sessions[at.session].windows[at.window].focused,
+        null => 0,
+    };
+
+    fn tileOf(borrow this, block: u64) -> usize? {
+        for (i in 0..this.tiles.length) { if (this.tiles[i].block == block) { return Some(i); } }
+        return null;
+    }
+
+    // ---- what the server says --------------------------------------------------------------------------------------
+
+    fn hear(borrow mut this, ui: borrow mut Ui) {
+        let until = Timer.now() + HEAR_MS;
+        while (Timer.now() < until) {
+            // Each frame asks for one more of the window, so the rest comes with that.
+            let frame = this.line.task.poll(mut ui) ?? {
+                this.line.check();
+                return;
+            };
+            match (frame.kind) {
+                FrameKind.Output => {
+                    let i = this.tileOf(frame.block) ?? { continue; };
+                    this.tiles[i].terminal.feed(frame.bytes[..]);
+                    // The server has answered the program.
+                    let _ = this.tiles[i].terminal.takeReplies();
+                    let _ = this.tiles[i].terminal.takeSigns();
+                }
+                FrameKind.Message => { if (Json.parse(frame.bytes[..]) is Ok(message)) { this.take(message); } }
+                FrameKind.Input => {}
+            }
+        }
+    }
+
+    fn take(borrow mut this, message: borrow JsonValue) {
+        match (textAt(message, "event")) {
+            "state" => {
+                let value = message.get("state") ?? { return; };
+                this.know(State.fromJson(value) ?? { return; });
+                return;
+            }
+            "size" => {
+                let i = this.tileOf(numberAt(message, "block") ?? 0) ?? { return; };
+                let columns = truncate<usize>(numberAt(message, "columns") ?? 80);
+                let rows = truncate<usize>(numberAt(message, "rows") ?? 24);
+                this.tiles[i].terminal.resize(columns, rows);
+                return;
+            }
+            _ => {}
+        }
+        let why = textAt(message, "error");
+        if (why.length > 0) { this.say(why); }
+        if (this.awaited != 0 && numberAt(message, "id") == Some(this.awaited)) {
+            this.awaited = 0;
+            if (message.get("result") is Some(made)) { this.session = numberAt(made, "session") ?? this.session; }
+        }
+    }
+
+    fn know(borrow mut this, state: State) {
+        let before = this.shownSession() ?? 0;
+        this.state = state;
+        let first = !this.known;
+        this.known = true;
+        if (first && this.state.sessions.length == 0) { this.newSession(); }
+        // When the one that shows is gone, the one in its place.
+        if (this.shownSession().isNull() && this.state.sessions.length > 0) {
+            this.session = this.state.sessions[before.min(this.state.sessions.length - 1)].id;
+        }
+        var i: usize = 0;
+        while (i < this.tiles.length) {
+            if (this.state.blockAt(this.tiles[i].block).isNull()) { let _ = this.tiles.remove(i); } else { i += 1; }
+        }
+    }
+
+    /// The place of a block's tile, which is made when it shows for the first time.
+    fn tileFor(borrow mut this, block: u64) -> usize {
+        if (this.tileOf(block) is Some(i)) { return i; }
+        this.tiles.push(Tile {
+            block: block,
+            terminal: Terminal.create(80, 24, PAST),
+            view: TerminalView.create(),
+            out: Vector<u8>.create(),
+            columns: 0,
+            rows: 0,
+        });
+        this.line.ask("block.show", blockParams(block));
+        return this.tiles.length - 1;
+    }
+
+    // ---- what the user wants ---------------------------------------------------------------------------------------
+
+    fn newSession(borrow mut this) { this.awaited = this.line.ask("session.create", JsonValue.object()); }
+
+    fn split(borrow mut this, way: StringView) {
+        let block = this.focusedBlock();
+        if (block == 0) { return; }
+        var params = blockParams(block);
+        params.insert("way", JsonValue.string(way));
+        this.line.ask("block.split", params);
+    }
+
+    fn toWay(borrow mut this, method: StringView, way: StringView) {
+        let block = this.focusedBlock();
+        if (block == 0) { return; }
+        var params = blockParams(block);
+        params.insert("way", JsonValue.string(way));
+        this.line.ask(method, params);
+    }
+
+    fn swapTo(borrow mut this, way: Way) {
+        let block = this.focusedBlock();
+        let at = this.shownWindow() ?? { return; };
+        let other = this.state.sessions[at.session].windows[at.window].layout.neighbor(block, way) ?? { return; };
+        var params = blockParams(block);
+        params.insert("with", JsonValue.fromU64(other));
+        this.line.ask("block.swap", params);
+    }
+
+    /// Shows the window so many places on, round from the end to the start.
+    fn stepWindow(borrow mut this, back: bool) {
+        let at = this.shownWindow() ?? { return; };
+        let count = this.state.sessions[at.session].windows.length;
+        this.showWindow((at.window + (if (back) count - 1 else 1)) % count);
+    }
+
+    fn showWindow(borrow mut this, place: usize) {
+        let s = this.shownSession() ?? { return; };
+        if (place >= this.state.sessions[s].windows.length) { return; }
+        this.line.ask("window.focus", windowParams(this.state.sessions[s].windows[place].id));
+    }
+
+    fn stepSession(borrow mut this, back: bool) {
+        let s = this.shownSession() ?? { return; };
+        let count = this.state.sessions.length;
+        this.session = this.state.sessions[(s + (if (back) count - 1 else 1)) % count].id;
+    }
+
+    fn openField(borrow mut this, asking: Asking) {
+        this.asking = asking;
+        this.fieldLength = 0;
+        this.fieldEdit = TextEdit.at(0);
+        this.chosen = 0;
+        this.fieldFocus = true;
+    }
+
+    fn closeField(borrow mut this) {
+        this.asking = Asking.Nothing;
+        // The terminal gets the keys back.
+        this.keyed = 0;
+    }
+
+    fn fieldText(borrow this) -> StringView => StringView.fromUtf8(this.field[..this.fieldLength]) ?? "";
+
+    /// Return was pressed in the field that asks for a name.
+    fn giveName(borrow mut this) {
+        let name = JsonValue.string(this.fieldText());
+        let at = this.shownWindow();
+        match (this.asking) {
+            Asking.SessionName => {
+                var params = sessionParams(this.session);
+                params.insert("name", name);
+                this.line.ask("session.rename", params);
+            }
+            Asking.WindowName => {
+                if (at is Some(spot)) {
+                    var params = windowParams(this.state.sessions[spot.session].windows[spot.window].id);
+                    params.insert("name", name);
+                    this.line.ask("window.rename", params);
+                }
+            }
+            Asking.BlockName => {
+                var params = blockParams(this.focusedBlock());
+                params.insert("name", name);
+                this.line.ask("block.rename", params);
+            }
+            _ => {}
+        }
+        this.closeField();
+    }
+
+    fn perform(borrow mut this, name: StringView) {
+        let block = this.focusedBlock();
+        match (name) {
+            "palette" => {
+                if (this.asking == Asking.Command) { this.closeField(); } else { this.openField(Asking.Command); }
+            }
+            "window-new" => {
+                if (this.shownSession().isNull()) {
+                    this.newSession();
+                } else {
+                    this.line.ask("window.create", sessionParams(this.session));
+                }
+            }
+            "session-new" => { this.newSession(); }
+            "split-right" => { this.split("right"); }
+            "split-down" => { this.split("down"); }
+            "block-close" => { if (block != 0) { this.line.ask("block.close", blockParams(block)); } }
+            "window-close" => {
+                if (this.shownWindow() is Some(at)) {
+                    this.line.ask("window.close", windowParams(this.state.sessions[at.session].windows[at.window].id));
+                }
+            }
+            "session-close" => { this.line.ask("session.close", sessionParams(this.session)); }
+            "block-zoom" => { if (block != 0) { this.line.ask("block.zoom", blockParams(block)); } }
+            "balance" => {
+                if (this.shownWindow() is Some(at)) {
+                    this.line.ask(
+                        "window.balance",
+                        windowParams(this.state.sessions[at.session].windows[at.window].id),
+                    );
+                }
+            }
+            "focus-left" => { this.toWay("block.focus", "left"); }
+            "focus-right" => { this.toWay("block.focus", "right"); }
+            "focus-up" => { this.toWay("block.focus", "up"); }
+            "focus-down" => { this.toWay("block.focus", "down"); }
+            "widen-left" => { this.toWay("block.widen", "left"); }
+            "widen-right" => { this.toWay("block.widen", "right"); }
+            "widen-up" => { this.toWay("block.widen", "up"); }
+            "widen-down" => { this.toWay("block.widen", "down"); }
+            "move-left" => { this.swapTo(Way.Left); }
+            "move-right" => { this.swapTo(Way.Right); }
+            "window-next" => { this.stepWindow(false); }
+            "window-before" => { this.stepWindow(true); }
+            "session-next" => { this.stepSession(false); }
+            "session-before" => { this.stepSession(true); }
+            "window-rename" => { this.openField(Asking.WindowName); }
+            "session-rename" => { this.openField(Asking.SessionName); }
+            "block-rename" => { this.openField(Asking.BlockName); }
+            "sidebar" => { this.sidebar = !this.sidebar; }
+            "font-larger" => { this.font = (this.font + 1.0).min(40.0); }
+            "font-smaller" => { this.font = (this.font - 1.0).max(7.0); }
+            "font-usual" => { this.font = USUAL_FONT; }
+            "reconnect" => { this.connect(); }
+            _ => {}
+        }
+    }
+
+    /// The keys of this frame.
+    fn keys(borrow mut this, ui: borrow mut Ui) {
+        for (one in allCommands()) { if (ui.action(one.name)) { this.perform(one.name); } }
+        for (i in 1u32..10) {
+            let name = String.format($"window-{i}");
+            if (ui.action(name.view())) { this.showWindow(i as usize - 1); }
+        }
+        let i = this.tileOf(this.focusedBlock()) ?? { return; };
+        for (k in 0..WITH_CONTROL.length) {
+            let name = controlName(WITH_CONTROL[k..k + 1]);
+            if (ui.action(name.view())) { this.tiles[i].view.pressControl(WITH_CONTROL.bytes()[k] & 0x1F); }
+        }
+        if (ui.action("control-space")) { this.tiles[i].view.pressControl(0); }
+    }
+}
+
+impl WindowApp for App {
+    fn start(borrow mut this, ui: borrow mut Ui, window: borrow mut Window, _raster: borrow mut Raster) {
+        if (!bindKeys(mut ui)) { Console.writeErrorLine("rexcee: not all keys could be bound"); }
+        this.waker = Some(window.waker());
+        this.connect();
+    }
+
+    fn update(borrow mut this, ui: borrow mut Ui) { this.hear(mut ui); }
+
+    fn frame(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        this.keys(mut ui);
+        this.draw(mut ui, metrics);
+        if (this.line.flush()) { ui.requestFrameAfter(0.01); }
+    }
+
+    fn after(borrow mut this, _ui: borrow mut Ui, window: borrow mut Window, _raster: borrow mut Raster) {
+        // The Ui's own clipboard is short.
+        if (this.copied.take() is Some(text)) { let _ = window.setClipboardText(text.view()); }
+    }
+
+    fn stop(borrow mut this) { this.line.task.cancel(); }
+
+    /// Every run of one colour in a terminal is an element or a few.
+    fn room(borrow this) -> AppRoom => AppRoom { elements: 24576, commands: 65536, imagePixels: 0 };
+}

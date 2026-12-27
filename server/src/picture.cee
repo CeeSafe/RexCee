@@ -1,0 +1,78 @@
+// What a client gets that comes to a block later: all that its terminal shows, as a program would have written it.
+
+import code_terminal;
+
+/// How much of the past goes along, in rows and in bytes with the screen.
+const PAST_SHOWN: usize = 10000;
+const MOST_SHOWN: usize = 4 * 1024 * 1024;
+
+/// Where the screen's text ends, and where the caret is.
+struct Standing {
+    used: usize;
+    x: usize;
+    y: usize;
+}
+
+/// `describe` is the one public thing that tells the caret's place (CEESAFE_FINDINGS.md, 5).
+fn standingOf(terminal: borrow Terminal) -> Standing {
+    let text = terminal.describe();
+    var found = Standing { used: 0, x: 0, y: 0 };
+    let at = text.view().lastIndexOf("\n") ?? { return found; };
+    var numbers = text.view()[at + 1..].split(" ");
+    found.x = (numbers.next() ?? "").parseInt<usize>() ?? 0;
+    found.y = (numbers.next() ?? "").parseInt<usize>() ?? 0;
+    // The last rows are the screen's.
+    var end = at;
+    var row = terminal.rowCount();
+    while (row > 0) {
+        let from = match (text.view()[..end].lastIndexOf("\n")) { Some(i) => i + 1, null => 0 };
+        if (text.view()[from..end].trim().length > 0) {
+            found.used = row;
+            break;
+        }
+        row -= 1;
+        if (from == 0) { break; }
+        end = from - 1;
+    }
+    return found;
+}
+
+fn say(out: borrow mut Vector<u8>, text: StringView) { out.extend(text.bytes()); }
+
+/// Written to a new terminal of the same size, it makes that show the same, and take keys and the mouse as this one.
+/// What a program draws that fills the screen is not in it: that has to draw again.
+public fn pictureOf(terminal: borrow Terminal) -> Vector<u8> {
+    var out = Vector<u8>.create();
+    let shown = terminal.recording(PAST_SHOWN, MOST_SHOWN);
+    say(mut out, shown.view());
+    if (terminal.fillsScreen()) {
+        say(mut out, "\u{1B}[?1049h");
+    } else {
+        let now = standingOf(terminal);
+        // What is empty below the text is part of the screen too, and keeps the past out of it.
+        if (shown.length > 0) { for (_ in now.used..terminal.rowCount()) { say(mut out, "\r\n"); } }
+        let row = now.y + 1;
+        let column = now.x.min(terminal.width() - 1) + 1;
+        let place = String.format($"\u{1B}[{row};{column}H");
+        say(mut out, place.view());
+    }
+    if (terminal.arrowsApplication) { say(mut out, "\u{1B}[?1h"); }
+    if (terminal.keypadApplication) { say(mut out, "\u{1B}="); }
+    if (terminal.bracketsPaste) { say(mut out, "\u{1B}[?2004h"); }
+    if (terminal.tellsFocus) { say(mut out, "\u{1B}[?1004h"); }
+    if (terminal.mouseWide) { say(mut out, "\u{1B}[?1006h"); }
+    if (!terminal.caretShown) { say(mut out, "\u{1B}[?25l"); }
+    say(mut out, match (terminal.mouse) {
+        MouseMode.None => "",
+        MouseMode.Press => "\u{1B}[?9h",
+        MouseMode.Buttons => "\u{1B}[?1000h",
+        MouseMode.Drags => "\u{1B}[?1002h",
+        MouseMode.Moves => "\u{1B}[?1003h",
+    });
+    say(mut out, match (terminal.caretShape) {
+        CaretShape.Block => if (terminal.caretBlinks) "\u{1B}[1 q" else "\u{1B}[2 q",
+        CaretShape.Underline => if (terminal.caretBlinks) "\u{1B}[3 q" else "\u{1B}[4 q",
+        CaretShape.Bar => if (terminal.caretBlinks) "\u{1B}[5 q" else "\u{1B}[6 q",
+    });
+    return out;
+}

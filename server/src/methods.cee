@@ -1,0 +1,238 @@
+// What clients may ask of the server. docs/PROTOCOL.md lists it.
+
+import code_terminal;
+import json;
+import rex_model;
+import rex_wire;
+
+/// The size of a terminal, at most.
+const MOST_CELLS: u64 = 1000;
+
+impl Server {
+    fn perform(
+        borrow mut this,
+        client: usize,
+        request: u64,
+        method: StringView,
+        params: borrow JsonValue,
+    ) -> Answer {
+        let block = numberAt(params, "block") ?? 0;
+        let focus = match (params.get("focus")) { Some(v) => v.asBool() ?? true, null => true };
+        let ratio = match (params.get("ratio")) { Some(v) => v.asF64() ?? 0.5, null => 0.5 };
+        let way = Way.parse(textAt(params, "way"));
+        match (method) {
+            "server.status" => {
+                var out = JsonValue.object();
+                out.insert("version", JsonValue.string(VERSION));
+                out.insert("process", JsonValue.fromU64(Process.id()));
+                out.insert("socket", JsonValue.string(this.socket.view()));
+                out.insert("seconds", JsonValue.fromU64((Timer.now() - this.began) / 1000));
+                out.insert("sessions", JsonValue.fromU64(this.state.sessions.length as u64));
+                out.insert("blocks", JsonValue.fromU64(this.state.blocks.length as u64));
+                out.insert("clients", JsonValue.fromU64(this.clients.length as u64));
+                return Answer.Now(out);
+            }
+            "server.stop" => {
+                this.stopping = true;
+                return done();
+            }
+            "state.get" => { return Answer.Now(this.state.toJson()); }
+            "state.watch" => {
+                this.clients[client].watches = true;
+                let event = this.stateEvent();
+                this.clients[client].link.send(event);
+                return done();
+            }
+            "session.create" => {
+                let made = match (this.start(params, 0)) { Ok(b) => b, Err(why) => { return Answer.Refused(why); } };
+                let session = this.state.newSession(textAt(params, "name"));
+                let window = this.state.newWindow(session, textAt(params, "window"), made, true) ?? 0;
+                return madeOf(session, window, made);
+            }
+            "window.create" => {
+                let session = numberAt(params, "session") ?? 0;
+                let at = this.state.sessionAt(session) ?? { return refused("no such session"); };
+                let from = match (this.state.activeWindow(at)) {
+                    Some(w) => this.state.sessions[at].windows[w].focused,
+                    null => 0,
+                };
+                let made = match (this.start(params, from)) { Ok(b) => b, Err(why) => { return Answer.Refused(why); } };
+                let window = this.state.newWindow(session, textAt(params, "name"), made, focus) ?? 0;
+                return madeOf(session, window, made);
+            }
+            "block.split" => {
+                let spot = this.state.spotOf(block) ?? { return refused("no such block"); };
+                let to = way ?? Way.Right;
+                let made = match (this.start(params, block)) {
+                    Ok(b) => b,
+                    Err(why) => { return Answer.Refused(why); }
+                };
+                this.state.split(block, made, to, ratio, focus);
+                let session = this.state.sessions[spot.session].id;
+                return madeOf(session, this.state.sessions[spot.session].windows[spot.window].id, made);
+            }
+            "session.rename" => {
+                let at = this.state.sessionAt(
+                    numberAt(params, "session") ?? 0,
+                ) ?? { return refused("no such session"); };
+                this.state.sessions[at].label = String.from(textAt(params, "name"));
+                this.state.touch();
+                return done();
+            }
+            "session.close" => {
+                let blocks = this.state.blocksOfSession(numberAt(params, "session") ?? 0);
+                if (blocks.length == 0) { return refused("no such session"); }
+                for (b in blocks[..]) { this.close(b); }
+                return done();
+            }
+            "window.rename" => {
+                let at = this.state.windowAt(numberAt(params, "window") ?? 0) ?? { return refused("no such window"); };
+                this.state.sessions[at.session].windows[at.window].label = String.from(textAt(params, "name"));
+                this.state.touch();
+                return done();
+            }
+            "window.focus" => {
+                return if (this.state.focusWindow(
+                    numberAt(params, "window") ?? 0,
+                )) done() else refused("no such window");
+            }
+            "window.close" => {
+                let blocks = this.state.blocksOfWindow(numberAt(params, "window") ?? 0);
+                if (blocks.length == 0) { return refused("no such window"); }
+                for (b in blocks[..]) { this.close(b); }
+                return done();
+            }
+            "window.balance" => {
+                let at = this.state.windowAt(numberAt(params, "window") ?? 0) ?? { return refused("no such window"); };
+                this.state.sessions[at.session].windows[at.window].layout.balance();
+                this.state.touch();
+                return done();
+            }
+            "window.ratio" => {
+                let at = this.state.windowAt(numberAt(params, "window") ?? 0) ?? { return refused("no such window"); };
+                let split = numberAt(params, "split") ?? 0;
+                if (!this.state.sessions[at.session].windows[at.window].layout.setRatio(split, ratio)) {
+                    return refused("no such split");
+                }
+                this.state.touch();
+                return done();
+            }
+            _ => {}
+        }
+        if (!method.startsWith("block.")) { return refused("no such method"); }
+        if (method == "block.wait") {
+            for (i in 0..this.exits.length) {
+                if (this.exits[i].block == block) { return exitOf(this.exits[i].status); }
+            }
+        }
+        let spot = this.state.spotOf(block) ?? { return refused("no such block"); };
+        let i = this.runnerOf(block) ?? { return refused("no such block"); };
+        match (method) {
+            "block.focus" => {
+                var to = block;
+                if (way is Some(there)) {
+                    to = this.state.sessions[spot.session].windows[spot.window].layout.neighbor(block, there) ?? {
+                        return refused("no block is there");
+                    };
+                }
+                this.state.focus(to);
+                return one("block", to);
+            }
+            "block.zoom" => {
+                let on: bool? = match (params.get("on")) { Some(v) => v.asBool(), null => null };
+                this.state.zoom(block, on);
+                return done();
+            }
+            "block.swap" => {
+                return if (this.state.swap(block, numberAt(params, "with") ?? 0)) done() else refused("no such block");
+            }
+            "block.move" => {
+                let beside = numberAt(params, "beside") ?? 0;
+                if (!this.state.moveBlock(
+                    block,
+                    beside,
+                    way ?? Way.Right,
+                    ratio,
+                )) { return refused("it cannot go there"); }
+                return done();
+            }
+            "block.widen" => {
+                let to = way ?? { return refused("way is left, right, up or down"); };
+                let amount = match (params.get("amount")) { Some(v) => v.asF64() ?? 0.05, null => 0.05 };
+                if (!this.state.sessions[spot.session].windows[spot.window].layout.resize(block, to, amount)) {
+                    return refused("no edge lies there");
+                }
+                this.state.touch();
+                return done();
+            }
+            "block.rename" => {
+                let at = this.state.blockAt(block) ?? { return refused("no such block"); };
+                this.state.blocks[at].label = String.from(textAt(params, "name"));
+                this.state.touch();
+                return done();
+            }
+            "block.close" => {
+                this.close(block);
+                return done();
+            }
+            "block.write" => {
+                return if (this.typeInto(
+                    block,
+                    textAt(params, "text").bytes(),
+                )) done() else refused("its program has ended");
+            }
+            "block.capture" => {
+                let end = this.runners[i].terminal.rowsKept();
+                let part = this.runners[i].terminal.partBefore(end, end);
+                var out = JsonValue.object();
+                out.insert("text", JsonValue.string(part.text.view()));
+                return Answer.Now(out);
+            }
+            "block.wait" => {
+                if (this.runners[i].over) {
+                    // One that is kept, and ended long ago.
+                    let at = this.state.blockAt(block) ?? { return refused("no such block"); };
+                    return exitOf(this.state.blocks[at].exit);
+                }
+                this.waiters.push(Waiter { client: this.clients[client].id, request: request, block: block });
+                return Answer.Later;
+            }
+            "block.show" => {
+                if (!this.showsBlock(client, block)) { this.clients[client].shows.push(block); }
+                this.tellSize(i, Some(client));
+                let picture = pictureOf(this.runners[i].terminal);
+                this.clients[client].link.sendBytes(FrameKind.Output, block, picture[..]);
+                if (this.runners[i].terminal.fillsScreen()) {
+                    // Only a change of its size has such a program draw all again.
+                    let (columns, rows) = (this.runners[i].terminal.width(), this.runners[i].terminal.rowCount());
+                    this.runners[i].pty.resize(columns, rows + 1);
+                    this.runners[i].pty.resize(columns, rows);
+                }
+                return done();
+            }
+            "block.hide" => {
+                this.hide(client, block);
+                return done();
+            }
+            "block.size" => {
+                let columns = truncate<usize>((numberAt(params, "columns") ?? 80).max(2).min(MOST_CELLS));
+                let rows = truncate<usize>((numberAt(params, "rows") ?? 24).max(2).min(MOST_CELLS));
+                if (columns != this.runners[i].terminal.width() || rows != this.runners[i].terminal.rowCount()) {
+                    this.runners[i].terminal.resize(columns, rows);
+                    this.runners[i].pty.resize(columns, rows);
+                    this.tellSize(i, null);
+                }
+                return done();
+            }
+            _ => { return refused("no such method"); }
+        }
+    }
+}
+
+fn madeOf(session: u64, window: u64, block: u64) -> Answer {
+    var out = JsonValue.object();
+    out.insert("session", JsonValue.fromU64(session));
+    out.insert("window", JsonValue.fromU64(window));
+    out.insert("block", JsonValue.fromU64(block));
+    return Answer.Now(out);
+}

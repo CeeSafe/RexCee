@@ -1,0 +1,125 @@
+import json;
+
+const UNIT: Area = Area { x: 0.0, y: 0.0, w: 100.0, h: 100.0 };
+
+/// 1 at the left, 2 above 3 at the right.
+fn three() -> Layout {
+    var l = Layout.create(1);
+    l.split(1, 2, Way.Right, 0.5);
+    l.split(2, 3, Way.Down, 0.25);
+    return l;
+}
+
+fn areaOf(l: borrow Layout, block: u64) -> Area {
+    let placed = l.place(UNIT);
+    for (i in 0..placed.length) { if (placed[i].block == block) { return placed[i].area; } }
+    return Area { x: -1.0, y: -1.0, w: -1.0, h: -1.0 };
+}
+
+fn near(a: f64, b: f64) -> bool => (a - b).abs() < 0.0001;
+
+@test
+fn aSplitGivesTheNewBlockItsPart() -> Result<void, TestFailure> {
+    let l = three();
+    let a = areaOf(l, 3);
+    Check.isTrue(near(a.x, 50.0) && near(a.y, 75.0) && near(a.w, 50.0) && near(a.h, 25.0), "3 is at the lower right")?;
+    var m = Layout.create(1);
+    m.split(1, 2, Way.Left, 0.3);
+    return Check.isTrue(near(areaOf(m, 2).x, 0.0) && near(areaOf(m, 2).w, 30.0), "one at the left comes first");
+}
+
+@test
+fn whatIsLeftGetsTheRoom() -> Result<void, TestFailure> {
+    var l = three();
+    Check.isTrue(l.remove(1), "it was there")?;
+    Check.isTrue(near(areaOf(l, 2).w, 100.0) && near(areaOf(l, 2).h, 75.0), "2 is as wide as the window")?;
+    Check.isTrue(l.remove(3), "it was there too")?;
+    Check.isTrue(near(areaOf(l, 2).h, 100.0), "2 has all")?;
+    return Check.isTrue(!l.remove(2), "the last one stays");
+}
+
+@test
+fn neighborsAreThoseAcrossTheEdge() -> Result<void, TestFailure> {
+    let l = three();
+    Check.isTrue(l.neighbor(1, Way.Right) == Some(2), "the one with the longer edge")?;
+    Check.isTrue(l.neighbor(3, Way.Left) == Some(1), "left of 3")?;
+    Check.isTrue(l.neighbor(3, Way.Up) == Some(2), "above 3")?;
+    Check.isTrue(l.neighbor(1, Way.Left).isNull(), "nothing is left of 1")?;
+    return Check.isTrue(l.following(3, false) == Some(1), "round to the first");
+}
+
+@test
+fn balancingCountsTheRow() -> Result<void, TestFailure> {
+    var l = Layout.create(1);
+    l.split(1, 2, Way.Right, 0.5);
+    l.split(2, 3, Way.Right, 0.5);
+    l.balance();
+    for (b in 1u64..4) { Check.isTrue(near(areaOf(l, b).w, 100.0 / 3.0), "a third each")?; }
+    return Ok();
+}
+
+@test
+fn resizingMovesTheNearestEdge() -> Result<void, TestFailure> {
+    var l = three();
+    Check.isTrue(l.resize(3, Way.Left, 0.1), "an edge is there")?;
+    Check.isTrue(near(areaOf(l, 1).w, 40.0), "1 is narrower")?;
+    for (_ in 0..20) { l.resize(3, Way.Left, 0.1); }
+    return Check.isTrue(near(areaOf(l, 1).w, 5.0), "but never gone");
+}
+
+fn filled() -> State {
+    var s = State.create();
+    let session = s.newSession("work");
+    let one = s.newBlock("", "/");
+    s.newWindow(session, "main", one, true);
+    let two = s.newBlock("logs", "/tmp");
+    s.split(one, two, Way.Right, 0.5, true);
+    let three = s.newBlock("", "/");
+    s.newWindow(session, "", three, false);
+    return s;
+}
+
+@test
+fn theStateGoesThroughJsonAndBack() -> Result<void, TestFailure> {
+    let s = filled();
+    let Ok(text) = Json.encode(s.toJson()) else { return Check.isTrue(false, "it is written"); };
+    let Ok(value) = Json.parse(text[..]) else { return Check.isTrue(false, "it parses"); };
+    let back = State.fromJson(value) ?? { return Check.isTrue(false, "it is a state"); };
+    return Check.isTrue(back.toJson().equals(s.toJson()), "it is the same");
+}
+
+@test
+fn closingGoesUpToTheSession() -> Result<void, TestFailure> {
+    var s = filled();
+    let all = s.blocksOfSession(s.sessions[0].id);
+    Check.isTrue(all.length == 3, "three blocks")?;
+    Check.isTrue(s.sessions[0].windows[0].focused == all[1], "the new one had the focus")?;
+    s.closeBlock(all[1]);
+    Check.isTrue(s.sessions[0].windows[0].focused == all[0], "which goes to its neighbor")?;
+    s.closeBlock(all[0]);
+    Check.isTrue(s.sessions[0].windows.length == 1, "the window went")?;
+    Check.isTrue(s.sessions[0].active == s.sessions[0].windows[0].id, "another is active")?;
+    s.closeBlock(all[2]);
+    return Check.isTrue(s.sessions.length == 0 && s.blocks.length == 0, "nothing is left");
+}
+
+@test
+fn blocksMoveAndSwapBetweenWindows() -> Result<void, TestFailure> {
+    var s = filled();
+    let all = s.blocksOfSession(s.sessions[0].id);
+    Check.isTrue(s.swap(all[0], all[2]), "they swap")?;
+    Check.isTrue(s.sessions[0].windows[1].layout.contains(all[0]), "over there now")?;
+    Check.isTrue(s.sessions[0].windows[1].focused == all[0], "with the focus")?;
+    Check.isTrue(s.moveBlock(all[0], all[1], Way.Down, 0.5), "it moves back")?;
+    return Check.isTrue(s.sessions[0].windows.length == 1 && s.blocks.length == 3, "its window went, it did not");
+}
+
+@test
+fn zoomEndsWithTheFocus() -> Result<void, TestFailure> {
+    var s = filled();
+    let all = s.blocksOfSession(s.sessions[0].id);
+    s.zoom(all[0], null);
+    Check.isTrue(s.sessions[0].windows[0].zoomed == all[0], "zoomed")?;
+    s.focus(all[1]);
+    return Check.isTrue(s.sessions[0].windows[0].zoomed == 0, "no more");
+}

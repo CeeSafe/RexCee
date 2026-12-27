@@ -1,0 +1,108 @@
+// The app's connection. A thread reads it; the window writes to it, which never waits.
+
+import ceeui;
+import ceeui_tasks;
+import json;
+import rex_wire;
+
+/// How many frames wait for the window. More hold the thread, then the server, and then the program that writes.
+const MOST_WAITING: usize = 128;
+/// How often the thread looks whether it is to end.
+const LISTEN_MS: i32 = 300;
+/// How long a server has to answer once it was started.
+const START_MS: u64 = 5000;
+
+struct Line {
+    /// Null while there is no connection.
+    link: Link?;
+    task: Task<Frame>;
+    next: u64;
+}
+
+/// Connects to the server, and starts it if none answers. Null when that does not help.
+fn reach() -> Fd? {
+    let path = socketPath() ?? { return null; };
+    let until = Timer.now() + START_MS;
+    var started = false;
+    loop {
+        if (connectTo(path.view()) is Ok(fd)) { return Some(fd); }
+        if (!started) {
+            started = true;
+            let Ok(own) = Process.executable() else { return null; };
+            var words = Vector<StringView>.create();
+            words.push("--server");
+            if (Process.spawn(own.view(), words, ChildOptions.quiet()).isErr()) { return null; }
+        }
+        if (Timer.now() > until) { return null; }
+        Thread.sleep(10);
+    }
+}
+
+fn listen(from: Fd, out: borrow TaskSender<Frame>) {
+    var link = Link.over(from);
+    var waits = Waits.create();
+    while (!link.broken && !out.cancelled()) {
+        waits.clear();
+        let place = waits.add(link.fd, true, false);
+        waits.wait(LISTEN_MS);
+        if (!waits.reads(place)) { continue; }
+        link.fill();
+        loop {
+            let frame = link.next() ?? { break; };
+            if (!out.send(frame)) { return; }
+        }
+    }
+}
+
+impl Line {
+    fn none() -> Line => Line { link: null, task: Task<Frame>.create(1, null), next: 1 };
+
+    /// Connects, and has the state sent with every change. False when there is no server to be had.
+    fn open(borrow mut this, waker: WindowWaker) -> bool {
+        this.link = null;
+        let fd = reach() ?? { return false; };
+        let theirs = fd.twin() ?? { return false; };
+        this.task = Task<Frame>.create(MOST_WAITING, Some(waker));
+        var held: Fd? = Some(theirs);
+        let started = this.task.start(Box.create(move (out: borrow TaskSender<Frame>) => {
+            if (held.take() is Some(own)) { listen(own, out); }
+        }));
+        if (started.isErr()) { return false; }
+        this.link = Some(Link.over(fd));
+        this.ask("state.watch", JsonValue.object());
+        return true;
+    }
+
+    fn isOpen(borrow this) -> bool => this.link.isSome();
+
+    /// Notes that the server is gone, once all that it sent is read.
+    fn check(borrow mut this) {
+        let broken = match (borrow this.link) { Some(link) => link.broken, null => { return; } };
+        if (broken || !this.task.running()) { this.link = null; }
+    }
+
+    /// Asks for something. Its number, which the answer has.
+    fn ask(borrow mut this, method: StringView, params: JsonValue) -> u64 {
+        let id = this.next;
+        this.next += 1;
+        if (borrow mut this.link is Some(link)) {
+            link.send(request(id, method, params));
+            link.flush();
+        }
+        return id;
+    }
+
+    fn typeInto(borrow mut this, block: u64, bytes: Slice<u8>) {
+        if (borrow mut this.link is Some(link)) {
+            link.sendBytes(FrameKind.Input, block, bytes);
+            link.flush();
+        }
+    }
+
+    /// Writes what did not go at once. Whether some is left.
+    fn flush(borrow mut this) -> bool {
+        let link = match (borrow mut this.link) { Some(l) => l, null => { return false; } };
+        link.flush();
+        return link.waiting() > 0;
+    }
+}

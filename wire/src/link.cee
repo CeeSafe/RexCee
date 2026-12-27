@@ -1,0 +1,158 @@
+// What goes over a connection, both ways: frames. Each is its length (four bytes, big-endian, of what comes after), a byte
+// that says what it is, and that.
+
+import json;
+
+@derive(Equal)
+public enum FrameKind {
+    /// A JSON object: a request {id, method, params}, its answer {id, result} or {id, error}, or an event {event, …}.
+    Message,
+    /// What a program wrote: the block's number in eight bytes, then the bytes.
+    Output,
+    /// What a program is to get, in the same form.
+    Input,
+}
+
+public struct Frame {
+    public kind: FrameKind;
+    /// 0 for a message.
+    public block: u64;
+    public bytes: Vector<u8>;
+}
+
+/// The longest frame; more is no client of ours.
+const MOST: usize = 64 * 1024 * 1024;
+
+/// One end of a connection, and what waits on it.
+public struct Link {
+    public fd: Fd;
+    come: Vector<u8>;
+    /// How much of `come` was taken.
+    taken: usize;
+    going: Vector<u8>;
+    gone: usize;
+    public broken: bool;
+
+    public fn over(fd: Fd) -> Link => Link {
+        fd: fd, come: Vector<u8>.create(), taken: 0, going: Vector<u8>.create(), gone: 0, broken: false,
+    };
+
+    /// How much waits to go.
+    public fn waiting(borrow this) -> usize => this.going.length - this.gone;
+
+    public fn sendBytes(borrow mut this, kind: FrameKind, block: u64, bytes: Slice<u8>) {
+        this.going.pushBE(truncate<u32>(bytes.length + 9));
+        this.going.push(match (kind) { FrameKind.Message => 0, FrameKind.Output => 1, FrameKind.Input => 2 });
+        this.going.pushBE(block);
+        this.going.extend(bytes);
+    }
+
+    public fn send(borrow mut this, message: borrow JsonValue) {
+        let Ok(text) = Json.encode(message) else { return; };
+        this.sendBytes(FrameKind.Message, 0, text[..]);
+    }
+
+    /// Writes what the system takes now.
+    public fn flush(borrow mut this) {
+        while (!this.broken && this.gone < this.going.length) {
+            match (this.fd.write(this.going[this.gone..])) {
+                Transfer.Moved(n) => { this.gone += n; }
+                Transfer.Later => { break; }
+                Transfer.Failed => { this.broken = true; }
+            }
+        }
+        if (this.gone == this.going.length) {
+            this.going.clear();
+            this.gone = 0;
+        } else if (this.gone > 1024 * 1024) {
+            var rest = Vector<u8>.create();
+            rest.extend(this.going[this.gone..]);
+            this.going = rest;
+            this.gone = 0;
+        }
+    }
+
+    /// Reads what is there, up to a megabyte. The frames in it are for `next`, also once it is broken.
+    public fn fill(borrow mut this) {
+        var chunk = [0u8; 16384];
+        for (_ in 0..64) {
+            match (this.fd.read(mut chunk[..])) {
+                Transfer.Moved(n) => {
+                    if (n == 0) {
+                        this.broken = true;
+                        return;
+                    }
+                    this.come.extend(chunk[..n]);
+                }
+                Transfer.Later => { return; }
+                Transfer.Failed => {
+                    this.broken = true;
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The next whole frame that came, or null.
+    public fn next(borrow mut this) -> Frame? {
+        let left = this.come.length - this.taken;
+        if (left >= 4) {
+            let length = this.come[..].readBE<u32>(this.taken) as usize;
+            if (length < 9 || length > MOST) {
+                this.broken = true;
+                this.come.clear();
+                this.taken = 0;
+                return null;
+            }
+            if (left >= 4 + length) {
+                let at = this.taken + 4;
+                this.taken = at + length;
+                let kind = match (this.come[at]) {
+                    0 => FrameKind.Message,
+                    1 => FrameKind.Output,
+                    2 => FrameKind.Input,
+                    _ => {
+                        this.broken = true;
+                        return null;
+                    }
+                };
+                var bytes = Vector<u8>.create();
+                bytes.extend(this.come[at + 9..at + length]);
+                return Some(Frame { kind: kind, block: this.come[..].readBE<u64>(at + 1), bytes: bytes });
+            }
+        }
+        // What is left moves to the front only here, once for all the frames of a read.
+        if (this.taken > 0) {
+            var rest = Vector<u8>.create();
+            rest.extend(this.come[this.taken..]);
+            this.come = rest;
+            this.taken = 0;
+        }
+        return null;
+    }
+}
+
+/// The folder of the server's socket, made if it is missing; null when there is none to be had.
+public fn homeFolder() -> String? {
+    let Ok(folder) = Directory.appData("RexCee") else { return null; };
+    if (File.setPermissions(folder.view(), 0o700).isErr()) { return null; }
+    return Some(folder);
+}
+
+/// Where the server listens: REXCEE_SOCKET, or its usual place.
+public fn socketPath() -> String? {
+    let named = Environment.variable("REXCEE_SOCKET") ?? "";
+    if (named.length > 0) { return Some(String.from(named)); }
+    var path = homeFolder() ?? { return null; };
+    path.append("/server.sock");
+    return Some(path);
+}
+
+/// A request, whose answer has the same number.
+public fn request(id: u64, method: StringView, params: JsonValue) -> JsonValue {
+    var out = JsonValue.object();
+    out.insert("id", JsonValue.fromU64(id));
+    out.insert("method", JsonValue.string(method));
+    out.insert("params", params);
+    return out;
+}

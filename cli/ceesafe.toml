@@ -1,0 +1,14 @@
+[package]
+name = "rexcee"
+version = "0.1.0"
+kind = "executable"
+out-of-memory = "panic"
+ceesafec = ">=0.95.127"
+tests = ["tests"]
+
+[dependencies]
+args = { path = "../../../CeeSafeLibs/args" }
+json = { path = "../../../CeeSafeLibs/json" }
+rex_model = { path = "../model" }
+rex_server = { path = "../server" }
+rex_wire = { path = "../wire" }

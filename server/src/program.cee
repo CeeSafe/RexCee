@@ -1,0 +1,77 @@
+// How programs are started in blocks: by the user's shell, with an environment of their own.
+
+/// `cfg` is for conditions of statements alone.
+fn onMac() -> bool {
+    if (cfg("target.macos")) { return true; }
+    return false;
+}
+
+/// The user's shell.
+fn userShell() -> String {
+    let named = Environment.variable("SHELL") ?? "";
+    return String.from(if (named.startsWith("/")) named else "/bin/sh");
+}
+
+fn homeOf() -> String => String.from(Environment.variable("HOME") ?? "/");
+
+/// A word as every shell reads it back.
+public fn quoted(word: StringView) -> String {
+    var out = String.from("'");
+    var first = true;
+    for (part in word.split("'")) {
+        if (!first) { out.append("'\\''"); }
+        first = false;
+        out.append(part);
+    }
+    out.append("'");
+    return out;
+}
+
+/// The shell's arguments: it alone, or to run a command in its place, with what a login sets.
+fn shellArguments(shell: StringView, command: Slice<String>) -> Vector<String> {
+    let name = match (shell.lastIndexOf("/")) { Some(i) => shell[i + 1..], null => shell };
+    var out = Vector<String>.create();
+    if (command.length == 0) {
+        // A leading `-` makes it a login shell.
+        out.push(String.format($"-{name}"));
+        return out;
+    }
+    out.push(String.from(name));
+    out.push(String.from("-l"));
+    out.push(String.from("-c"));
+    var line = String.from("exec");
+    for (i in 0..command.length) {
+        line.append(" ");
+        line.append(quoted(command[i].view()).view());
+    }
+    out.push(line);
+    return out;
+}
+
+/// What tells of another terminal, in which this server may have been started.
+fn isOthers(name: StringView) -> bool =>
+    name.startsWith("REX_") || name.startsWith("REXCEE_") || name.startsWith("GHOSTTY_") || name.startsWith("TERM") ||
+        name == "COLORTERM" || name == "PWD" || name == "OLDPWD" || name == "SHLVL";
+
+fn environmentFor(block: u64, socket: StringView, folder: StringView) -> Vector<String> {
+    var out = Vector<String>.create();
+    var tongue = false;
+    if (Environment.variables() is Ok(var all)) {
+        for (v in all) {
+            if (isOthers(v.name)) { continue; }
+            if ((v.name == "LANG" || v.name == "LC_ALL" || v.name == "LC_CTYPE") && v.value.length > 0) {
+                tongue = true;
+            }
+            let (name, value) = (v.name, v.value);
+            out.push(String.format($"{name}={value}"));
+        }
+    }
+    out.push(String.from("TERM=xterm-256color"));
+    out.push(String.from("COLORTERM=truecolor"));
+    out.push(String.from("TERM_PROGRAM=RexCee"));
+    if (!tongue) { out.push(String.from(if (onMac()) "LANG=en_US.UTF-8" else "LANG=C.UTF-8")); }
+    out.push(String.format($"PWD={folder}"));
+    out.push(String.format($"REXCEE_BLOCK={block}"));
+    out.push(String.format($"REXCEE_SOCKET={socket}"));
+    return out;
+}

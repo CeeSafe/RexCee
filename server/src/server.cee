@@ -1,0 +1,518 @@
+// The server: one thread, which waits for clients and programs at once. It has the sessions, runs their programs, and keeps
+// what these show, so that clients may come and go.
+
+import code_terminal;
+import json;
+import rex_model;
+import rex_wire;
+
+const PAST: usize = 10000;
+/// How often it looks who has a terminal now, and whether a program ended that others still write for.
+const LOOK_MS: u64 = 400;
+/// With so much waiting for a client, programs that it shows are not read on.
+const FULL: usize = 4 * 1024 * 1024;
+/// A client that takes nothing for so long, with that much waiting, is let go.
+const STUCK_MS: u64 = 10000;
+/// A program that fails this soon stays to be read.
+const SOON_MS: u64 = 2000;
+/// How long programs have between the hangup and the end.
+const HANGUP_MS: u64 = 1500;
+
+/// A block's program and terminal.
+struct Runner {
+    block: u64;
+    pty: Pty;
+    terminal: Terminal;
+    /// What the program did not take yet.
+    unsent: Vector<u8>;
+    keep: bool;
+    started: u64;
+    over: bool;
+    place: usize?;
+}
+
+struct Client {
+    id: u64;
+    link: Link;
+    /// It gets the state with every change.
+    watches: bool;
+    /// The blocks whose output it gets.
+    shows: Vector<u64>;
+    place: usize;
+    /// Since when it has taken nothing, or 0.
+    stuck: u64;
+}
+
+/// A client that waits for a program to end.
+struct Waiter {
+    client: u64;
+    request: u64;
+    block: u64;
+}
+
+/// How a program ended: for one that asks when its block is gone already.
+struct Exit {
+    block: u64;
+    status: i64;
+}
+
+const EXITS_KEPT: usize = 256;
+
+/// A program whose block was closed, until it has ended.
+struct Leaving {
+    pty: Pty;
+    since: u64;
+    forced: bool;
+}
+
+public struct Server {
+    listener: Fd;
+    socket: String;
+    state: State;
+    runners: Vector<Runner>;
+    clients: Vector<Client>;
+    waiters: Vector<Waiter>;
+    leaving: Vector<Leaving>;
+    exits: Vector<Exit>;
+    nextClient: u64;
+    /// The state's revision that clients know.
+    told: u64;
+    looked: u64;
+    began: u64;
+    stopping: bool;
+}
+
+enum Answer {
+    Now(JsonValue),
+    /// It comes later.
+    Later,
+    Refused(String),
+}
+
+fn refused(why: StringView) -> Answer => Answer.Refused(String.from(why));
+fn done() -> Answer => Answer.Now(JsonValue.object());
+fn one(name: StringView, number: u64) -> Answer {
+    var out = JsonValue.object();
+    out.insert(name, JsonValue.fromU64(number));
+    return Answer.Now(out);
+}
+
+impl Server {
+    public fn create(listener: Fd, socket: StringView) -> Server => Server {
+        listener: listener,
+        socket: String.from(socket),
+        state: State.create(),
+        runners: Vector<Runner>.create(),
+        clients: Vector<Client>.create(),
+        waiters: Vector<Waiter>.create(),
+        leaving: Vector<Leaving>.create(),
+        exits: Vector<Exit>.create(),
+        nextClient: 1,
+        told: 0,
+        looked: 0,
+        began: Timer.now(),
+        stopping: false,
+    };
+
+    /// Runs until it is told to stop.
+    public fn run(borrow mut this) {
+        var waits = Waits.create();
+        while (!this.stopping) { this.step(mut waits); }
+        for (i in 0..this.clients.length) { this.clients[i].link.flush(); }
+        for (i in 0..this.runners.length) { this.runners[i].pty.stop(false); }
+        let until = Timer.now() + HANGUP_MS;
+        loop {
+            var left = false;
+            for (i in 0..this.runners.length) {
+                // What it still writes has to be read: on macOS one that ended is not gone while that waits.
+                var dropped = [0u8; 4096];
+                let _ = this.runners[i].pty.end.read(mut dropped[..]);
+                if (!this.runners[i].over && this.runners[i].pty.ended().isNull()) {
+                    left = true;
+                } else {
+                    this.runners[i].over = true;
+                }
+            }
+            if (!left) { return; }
+            if (Timer.now() > until) { break; }
+            Thread.sleep(10);
+        }
+        for (i in 0..this.runners.length) { this.runners[i].pty.stop(true); }
+    }
+
+    fn runnerOf(borrow this, block: u64) -> usize? {
+        for (i in 0..this.runners.length) { if (this.runners[i].block == block) { return Some(i); } }
+        return null;
+    }
+
+    fn step(borrow mut this, waits: borrow mut Waits) {
+        waits.clear();
+        let door = waits.add(this.listener, true, false);
+        for (i in 0..this.clients.length) {
+            this.clients[i].place = waits.add(this.clients[i].link.fd, true, this.clients[i].link.waiting() > 0);
+        }
+        for (i in 0..this.runners.length) {
+            this.runners[i].place = null;
+            if (this.runners[i].over) { continue; }
+            let reads = !this.isFull(this.runners[i].block);
+            let writes = this.runners[i].unsent.length > 0;
+            if (reads || writes) { this.runners[i].place = Some(waits.add(this.runners[i].pty.end, reads, writes)); }
+        }
+        // Without programs there is nothing to look after.
+        let idle = this.runners.length == 0 && this.leaving.length == 0;
+        waits.wait(if (idle) 60000 else if (this.leaving.length > 0) 20 else truncate<i32>(LOOK_MS));
+
+        for (i in 0..this.runners.length) {
+            let place = this.runners[i].place ?? { continue; };
+            if (waits.writes(place)) { this.feedProgram(i); }
+            if (waits.reads(place)) { this.hearProgram(i); }
+        }
+        let now = Timer.now();
+        if (now >= this.looked + LOOK_MS) {
+            this.looked = now;
+            this.look();
+        }
+        this.endPrograms();
+        this.endLeaving();
+
+        // Those that came during this step have no place yet.
+        let known = this.clients.length;
+        if (waits.reads(door)) { this.letIn(); }
+        for (i in 0..known) {
+            if (waits.reads(this.clients[i].place)) { this.hearClient(i); }
+        }
+        this.tellState();
+        this.serveClients();
+    }
+
+    fn letIn(borrow mut this) {
+        loop {
+            let fd = acceptFrom(this.listener) ?? { return; };
+            let id = this.nextClient;
+            this.nextClient += 1;
+            this.clients.push(Client {
+                id: id, link: Link.over(fd), watches: false, shows: Vector<u64>.create(), place: 0, stuck: 0,
+            });
+        }
+    }
+
+    /// Writes to every client, and lets those go that are gone.
+    fn serveClients(borrow mut this) {
+        let now = Timer.now();
+        var i: usize = 0;
+        while (i < this.clients.length) {
+            let before = this.clients[i].link.waiting();
+            this.clients[i].link.flush();
+            let after = this.clients[i].link.waiting();
+            if (after < FULL || after < before) {
+                this.clients[i].stuck = 0;
+            } else if (this.clients[i].stuck == 0) {
+                this.clients[i].stuck = now;
+            } else if (now > this.clients[i].stuck + STUCK_MS) {
+                this.clients[i].link.broken = true;
+            }
+            if (this.clients[i].link.broken) {
+                let gone = this.clients.remove(i);
+                var k: usize = 0;
+                while (k < this.waiters.length) {
+                    if (this.waiters[k].client == gone.id) { let _ = this.waiters.remove(k); } else { k += 1; }
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    fn showsBlock(borrow this, client: usize, block: u64) -> bool {
+        for (b in this.clients[client].shows[..]) { if (b == block) { return true; } }
+        return false;
+    }
+
+    fn isFull(borrow this, block: u64) -> bool {
+        for (i in 0..this.clients.length) {
+            if (this.clients[i].link.waiting() >= FULL && this.showsBlock(i, block)) { return true; }
+        }
+        return false;
+    }
+
+    // ---- programs --------------------------------------------------------------------------------------------------
+
+    fn feedProgram(borrow mut this, i: usize) {
+        match (this.runners[i].pty.end.write(this.runners[i].unsent[..])) {
+            Transfer.Moved(n) => {
+                var rest = Vector<u8>.create();
+                rest.extend(this.runners[i].unsent[n..]);
+                this.runners[i].unsent = rest;
+            }
+            Transfer.Later => {}
+            Transfer.Failed => { this.runners[i].unsent.clear(); }
+        }
+    }
+
+    /// Takes some of what a program wrote; it gives whether there was any.
+    fn hearProgram(borrow mut this, i: usize) -> bool {
+        var chunk = [0u8; 65536];
+        let n = match (this.runners[i].pty.end.read(mut chunk[..])) { Transfer.Moved(n) => n, _ => 0 };
+        if (n == 0) {
+            // Its end was closed. That it is over tells `ended`; not to turn in circles until then:
+            Thread.sleep(1);
+            return false;
+        }
+        this.runners[i].terminal.feed(chunk[..n]);
+        let _ = this.runners[i].terminal.takeSigns();
+        // The server answers for all clients, also when there is none.
+        let replies = this.runners[i].terminal.takeReplies();
+        this.runners[i].unsent.extend(replies[..]);
+        let block = this.runners[i].block;
+        for (c in 0..this.clients.length) {
+            if (this.showsBlock(c, block)) { this.clients[c].link.sendBytes(FrameKind.Output, block, chunk[..n]); }
+        }
+        return true;
+    }
+
+    /// Notes for each block who has its terminal, and where that is.
+    fn look(borrow mut this) {
+        for (i in 0..this.runners.length) {
+            if (this.runners[i].over) { continue; }
+            let at = this.state.blockAt(this.runners[i].block) ?? { continue; };
+            let title = this.runners[i].pty.frontName();
+            let folder = this.runners[i].pty.frontFolder();
+            var changed = false;
+            if (title.length > 0 && title.view() != this.state.blocks[at].title.view()) {
+                this.state.blocks[at].title = title;
+                changed = true;
+            }
+            if (folder.length > 0 && folder.view() != this.state.blocks[at].folder.view()) {
+                this.state.blocks[at].folder = folder;
+                changed = true;
+            }
+            if (changed) { this.state.touch(); }
+        }
+    }
+
+    fn endPrograms(borrow mut this) {
+        var ended = Vector<u64>.create();
+        for (i in 0..this.runners.length) {
+            if (this.runners[i].over) { continue; }
+            let status = this.runners[i].pty.ended() ?? { continue; };
+            // What it wrote last.
+            for (_ in 0..64) { if (!this.hearProgram(i)) { break; } }
+            this.runners[i].over = true;
+            let block = this.runners[i].block;
+            if (this.exits.length >= EXITS_KEPT) { let _ = this.exits.remove(0); }
+            this.exits.push(Exit { block: block, status: status });
+            var k: usize = 0;
+            while (k < this.waiters.length) {
+                if (this.waiters[k].block != block) {
+                    k += 1;
+                    continue;
+                }
+                let waiter = this.waiters.remove(k);
+                this.answer(waiter.client, waiter.request, exitOf(status));
+            }
+            let failedSoon = status != 0 && Timer.now() < this.runners[i].started + SOON_MS;
+            if (this.runners[i].keep || failedSoon) {
+                if (this.state.blockAt(block) is Some(at)) {
+                    this.state.blocks[at].running = false;
+                    this.state.blocks[at].exit = status;
+                    this.state.touch();
+                }
+            } else {
+                ended.push(block);
+            }
+        }
+        for (block in ended[..]) { this.close(block); }
+    }
+
+    /// Closes a block, and ends its program if that still runs.
+    fn close(borrow mut this, block: u64) {
+        let _ = this.state.closeBlock(block);
+        let i = this.runnerOf(block) ?? { return; };
+        let runner = this.runners.remove(i);
+        for (c in 0..this.clients.length) { this.hide(c, block); }
+        if (!runner.over) {
+            var k: usize = 0;
+            while (k < this.waiters.length) {
+                if (this.waiters[k].block == block) {
+                    let waiter = this.waiters.remove(k);
+                    this.answer(waiter.client, waiter.request, refused("the block was closed"));
+                } else {
+                    k += 1;
+                }
+            }
+            runner.pty.stop(false);
+            this.leaving.push(Leaving { pty: runner.pty, since: Timer.now(), forced: false });
+        }
+    }
+
+    fn hide(borrow mut this, client: usize, block: u64) {
+        for (i in 0..this.clients[client].shows.length) {
+            if (this.clients[client].shows[i] == block) {
+                let _ = this.clients[client].shows.remove(i);
+                return;
+            }
+        }
+    }
+
+    fn endLeaving(borrow mut this) {
+        var i: usize = 0;
+        while (i < this.leaving.length) {
+            var dropped = [0u8; 4096];
+            let _ = this.leaving[i].pty.end.read(mut dropped[..]);
+            if (this.leaving[i].pty.ended().isSome()) {
+                let _ = this.leaving.remove(i);
+                continue;
+            }
+            if (!this.leaving[i].forced && Timer.now() > this.leaving[i].since + HANGUP_MS) {
+                this.leaving[i].forced = true;
+                this.leaving[i].pty.stop(true);
+            }
+            i += 1;
+        }
+    }
+
+    /// A new block with its program, in no window yet.
+    fn start(borrow mut this, params: borrow JsonValue, from: u64) -> Result<u64, String> {
+        var command = Vector<String>.create();
+        if (params.get("command") is Some(given)) {
+            let words = given.asArray() ?? { return Err(String.from("command is a list of texts")); };
+            for (i in 0..words.length) {
+                command.push(
+                    String.from(words[i].asStr() ?? { return Err(String.from("command is a list of texts")); }),
+                );
+            }
+        }
+        // The folder that is asked for, or that of the block it comes from.
+        var folder = String.from(textAt(params, "folder"));
+        if (folder.length == 0) {
+            if (this.state.blockAt(from) is Some(at)) { folder = this.state.blocks[at].folder.clone(); }
+        }
+        if (folder.length == 0) { folder = homeOf(); }
+        if (Directory.list(folder.view()).isErr()) {
+            let named = folder.view();
+            return Err(String.format($"no such folder: {named}"));
+        }
+        var columns: usize = 80;
+        var rows: usize = 24;
+        if (this.runnerOf(from) is Some(i)) {
+            columns = this.runners[i].terminal.width();
+            rows = this.runners[i].terminal.rowCount();
+        }
+        let block = this.state.newBlock(textAt(params, "label"), folder.view());
+        let shell = userShell();
+        let arguments = shellArguments(shell.view(), command[..]);
+        let environment = environmentFor(block, this.socket.view(), folder.view());
+        let pty = Pty.start(shell.view(), arguments[..], environment[..], folder.view(), columns, rows) ?? {
+            let _ = this.state.closeBlock(block);
+            return Err(String.from("the system has no terminal to give"));
+        };
+        // Until it is seen who has the terminal, which the system does not tell of another user's program.
+        if (this.state.blockAt(block) is Some(at)) {
+            let program = if (command.length > 0) command[0].view() else shell.view();
+            this.state.blocks[at].title = String.from(match (program.lastIndexOf("/")) {
+                Some(i) => program[i + 1..],
+                null => program,
+            });
+        }
+        this.runners.push(Runner {
+            block: block,
+            pty: pty,
+            terminal: Terminal.create(columns, rows, PAST),
+            unsent: Vector<u8>.create(),
+            keep: flagAt(params, "keep"),
+            started: Timer.now(),
+            over: false,
+            place: null,
+        });
+        return Ok(block);
+    }
+
+    // ---- clients ---------------------------------------------------------------------------------------------------
+
+    fn clientAt(borrow this, id: u64) -> usize? {
+        for (i in 0..this.clients.length) { if (this.clients[i].id == id) { return Some(i); } }
+        return null;
+    }
+
+    fn answer(borrow mut this, client: u64, request: u64, answer: Answer) {
+        let i = this.clientAt(client) ?? { return; };
+        var out = JsonValue.object();
+        out.insert("id", JsonValue.fromU64(request));
+        match (answer) {
+            Answer.Now(result) => { out.insert("result", result); }
+            Answer.Refused(why) => { out.insert("error", JsonValue.string(why.view())); }
+            Answer.Later => { return; }
+        }
+        this.clients[i].link.send(out);
+    }
+
+    fn hearClient(borrow mut this, i: usize) {
+        this.clients[i].link.fill();
+        let client = this.clients[i].id;
+        loop {
+            let frame = this.clients[i].link.next() ?? { return; };
+            match (frame.kind) {
+                FrameKind.Input => { this.typeInto(frame.block, frame.bytes[..]); }
+                FrameKind.Output => {}
+                FrameKind.Message => {
+                    let Ok(message) = Json.parse(frame.bytes[..]) else {
+                        this.clients[i].link.broken = true;
+                        return;
+                    };
+                    let nothing = JsonValue.object();
+                    let request = numberAt(message, "id") ?? 0;
+                    let params = message.get("params") ?? borrow nothing;
+                    let answer = this.perform(i, request, textAt(message, "method"), params);
+                    this.answer(client, request, answer);
+                }
+            }
+        }
+    }
+
+    fn typeInto(borrow mut this, block: u64, bytes: Slice<u8>) -> bool {
+        let i = this.runnerOf(block) ?? { return false; };
+        if (this.runners[i].over) { return false; }
+        this.runners[i].unsent.extend(bytes);
+        this.feedProgram(i);
+        return true;
+    }
+
+    /// Sends the state to those that watch it, if it changed.
+    fn tellState(borrow mut this) {
+        if (this.told == this.state.revision) { return; }
+        this.told = this.state.revision;
+        var out: JsonValue? = null;
+        for (i in 0..this.clients.length) {
+            if (!this.clients[i].watches) { continue; }
+            if (out.isNull()) { out = Some(this.stateEvent()); }
+            this.clients[i].link.send(out.asBorrow()!);
+        }
+    }
+
+    fn stateEvent(borrow this) -> JsonValue {
+        var out = JsonValue.object();
+        out.insert("event", JsonValue.string("state"));
+        out.insert("state", this.state.toJson());
+        return out;
+    }
+
+    /// The size of a block's terminal, which clients take from here: so it changes between the same bytes for all.
+    fn tellSize(borrow mut this, i: usize, only: usize?) {
+        var out = JsonValue.object();
+        let block = this.runners[i].block;
+        out.insert("event", JsonValue.string("size"));
+        out.insert("block", JsonValue.fromU64(block));
+        out.insert("columns", JsonValue.fromU64(this.runners[i].terminal.width() as u64));
+        out.insert("rows", JsonValue.fromU64(this.runners[i].terminal.rowCount() as u64));
+        for (c in 0..this.clients.length) {
+            if (only.isSome() && only != Some(c)) { continue; }
+            if (this.showsBlock(c, block)) { this.clients[c].link.send(out); }
+        }
+    }
+}
+
+fn exitOf(status: i64) -> Answer {
+    var out = JsonValue.object();
+    out.insert("exit", JsonValue.fromI64(status));
+    return Answer.Now(out);
+}

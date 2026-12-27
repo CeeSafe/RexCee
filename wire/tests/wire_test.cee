@@ -1,0 +1,57 @@
+import json;
+
+@test
+fn aProgramRunsInATerminal() -> Result<void, TestFailure> {
+    var arguments = Vector<String>.create();
+    for (a in ["sh", "-c", "stty size; pwd; echo $WORD; exit 7"]) { arguments.push(String.from(a)); }
+    var environment = Vector<String>.create();
+    environment.push(String.from("WORD=here"));
+    environment.push(String.from("PATH=/usr/bin:/bin"));
+    var pty = Pty.start("/bin/sh", arguments[..], environment[..], "/usr", 91, 17) ?? {
+        return Check.isTrue(false, "it starts");
+    };
+    var all = Vector<u8>.create();
+    var chunk = [0u8; 1024];
+    var status: i64? = null;
+    var waits = Waits.create();
+    for (_ in 0..200) {
+        waits.clear();
+        waits.add(pty.end, true, false);
+        waits.wait(20);
+        match (pty.end.read(mut chunk[..])) { Transfer.Moved(n) => { all.extend(chunk[..n]); } _ => {} }
+        if (status.isNull()) { status = pty.ended(); }
+        if (status.isSome() && all[..].indexOf("here".bytes()).isSome()) { break; }
+    }
+    Check.isTrue(status == Some(7), "it says how it ended")?;
+    let text = StringView.fromUtf8(all[..]) ?? "";
+    return Check.equalText("17 91\r\n/usr\r\nhere\r\n", text);
+}
+
+@test
+fn framesComeWholeAndInOrder() -> Result<void, TestFailure> {
+    let id = Process.id();
+    let path = String.format($"/tmp/rexcee-test-{id}.sock");
+    let Ok(listener) = listenAt(path.view()) else { return Check.isTrue(false, "it listens"); };
+    let Ok(one) = connectTo(path.view()) else { return Check.isTrue(false, "it connects"); };
+    let two = acceptFrom(listener) ?? { return Check.isTrue(false, "it is let in"); };
+    let _ = File.remove(path.view());
+    var a = Link.over(one);
+    var b = Link.over(two);
+    var large = Vector<u8>.create();
+    large.resize(700000, 'x');
+    a.send(request(5, "state.get", JsonValue.object()));
+    a.sendBytes(FrameKind.Input, 9, large[..]);
+    a.sendBytes(FrameKind.Output, 10, "end".bytes());
+    var frames = Vector<Frame>.create();
+    for (_ in 0..10000) {
+        a.flush();
+        b.fill();
+        loop { frames.push(b.next() ?? { break; }); }
+        if (frames.length == 3) { break; }
+    }
+    Check.isTrue(frames.length == 3, "three came")?;
+    let Ok(first) = Json.parse(frames[0].bytes[..]) else { return Check.isTrue(false, "JSON"); };
+    Check.isTrue(first.get("id")!.asU64() == Some(5), "the request")?;
+    Check.isTrue(frames[1].block == 9 && frames[1].bytes.length == 700000, "the large one")?;
+    return Check.isTrue(frames[2].block == 10 && frames[2].kind == FrameKind.Output, "the last");
+}

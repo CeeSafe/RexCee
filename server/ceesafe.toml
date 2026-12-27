@@ -1,0 +1,13 @@
+[package]
+name = "rex_server"
+version = "0.1.0"
+kind = "library"
+out-of-memory = "panic"
+ceesafec = ">=0.95.127"
+tests = ["tests"]
+
+[dependencies]
+json = { path = "../../../CeeSafeLibs/json" }
+code_terminal = { path = "../../ceesafe-editor/terminal" }
+rex_model = { path = "../model" }
+rex_wire = { path = "../wire" }

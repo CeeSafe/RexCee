@@ -1,0 +1,41 @@
+import code_terminal;
+
+fn terminalWith(columns: usize, rows: usize, text: StringView) -> Terminal {
+    var t = Terminal.create(columns, rows, 200);
+    t.feed(text.bytes());
+    return t;
+}
+
+/// A new terminal that is given the picture shows what the first one does.
+fn comesBack(first: borrow Terminal) -> Result<void, TestFailure> {
+    var second = Terminal.create(first.width(), first.rowCount(), 200);
+    second.feed(pictureOf(first)[..]);
+    return Check.equalText(first.describe().view(), second.describe().view());
+}
+
+@test
+fn aPictureShowsTheSame() -> Result<void, TestFailure> {
+    comesBack(terminalWith(20, 5, ""))?;
+    comesBack(terminalWith(20, 5, "one\r\ntwo $ "))?;
+    comesBack(terminalWith(20, 5, "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n\u{1B}[31mred\u{1B}[0m $ "))?;
+    // Cleared, with a past: that must not come back into sight.
+    comesBack(terminalWith(20, 5, "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\u{1B}[H\u{1B}[2J$ "))?;
+    // The caret is not where the text ends.
+    return comesBack(terminalWith(20, 5, "one\r\ntwo\r\nthree\u{1B}[1;2H"));
+}
+
+@test
+fn aPictureKeepsTheModes() -> Result<void, TestFailure> {
+    let first = terminalWith(20, 5, "\u{1B}[?1h\u{1B}[?2004h\u{1B}[?1002h\u{1B}[?1006h\u{1B}[?25l\u{1B}[5 q");
+    var second = Terminal.create(20, 5, 200);
+    second.feed(pictureOf(first)[..]);
+    Check.isTrue(second.arrowsApplication && second.bracketsPaste && second.mouseWide, "keys, paste, mouse")?;
+    Check.isTrue(second.mouse == MouseMode.Drags && !second.caretShown, "drags, no caret")?;
+    return Check.isTrue(second.caretShape == CaretShape.Bar && second.caretBlinks, "a bar that blinks");
+}
+
+@test
+fn wordsAreQuotedForShells() -> Result<void, TestFailure> {
+    Check.equalText("'a b'", quoted("a b").view())?;
+    return Check.equalText("'it'\\''s $HOME'", quoted("it's $HOME").view());
+}

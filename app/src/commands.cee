@@ -1,0 +1,96 @@
+// What the app can do by name: with a key, from the palette, or by a press on something.
+
+import ceeui;
+
+struct Command<region r> {
+    name: StringView<r>;
+    title: StringView<r>;
+    /// On macOS, and elsewhere, where Control belongs to the terminal's programs.
+    mac: StringView<r>;
+    other: StringView<r>;
+}
+
+fn command<region r>(
+    name: StringView<r>,
+    title: StringView<r>,
+    mac: StringView<r>,
+    other: StringView<r>,
+) -> Command<r> => Command { name: name, title: title, mac: mac, other: other };
+
+const COMMANDS: usize = 32;
+
+fn allCommands() -> [Command<static>; COMMANDS] => [
+    command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
+    command("window-new", "New Window", "cmd-t", "ctrl-shift-t"),
+    command("session-new", "New Session", "cmd-n", "ctrl-shift-n"),
+    command("split-right", "Split Right", "cmd-d", "ctrl-shift-d"),
+    command("split-down", "Split Down", "cmd-shift-d", "ctrl-shift-e"),
+    command("block-close", "Close Block", "cmd-w", "ctrl-shift-w"),
+    command("window-close", "Close Window", "cmd-shift-w", "ctrl-shift-q"),
+    command("session-close", "Close Session", "", ""),
+    command("block-zoom", "Zoom Block", "cmd-shift-enter", "ctrl-shift-enter"),
+    command("balance", "Balance Blocks", "cmd-ctrl-=", ""),
+    command("focus-left", "Focus Left", "cmd-alt-left", "alt-left"),
+    command("focus-right", "Focus Right", "cmd-alt-right", "alt-right"),
+    command("focus-up", "Focus Up", "cmd-alt-up", "alt-up"),
+    command("focus-down", "Focus Down", "cmd-alt-down", "alt-down"),
+    command("widen-left", "Move Edge Left", "cmd-ctrl-left", "ctrl-alt-left"),
+    command("widen-right", "Move Edge Right", "cmd-ctrl-right", "ctrl-alt-right"),
+    command("widen-up", "Move Edge Up", "cmd-ctrl-up", "ctrl-alt-up"),
+    command("widen-down", "Move Edge Down", "cmd-ctrl-down", "ctrl-alt-down"),
+    command("window-next", "Next Window", "cmd-shift-]", "ctrl-tab"),
+    command("window-before", "Previous Window", "cmd-shift-[", "ctrl-shift-tab"),
+    command("session-next", "Next Session", "cmd-alt-]", ""),
+    command("session-before", "Previous Session", "cmd-alt-[", ""),
+    command("window-rename", "Rename Window", "cmd-shift-r", "ctrl-shift-r"),
+    command("session-rename", "Rename Session", "", ""),
+    command("block-rename", "Rename Block", "", ""),
+    command("sidebar", "Show or Hide Sidebar", "cmd-b", "ctrl-shift-b"),
+    command("font-larger", "Larger Text", "cmd-=", "ctrl-="),
+    command("font-smaller", "Smaller Text", "cmd--", "ctrl--"),
+    command("font-usual", "Usual Text Size", "cmd-0", "ctrl-0"),
+    command("move-left", "Swap with Block at Left", "", ""),
+    command("move-right", "Swap with Block at Right", "", ""),
+    command("reconnect", "Connect Again", "", ""),
+];
+
+/// The keys that programs get with Control: the byte is the character's lowest five bits.
+const WITH_CONTROL: StringView<static> = "abcdefghijklmnopqrstuvwxyz[\\]";
+
+fn controlName(letter: StringView) -> String => String.format($"control-{letter}");
+
+/// A frame does not see keys with Control but as actions, so each has one, where a terminal has the keys
+/// (CEESAFE_FINDINGS.md, 6).
+fn bindKeys(ui: borrow mut Ui) -> bool {
+    let mac = ui.usesCommand();
+    var well = true;
+    for (one in allCommands()) {
+        let keys = if (mac) one.mac else one.other;
+        if (keys.length > 0) { well = ui.bind(keys, one.name, "") && well; }
+    }
+    for (i in 1u32..10) {
+        let keys = if (mac) String.format($"cmd-{i}") else String.format($"alt-{i}");
+        let name = String.format($"window-{i}");
+        well = ui.bind(keys.view(), name.view(), "") && well;
+    }
+    for (i in 0..WITH_CONTROL.length) {
+        let letter = WITH_CONTROL[i..i + 1];
+        let keys = String.format($"ctrl-{letter}");
+        let name = controlName(letter);
+        well = ui.bind(keys.view(), name.view(), "terminal") && well;
+    }
+    well = ui.bind("ctrl-space", "control-space", "terminal") && well;
+    return well;
+}
+
+/// Whether all of a query's letters are in a title, in their order: "spr" finds "Split Right".
+fn fits(title: StringView, query: StringView) -> bool {
+    let wanted = query.bytes();
+    var i: usize = 0;
+    for (b in title.bytes()) {
+        if (i < wanted.length && small(b) == small(wanted[i])) { i += 1; }
+    }
+    return i == wanted.length;
+}
+
+fn small(b: u8) -> u8 => if (b >= 'A' && b <= 'Z') b + 32 else b;

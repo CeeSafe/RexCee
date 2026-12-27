@@ -1,0 +1,19 @@
+[package]
+name = "rexcee_app"
+version = "0.1.0"
+kind = "executable"
+windowed = true
+out-of-memory = "panic"
+ceesafec = ">=0.95.127"
+tests = ["tests"]
+
+[dependencies]
+json = { path = "../../../CeeSafeLibs/json" }
+ceeui = { path = "../../ceesafe-editor/CeeUI/ceeui" }
+ceeui_fonts = { path = "../../ceesafe-editor/CeeUI/ceeui-fonts" }
+ceeui_desktop = { path = "../../ceesafe-editor/CeeUI/ceeui-desktop" }
+ceeui_tasks = { path = "../../ceesafe-editor/CeeUI/ceeui-tasks" }
+code_terminal = { path = "../../ceesafe-editor/terminal" }
+rex_model = { path = "../model" }
+rex_wire = { path = "../wire" }
+rex_server = { path = "../server" }
