@@ -32,3 +32,9 @@ docs/PLAN.md says what is done and what is
 next, docs/PROTOCOL.md what goes over the socket, CEESAFE_FINDINGS.md what is missing in CeeSafe.
 
 Tests: `ceesafec test` in each folder, and `cli/tests/live.sh` for a real server with real shells.
+
+## License
+
+[0BSD](LICENSE): do with it what you like, without conditions. That is for the code in this repository. The libraries keep their
+own licenses, and one matters for a built program: `rexcee`, the command line, contains `args` of CeeSafeLibs, which is
+GPL-2.0-only, so passing on that binary is under the GPL's terms.
