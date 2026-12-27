@@ -2,39 +2,78 @@ import json;
 
 @test
 fn aProgramRunsInATerminal() -> Result<void, TestFailure> {
+    if (onWindows()) { return aProgramRunsInAConsole(); }
     var arguments = Vector<String>.create();
     for (a in ["sh", "-c", "stty size; pwd; echo $WORD; exit 7"]) { arguments.push(String.from(a)); }
     var environment = Vector<String>.create();
     environment.push(String.from("WORD=here"));
     environment.push(String.from("PATH=/usr/bin:/bin"));
-    var pty = Pty.start("/bin/sh", arguments[..], environment[..], "/usr", 91, 17) ?? {
+    let pty = Pty.start("/bin/sh", arguments[..], environment[..], "/usr", 91, 17) ?? {
         return Check.isTrue(false, "it starts");
     };
-    var all = Vector<u8>.create();
-    var chunk = [0u8; 1024];
-    var status: i64? = null;
-    var waits = Waits.create();
-    for (_ in 0..200) {
-        waits.clear();
-        waits.add(pty.end, true, false);
-        waits.wait(20);
-        match (pty.end.read(mut chunk[..])) { Transfer.Moved(n) => { all.extend(chunk[..n]); } _ => {} }
-        if (status.isNull()) { status = pty.ended(); }
-        if (status.isSome() && all[..].indexOf("here".bytes()).isSome()) { break; }
-    }
+    let (status, all) = follow(pty);
     Check.isTrue(status == Some(7), "it says how it ended")?;
     let text = StringView.fromUtf8(all[..]) ?? "";
     return Check.equalText("17 91\r\n/usr\r\nhere\r\n", text);
 }
 
+/// Windows draws what is on the screen anew, so its text is between sequences.
+fn aProgramRunsInAConsole() -> Result<void, TestFailure> {
+    var arguments = Vector<String>.create();
+    for (a in ["cmd.exe", "/d", "/c", "echo %WORD%& cd& exit 7"]) { arguments.push(String.from(a)); }
+    var environment = Vector<String>.create();
+    environment.push(String.from("WORD=here"));
+    let root = Environment.variable("SystemRoot") ?? "";
+    environment.push(String.format($"SystemRoot={root}"));
+    let pty = Pty.start("cmd.exe", arguments[..], environment[..], root, 91, 17) ?? {
+        return Check.isTrue(false, "it starts");
+    };
+    let (status, all) = follow(pty);
+    Check.isTrue(status == Some(7), "it says how it ended")?;
+    let text = StringView.fromUtf8(all[..]) ?? "";
+    Check.isTrue(text.contains("here"), "its environment")?;
+    return Check.isTrue(text.contains(root), "its folder");
+}
+
+@test
+fn windowsLinesAreQuoted() -> Result<void, TestFailure> {
+    var words = Vector<String>.create();
+    for (a in ["a.exe", "", "b c", "say \"x\"", "C:\\d e\\", "f\\g"]) { words.push(String.from(a)); }
+    let line = windowsLine(words[..]);
+    return Check.equalText("a.exe \"\" \"b c\" \"say \\\"x\\\"\" \"C:\\d e\\\\\" f\\g", line.view());
+}
+
+/// Reads until it ended. How, and what it wrote.
+fn follow(started: Pty) -> (i64?, Vector<u8>) {
+    var pty = started;
+    var all = Vector<u8>.create();
+    var chunk = [0u8; 1024];
+    var status: i64? = null;
+    var waits = Waits.create();
+    for (_ in 0..500) {
+        waits.clear();
+        waits.add(pty.end, true, false);
+        waits.wait(20);
+        let n = match (pty.end.read(mut chunk[..])) { Transfer.Moved(k) => k, _ => 0 };
+        all.extend(chunk[..n]);
+        // What it wrote last may still be there.
+        if (n > 0) { continue; }
+        if (status.isSome()) { break; }
+        status = pty.ended();
+        Thread.sleep(1);
+    }
+    return (status, all);
+}
+
 @test
 fn framesComeWholeAndInOrder() -> Result<void, TestFailure> {
-    let id = Process.id();
-    let path = String.format($"/tmp/rexcee-test-{id}.sock");
+    let Ok(folder) = Directory.temporary() else { return Check.isTrue(false, "a folder"); };
+    let path = String.format("{}/s", folder.view());
     let Ok(listener) = listenAt(path.view()) else { return Check.isTrue(false, "it listens"); };
     let Ok(one) = connectTo(path.view()) else { return Check.isTrue(false, "it connects"); };
     let two = acceptFrom(listener) ?? { return Check.isTrue(false, "it is let in"); };
     let _ = File.remove(path.view());
+    let _ = Directory.remove(folder.view());
     var a = Link.over(one);
     var b = Link.over(two);
     var large = Vector<u8>.create();

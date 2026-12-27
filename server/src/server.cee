@@ -404,15 +404,12 @@ impl Server {
         let environment = environmentFor(block, this.socket.view(), folder.view());
         let pty = Pty.start(shell.view(), arguments[..], environment[..], folder.view(), columns, rows) ?? {
             let _ = this.state.closeBlock(block);
-            return Err(String.from("the system has no terminal to give"));
+            return Err(String.from("it cannot be started"));
         };
         // Until it is seen who has the terminal, which the system does not tell of another user's program.
         if (this.state.blockAt(block) is Some(at)) {
             let program = if (command.length > 0) command[0].view() else shell.view();
-            this.state.blocks[at].title = String.from(match (program.lastIndexOf("/")) {
-                Some(i) => program[i + 1..],
-                null => program,
-            });
+            this.state.blocks[at].title = String.from(nameOf(program));
         }
         this.runners.push(Runner {
             block: block,

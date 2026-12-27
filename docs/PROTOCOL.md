@@ -1,6 +1,6 @@
 # The protocol
 
-A unix socket, `~/Library/Application Support/RexCee/server.sock`, or what `REXCEE_SOCKET` names. The server holds a lock on
+A unix socket, `~/Library/Application Support/RexCee/server.sock` (on Windows `%APPDATA%\RexCee\server.sock`), or what `REXCEE_SOCKET` names. The server holds a lock on
 `<socket>.lock`, so there is one. All goes over it as frames:
 
 | Bytes | What |

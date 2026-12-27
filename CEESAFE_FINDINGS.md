@@ -16,6 +16,9 @@ it says. **Gap**: something is missing. **Papercut**: it works, but costs time. 
 | 9 | ceesafec, code_terminal | Papercut | A path dependency with its own submodule decides where CeeUI comes from | worked around |
 | 10 | CeeUI | Papercut | A text field that a click opens loses the keys to the same click | worked around |
 | 11 | ceesafec | Papercut | `cfg(...)` only as the condition of an `if` statement | worked around |
+| 12 | lib/std, Windows | Bug | A program started with `ChildOptions.quiet()` still inherits the parent's streams | worked around |
+| 13 | ceesafec | Gap | One package cannot have sources, C types or C constants for one system | worked around |
+| 14 | ceesafec check | Papercut | `--target` does not find C declarations that fail to compile for that system | build instead |
 
 ## 1. One C function cannot have a type for each system
 
@@ -35,7 +38,8 @@ extern "C" {
 'poll' … is already used by another C function or export". ceessh has a C file for this (`ceessh_poll` in unix/c/system.c).
 
 Wanted: declarations whose `@cfg` conditions exclude each other do not clash.
-Instead: `ppoll` on Linux, `poll` elsewhere (wire/src/system.cee).
+Instead: `ppoll` on Linux, `poll` on macOS (wire/src/system.cee). On Windows `socket`, `bind`, `listen`, `connect` and `accept`
+have other types too, and are found with `GetProcAddress` (wire/src/windows.cee).
 
 ## 2. A C constant of one system only
 
@@ -44,7 +48,7 @@ C functions and statics only", ADR 0179); and without a condition the C compiler
 identifier 'SYS_ppoll'`, also when only code under `cfg("target.linux")` uses it.
 
 Wanted: `@cfg` on constants, or constants that are checked only in builds that use them.
-Instead: the function of the C library, not the system call.
+Instead: numbers in CeeSafe, chosen with `cfg` (wire/src/system.cee).
 
 ## 3. `ceesafec agents` in a root with several packages
 
@@ -117,3 +121,31 @@ Instead: `setFocus` once more after the field is drawn (app/src/draw.cee).
 
 Wanted: `cfg` as a constant `bool`.
 Instead: a function with an `if` statement that returns.
+
+## 12. A quiet child holds its parent's streams on Windows
+
+`rexcee new` starts the server with `Process.spawn(…, ChildOptions.quiet())` and ends. In PowerShell `$s = rexcee new` then never
+returns, since the server still holds the pipe that `rexcee` had as its output, and PowerShell reads until all its writers are gone.
+The runtime calls `CreateProcessW` with `bInheritHandles` TRUE, which passes on every inheritable handle, not only the child's three.
+Unix closes the parent's by `dup2`, so it works there.
+
+Wanted: `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` with the child's three streams, as ceessh does (windows/src/session.cee).
+Instead: the program's own streams are made not inheritable first (`windowsKeepStreams` in wire/src/windows.cee).
+
+## 13. No per-system parts in one package
+
+`[target.windows]` takes `links`, `lib-dirs` and `include-dirs`, but no sources and no dependencies. A block under `@cfg` cannot have
+types or constants, and one without it includes its headers everywhere, so `sys/un.h` ends the build on Windows. What is left is to
+write every constant as a number and to declare types by a header that all systems have. Struct tags such as `_STARTUPINFOW` are
+refused too (N0292), so a type of windows.h can be named only with `@ctype` in a block that includes windows.h.
+
+Wanted: `[target.windows] sources = […]`, or whole files under a condition.
+Instead: wire/src/windows.cee, whose functions are there in all builds and do nothing in most.
+
+## 14. `check --target` and C
+
+`ceesafec check --target linux` was clean while the C compiler refused the build: `struct winsize` was declared by a header that does
+not define it, which C takes for a new type in each prototype. `check --target windows` was clean for a package that called `fork`.
+
+Wanted: a word in the help and the guide that only a build checks the C side.
+Instead: builds for each system with `zig cc` as the compiler.

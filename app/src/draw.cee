@@ -5,6 +5,7 @@ import ceeui_desktop;
 import code_terminal;
 import json;
 import rex_model;
+import rex_wire;
 
 const GROUND: u32 = 0x12151BFF;
 const SIDE: u32 = 0x181C24FF;
@@ -31,9 +32,13 @@ fn shades() -> TerminalShades {
 
 /// The last part of a path, with ~ for the home folder.
 fn shortFolder(folder: StringView) -> StringView {
-    if (folder == (Environment.variable("HOME") ?? "")) { return "~"; }
-    let slash = folder.lastIndexOf("/") ?? { return folder; };
-    return if (slash + 1 < folder.length) folder[slash + 1..] else folder;
+    if (folder == (Environment.variable(if (onWindows()) "USERPROFILE" else "HOME") ?? "")) { return "~"; }
+    var from: usize = 0;
+    let bytes = folder.bytes();
+    for (i in 0..bytes.length) {
+        if ((bytes[i] == '/' || (onWindows() && bytes[i] == '\\')) && i + 1 < bytes.length) { from = i + 1; }
+    }
+    return folder[from..];
 }
 
 fn look(size: f32, color: u32) -> TextStyle => TextStyle.of().size(size).color(color).clamp(1);

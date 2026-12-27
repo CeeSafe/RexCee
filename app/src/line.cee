@@ -28,10 +28,9 @@ fn reach() -> Fd? {
         if (connectTo(path.view()) is Ok(fd)) { return Some(fd); }
         if (!started) {
             started = true;
-            let Ok(own) = Process.executable() else { return null; };
             var words = Vector<StringView>.create();
             words.push("--server");
-            if (Process.spawn(own.view(), words, ChildOptions.quiet()).isErr()) { return null; }
+            if (!startAgain(words)) { return null; }
         }
         if (Timer.now() > until) { return null; }
         Thread.sleep(10);
@@ -61,7 +60,7 @@ impl Line {
     fn open(borrow mut this, waker: WindowWaker) -> bool {
         this.link = null;
         let fd = reach() ?? { return false; };
-        let theirs = fd.twin() ?? { return false; };
+        let theirs = fd.twin();
         this.task = Task<Frame>.create(MOST_WAITING, Some(waker));
         var held: Fd? = Some(theirs);
         let started = this.task.start(Box.create(move (out: borrow TaskSender<Frame>) => {

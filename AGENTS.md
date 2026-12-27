@@ -86,7 +86,7 @@ follows what the Rex app documents of itself; docs/PLAN.md has the plan and what
 - This directory is no package. Each package is a directory of its own: run `ceesafec` in it, and give the MCP tools
   `{"package": "model"}` and so on.
 - Only CeeSafe libraries from github.com/CeeSafe are dependencies, and no package here has a C file. The system's calls
-  are declared in one file, `wire/src/system.cee`, which holds the `unsafe`.
+  are declared in `wire/src/system.cee` and `wire/src/windows.cee`, which hold the `unsafe`.
 - Clean room: write from docs/SPEC.md. Never copy Rex's code, texts, icons, themes or names of its own, and do not
   decompile it.
 - RexCee has its own socket and folder. Never write to Rex's, nor stop its server.

@@ -15,12 +15,16 @@ Either starts a server when none runs. The command line in short:
     rexcee capture --trim         # what a block shows
     rexcee ls
 
+From a Mac for Windows, with zig as the C compiler: a script that runs `zig cc -target x86_64-windows-gnu "$@"` and the system's
+libraries (`-lws2_32 -lbcrypt -luser32 -lgdi32 …`, for the app also `-Wl,--subsystem,windows`), given as `--cc` to `ceesafec build --target
+windows --arch x86_64`. A new block there is PowerShell, or what `REXCEE_SHELL` names.
+
 Session, window and block are numbers, shown as `s2`, `w3` and `b1`, or labels.
 
 | Folder | What |
 |---|---|
 | model | sessions, windows, blocks and the layout of splits; no input or output |
-| wire | the socket, its frames, and the system's calls: the only `unsafe` |
+| wire | the socket, its frames, and the system's calls for macOS, Linux and Windows: the only `unsafe` |
 | server | the poll loop that keeps the terminals, and its methods |
 | cli | `rexcee` |
 | app | the window, with CeeUI |

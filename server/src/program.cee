@@ -1,18 +1,43 @@
 // How programs are started in blocks: by the user's shell, with an environment of their own.
 
+import rex_wire;
+
 /// `cfg` is for conditions of statements alone.
 fn onMac() -> bool {
     if (cfg("target.macos")) { return true; }
     return false;
 }
 
-/// The user's shell.
+/// The user's shell; on Windows PowerShell, the newer one if it is there, or what REXCEE_SHELL names.
 fn userShell() -> String {
-    let named = Environment.variable("SHELL") ?? "";
-    return String.from(if (named.startsWith("/")) named else "/bin/sh");
+    if (!onWindows()) {
+        let named = Environment.variable("SHELL") ?? "";
+        return String.from(if (named.startsWith("/")) named else "/bin/sh");
+    }
+    let named = Environment.variable("REXCEE_SHELL") ?? "";
+    if (named.length > 0) { return String.from(named); }
+    let programs = Environment.variable("ProgramFiles") ?? "";
+    let newer = String.format($"{programs}\\PowerShell\\7\\pwsh.exe");
+    if (File.open(newer.view()).isOk()) { return newer; }
+    let root = Environment.variable("SystemRoot") ?? "C:\\Windows";
+    return String.format($"{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
 }
 
-fn homeOf() -> String => String.from(Environment.variable("HOME") ?? "/");
+fn homeOf() -> String => String.from(
+    if (onWindows()) Environment.variable("USERPROFILE") ?? "C:\\" else Environment.variable("HOME") ?? "/",
+);
+
+/// A program's name without its folder, and on Windows without `.exe`.
+fn nameOf(program: StringView) -> StringView {
+    var from: usize = 0;
+    let bytes = program.bytes();
+    for (i in 0..bytes.length) { if (bytes[i] == '/' || (onWindows() && bytes[i] == '\\')) { from = i + 1; } }
+    let name = program[from..];
+    if (onWindows() && name.length > 4 && name[name.length - 4..].equalsIgnoreAsciiCase(".exe")) {
+        return name[..name.length - 4];
+    }
+    return name;
+}
 
 /// A word as every shell reads it back.
 public fn quoted(word: StringView) -> String {
@@ -29,8 +54,14 @@ public fn quoted(word: StringView) -> String {
 
 /// The shell's arguments: it alone, or to run a command in its place, with what a login sets.
 fn shellArguments(shell: StringView, command: Slice<String>) -> Vector<String> {
-    let name = match (shell.lastIndexOf("/")) { Some(i) => shell[i + 1..], null => shell };
+    let name = nameOf(shell);
     var out = Vector<String>.create();
+    if (onWindows()) {
+        // A command needs no shell there: the environment is set already.
+        if (command.length == 0) { out.push(String.from(shell)); }
+        for (i in 0..command.length) { out.push(command[i].clone()); }
+        return out;
+    }
     if (command.length == 0) {
         // A leading `-` makes it a login shell.
         out.push(String.format($"-{name}"));

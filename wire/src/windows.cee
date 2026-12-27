@@ -1,0 +1,532 @@
+// The system's calls on Windows, behind the same names as on Unix (system.cee): Windows has Unix sockets too, and
+// WSAPoll waits for them. A pseudo-console gives pipes, which nothing can wait for together with sockets, so two threads
+// carry its bytes between its pipes and a pair of sockets. The calls exist only in builds for Windows, so each function
+// asks for that; elsewhere none of them is called.
+
+@header("stdlib.h")
+extern "C" { struct HINSTANCE__; }
+
+@cfg("target.windows")
+@header("winsock2.h", "windows.h")
+extern "C" {
+    fn WSAGetLastError() -> i32;
+    fn closesocket(socket: usize) -> i32;
+    fn ioctlsocket(socket: usize, command: CLong, argument: *mut CULong) -> i32;
+    fn recv(socket: usize, into: *mut CChar, count: i32, flags: i32) -> i32;
+    fn send(socket: usize, from: *CChar, count: i32, flags: i32) -> i32;
+    fn shutdown(socket: usize, how: i32) -> i32;
+    fn WSAPoll(entries: *mut pollfd, count: CULong, timeout: i32) -> i32;
+    fn CloseHandle(handle: *mut void) -> i32;
+    fn FreeConsole() -> i32;
+    fn GetStdHandle(which: CULong) -> *mut void;
+    fn SetHandleInformation(handle: *mut void, mask: CULong, flags: CULong) -> i32;
+    fn WaitForSingleObject(handle: *mut void, timeout: CULong) -> CULong;
+    fn GetExitCodeProcess(process: *mut void, code: *mut CULong) -> i32;
+    fn TerminateProcess(process: *mut void, code: u32) -> i32;
+    fn GetModuleHandleW(name: *u16) -> *mut HINSTANCE__;
+    fn GetProcAddress(module: *mut HINSTANCE__, name: *CChar) -> extern "C" fn() -> isize;
+}
+
+// Found by name, each with its documented type: those whose C name system.cee has declared, those that take a struct whose
+// name CeeSafe does not take, and those of pseudo-consoles, which systems before Windows 10 1809 lack. A COORD by value is
+// the 32 bits it is passed in.
+
+/// The address of a function in a library that is loaded, or 0.
+/// Safety: the names end in a zero, and the libraries, the system's own, are never unloaded.
+fn found(library: StringView, name: StringView) -> usize {
+    let wideName = wide(library);
+    let n = zeroEnded(name);
+    if (cfg("target.windows")) {
+        unsafe {
+            let module = GetModuleHandleW(wideName.view().ptr);
+            if (module.isNull()) { return 0; }
+            return GetProcAddress(module, n.view().ptr as *CChar) as usize;
+        }
+    }
+    return 0;
+}
+
+fn kernel(name: StringView) -> usize => found("kernel32.dll", name);
+fn winsock(name: StringView) -> usize => found("ws2_32.dll", name);
+
+const NONE: usize = 0xFFFFFFFFFFFFFFFF;
+const WOULD_BLOCK: i32 = 10035;
+const FOREVER: u32 = 0xFFFFFFFF;
+
+// ---- sockets -------------------------------------------------------------------------------------------------------
+
+/// A new socket, or `NONE`.
+/// Safety: WSADATA has 408 bytes, for which there is room. Being called more than once only counts. The types are
+/// WSAStartup's and socket's.
+fn windowsSocket() -> usize {
+    let start = winsock("WSAStartup");
+    let make = winsock("socket");
+    if (start == 0 || make == 0) { return NONE; }
+    var data = [0u64; 64];
+    unsafe {
+        let begin = start as extern "C" fn(u16, *mut u64) -> i32;
+        if (begin(0x0202, borrow mut data[0] as *mut u64) != 0) { return NONE; }
+        let socket = make as extern "C" fn(i32, i32, i32) -> usize;
+        return socket(AF_UNIX, SOCK_STREAM, 0);
+    }
+}
+
+/// Safety: the socket is open, and given up by its owner.
+fn windowsCloseSocket(socket: usize) { if (cfg("target.windows")) { unsafe { closesocket(socket); } } }
+
+/// Safety: FIONBIO takes a pointer to one number.
+fn windowsNeverWait(socket: usize) {
+    if (cfg("target.windows")) {
+        var on: CULong = 1;
+        // FIONBIO, as the signed number it is there.
+        unsafe { ioctlsocket(socket, truncate<i32>(0x8004667Eu32) as CLong, borrow mut on as *mut CULong); }
+    }
+}
+
+/// Safety: the slice is that many writable bytes for the call.
+fn windowsReceive(socket: usize, into: SliceMut<u8>) -> Transfer {
+    if (cfg("target.windows")) {
+        let most = truncate<i32>(into.length.min(1 << 30));
+        return windowsMoved(unsafe { recv(socket, into.ptr as *mut CChar, most, 0) });
+    }
+    return Transfer.Failed;
+}
+
+/// Safety: the slice is that many readable bytes for the call.
+fn windowsSend(socket: usize, bytes: Slice<u8>) -> Transfer {
+    if (cfg("target.windows")) {
+        let most = truncate<i32>(bytes.length.min(1 << 30));
+        return windowsMoved(unsafe { send(socket, bytes.ptr as *CChar, most, 0) });
+    }
+    return Transfer.Failed;
+}
+
+/// Safety: it only asks for this thread's last error.
+fn windowsMoved(n: i32) -> Transfer {
+    if (n >= 0) { return Transfer.Moved(truncate<usize>(n)); }
+    if (cfg("target.windows")) {
+        if (unsafe { WSAGetLastError() } == WOULD_BLOCK) { return Transfer.Later; }
+    }
+    return Transfer.Failed;
+}
+
+/// Safety: the address lives through the call, and has the length that is given.
+fn windowsConnectTo(address: borrow UnixAddress) -> usize {
+    let n = windowsSocket();
+    if (n == NONE) { return NONE; }
+    let call = winsock("connect");
+    if (call != 0) {
+        let join = unsafe { call as extern "C" fn(usize, *sockaddr, i32) -> i32 };
+        if (unsafe { join(n, address.ptr(), truncate<i32>(address.length)) } == 0) { return n; }
+    }
+    windowsCloseSocket(n);
+    return NONE;
+}
+
+/// Safety: as `windowsConnectTo`.
+fn windowsListenAt(address: borrow UnixAddress) -> usize {
+    let n = windowsSocket();
+    if (n == NONE) { return NONE; }
+    let (name, open) = (winsock("bind"), winsock("listen"));
+    if (name != 0 && open != 0) {
+        unsafe {
+            let bindTo = name as extern "C" fn(usize, *sockaddr, i32) -> i32;
+            let listenOn = open as extern "C" fn(usize, i32) -> i32;
+            if (bindTo(n, address.ptr(), truncate<i32>(address.length)) == 0 && listenOn(n, 64) == 0) { return n; }
+        }
+    }
+    windowsCloseSocket(n);
+    return NONE;
+}
+
+/// Safety: no address is asked for.
+fn windowsAccept(listener: usize) -> usize {
+    let call = winsock("accept");
+    if (call == 0) { return NONE; }
+    let take = unsafe { call as extern "C" fn(usize, *mut sockaddr, *mut i32) -> usize };
+    return unsafe { take(listener, 0 as *mut sockaddr, 0 as *mut i32) };
+}
+
+/// `WSAPOLLFD`.
+@repr(C)
+struct WindowsEntry {
+    socket: usize;
+    events: i16;
+    ready: i16;
+}
+
+/// Safety: `WindowsEntry` has WSAPOLLFD's layout; the pointer and the count are the vector's.
+fn windowsWait(entries: borrow mut Vector<Waited>, timeout: i32) {
+    var all = Vector<WindowsEntry>.create();
+    for (i in 0..entries.length) {
+        // POLLRDNORM | POLLRDBAND, and POLLWRNORM
+        let events = (if (entries[i].reads) 0x300i16 else 0i16) + (if (entries[i].writes) 0x10i16 else 0i16);
+        all.push(WindowsEntry { socket: entries[i].n, events: events, ready: 0 });
+        entries[i].reads = false;
+        entries[i].writes = false;
+    }
+    if (cfg("target.windows")) {
+        let count = truncate<u32>(all.length) as CULong;
+        let at = all.viewMut().ptr as *mut void as *mut pollfd;
+        if (unsafe { WSAPoll(at, count, timeout) } <= 0) { return; }
+    }
+    for (i in 0..entries.length) {
+        let ready = truncate<u16>(all[i].ready);
+        // With POLLERR and POLLHUP, which reading explains.
+        entries[i].reads = (ready & 0x303) != 0;
+        entries[i].writes = (ready & 0x10) != 0;
+    }
+}
+
+/// Two sockets that are each other's ends, made with a listener in a folder that only this user can enter.
+fn windowsPair() -> (usize, usize)? {
+    let Ok(folder) = Directory.temporary() else { return null; };
+    let path = String.format("{}/pair", folder.view());
+    var ours = NONE;
+    var theirs = NONE;
+    if (UnixAddress.of(path.view()) is Some(address)) {
+        let listener = windowsListenAt(address);
+        if (listener != NONE) {
+            ours = windowsConnectTo(address);
+            if (ours != NONE) { theirs = windowsAccept(listener); }
+            windowsCloseSocket(listener);
+        }
+    }
+    let _ = File.remove(path.view());
+    let _ = Directory.remove(folder.view());
+    if (theirs != NONE) { return Some((ours, theirs)); }
+    if (ours != NONE) { windowsCloseSocket(ours); }
+    return null;
+}
+
+/// Safety: a program without a console has none to leave, which does no harm.
+fn windowsLeaveConsole() { if (cfg("target.windows")) { unsafe { FreeConsole(); } } }
+
+/// Keeps this program's three streams from those it starts from now on. A program that is started without streams gets them
+/// all the same, and as long as it holds a pipe, who reads that waits (CEESAFE_FINDINGS.md, 12).
+/// Safety: a stream that is missing is refused, which does no harm. The numbers are STD_INPUT_HANDLE to STD_ERROR_HANDLE;
+/// 1 is HANDLE_FLAG_INHERIT.
+fn windowsKeepStreams() {
+    if (cfg("target.windows")) {
+        for (which in [0xFFFFFFF6u32, 0xFFFFFFF5u32, 0xFFFFFFF4u32]) {
+            unsafe { SetHandleInformation(GetStdHandle(which as CULong), 1, 0); }
+        }
+    }
+}
+
+// ---- pseudo-consoles -----------------------------------------------------------------------------------------------
+
+/// What this owns, closed when the last that share it are gone: a socket or a handle. As a number, since threads share it.
+struct Shared {
+    n: usize;
+    socket: bool;
+
+    drop { if (this.socket) { windowsCloseSocket(this.n); } else { closeHandle(this.n); } }
+}
+
+/// Safety: the handle is open, and given up by its owner.
+fn closeHandle(n: usize) { if (cfg("target.windows")) { unsafe { CloseHandle(n as *mut void); } } }
+
+/// What the threads and the owner of a pseudo-console know together.
+struct Hosted {
+    /// The pseudo-console, or 0 once it is given up to be closed.
+    open: usize;
+    /// All that its programs wrote was sent on.
+    drained: bool;
+}
+
+struct WindowsPty {
+    process: Arc<Shared>;
+    console: Arc<Mutex<Hosted>>;
+}
+
+fn coordinates(columns: usize, rows: usize) -> u32 =>
+    truncate<u32>(columns.min(0x7FFF)) | (truncate<u32>(rows.min(0x7FFF)) << 16);
+
+/// Closes a pseudo-console, which ends its programs. It waits until all they wrote is read, so not for the server's
+/// thread.
+/// Safety: the console is open and nobody else's any more. The type is ClosePseudoConsole's.
+fn closeConsole(console: usize) {
+    let call = kernel("ClosePseudoConsole");
+    if (call == 0 || console == 0) { return; }
+    let close = unsafe { call as extern "C" fn(*mut void) };
+    unsafe { close(console as *mut void); }
+}
+
+/// Takes the console from the others, so that one closes it.
+fn takeConsole(from: borrow Arc<Mutex<Hosted>>) -> usize {
+    var held = from.get().lock();
+    return replace(mut held.data().open, 0usize);
+}
+
+/// UTF-16 with a zero at its end.
+fn wide(text: StringView) -> Vector<u16> {
+    var out = Vector<u16>.create();
+    for (c in text.chars()) {
+        let n = c.value;
+        if (n >= 0x10000) {
+            out.push(truncate<u16>(0xD800 + ((n - 0x10000) >> 10)));
+            out.push(truncate<u16>(0xDC00 + ((n - 0x10000) & 0x3FF)));
+        } else if (n != 0) {
+            out.push(truncate<u16>(n));
+        }
+    }
+    out.push(0);
+    return out;
+}
+
+/// The arguments as one line that programs take apart again by the C library's rules.
+public fn windowsLine(arguments: Slice<String>) -> String {
+    var out = String.create();
+    for (i in 0..arguments.length) {
+        if (i > 0) { out.append(" "); }
+        let word = arguments[i].view();
+        var plain = word.length > 0;
+        for (b in word.bytes()) { if (b == ' ' || b == '\t' || b == '"') { plain = false; } }
+        if (plain) {
+            out.append(word);
+            continue;
+        }
+        out.append("\"");
+        // Backslashes count double only before a quote.
+        var slashes: usize = 0;
+        for (c in word.chars()) {
+            if (c.value == '\\' as u32) {
+                slashes += 1;
+                continue;
+            }
+            let quote = c.value == '"' as u32;
+            for (_ in 0..if (quote) slashes * 2 + 1 else slashes) { out.append("\\"); }
+            slashes = 0;
+            out.appendChar(c.value);
+        }
+        for (_ in 0..slashes * 2) { out.append("\\"); }
+        out.append("\"");
+    }
+    return out;
+}
+
+/// Starts a program in a pseudo-console. Our end of it, and what is known of it.
+/// Safety: every pointer is to memory that lives past the call it is given to, with the size it is given with: STARTUPINFOEXW
+/// has 112 bytes and PROCESS_INFORMATION 24 on 64-bit Windows. Every handle gets one owner.
+fn windowsStart(
+    arguments: Slice<String>,
+    environment: Slice<String>,
+    folder: StringView,
+    columns: usize,
+    rows: usize,
+) -> (usize, WindowsPty)? {
+    let create = kernel("CreatePseudoConsole");
+    if (create == 0) { return null; }
+    var line = wide(windowsLine(arguments).view());
+    let place = wide(folder);
+    var known = Vector<u16>.create();
+    for (i in 0..environment.length) { known.extend(wide(environment[i].view())[..]); }
+    known.push(0);
+    if (cfg("target.windows")) {
+        let nobody = 0 as *mut void;
+        let calls = [
+            kernel("CreatePipe"), kernel("InitializeProcThreadAttributeList"), kernel("UpdateProcThreadAttribute"),
+            kernel("DeleteProcThreadAttributeList"), kernel("CreateProcessW"),
+        ];
+        for (c in calls) { if (c == 0) { return null; } }
+        let pipe = unsafe { calls[0] as extern "C" fn(*mut usize, *mut usize, *mut void, CULong) -> i32 };
+        var ends = [0usize; 4];
+        unsafe {
+            let at = borrow mut ends[0] as *mut usize;
+            if (pipe(at, at.add(1), nobody, 0) == 0) { return null; }
+        }
+        let theirInput = Shared { n: ends[0], socket: false };
+        let input = Shared { n: ends[1], socket: false };
+        unsafe {
+            let at = borrow mut ends[2] as *mut usize;
+            if (pipe(at, at.add(1), nobody, 0) == 0) { return null; }
+        }
+        let output = Shared { n: ends[2], socket: false };
+        let theirOutput = Shared { n: ends[3], socket: false };
+
+        var console = 0 as *mut void;
+        unsafe {
+            let make = create as extern "C" fn(u32, *mut void, *mut void, CULong, *mut *mut void) -> i32;
+            let made = make(
+                coordinates(columns, rows), theirInput.n as *mut void, theirOutput.n as *mut void, 0,
+                borrow mut console as *mut *mut void,
+            );
+            if (made < 0) { return null; }
+        }
+
+        // The list of one attribute, whose size the first call tells.
+        var size: usize = 0;
+        var good = false;
+        var started = [0usize; 3];
+        unsafe {
+            let begin = calls[1] as extern "C" fn(*mut u64, CULong, CULong, *mut usize) -> i32;
+            let update =
+                calls[2] as extern "C" fn(*mut u64, CULong, usize, *mut void, usize, *mut void, *mut usize) -> i32;
+            let end = calls[3] as extern "C" fn(*mut u64);
+            let run =
+                calls[4] as extern "C" fn(*u16, *mut u16, *mut void, *mut void, i32, CULong, *mut u16, *u16, *mut u64, *mut usize,) -> i32;
+            begin(0 as *mut u64, 1, 0, borrow mut size as *mut usize);
+            var room = Vector<u64>.create();
+            room.resize(size / 8 + 1, 0);
+            let list = room.viewMut().ptr;
+            var startup = [0u64; 14];
+            startup[0] = 112;
+            // STARTF_USESTDHANDLES with none: else it could get this program's, if those are files or pipes.
+            startup[7] = 0x100u64 << 32;
+            startup[13] = list as usize as u64;
+            if (begin(list, 1, 0, borrow mut size as *mut usize) != 0) {
+                // PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE; EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT
+                good = update(list, 0, 0x20016, console, 8, nobody, 0 as *mut usize) != 0 && run(
+                    0 as *u16, line.viewMut().ptr, nobody, nobody, 0, 0x80400, known.viewMut().ptr, place.view().ptr,
+                    borrow mut startup[0] as *mut u64, borrow mut started[0] as *mut usize,
+                ) != 0;
+                end(list);
+            }
+        }
+        if (good) { closeHandle(started[1]); }
+        let shared = Arc<Mutex<Hosted>>.create(Mutex<Hosted>.create(Hosted {
+            open: console as usize, drained: false,
+        }));
+        // From here on a thread closes the console, once the output is read by another.
+        let pair = if (good) windowsPair() else null;
+        let process = Arc<Shared>.create(Shared { n: started[0], socket: false });
+        if (pair is Some((ours, theirs))) {
+            if (carry(Shared { n: theirs, socket: true }, input, output, process, shared)) {
+                return Some((ours, WindowsPty { process: process, console: shared }));
+            }
+            windowsCloseSocket(ours);
+        }
+        if (good) { unsafe { TerminateProcess(process.get().n as *mut void, 1); } }
+        // Closing waits until the output is read or its pipe is gone, which it is when this returns.
+        let left = takeConsole(shared);
+        let _ = Thread.service("rexcee-close", move () => { closeConsole(left); });
+    }
+    return null;
+}
+
+/// Starts the threads between a pseudo-console and `theirs`, the far end of the server's socket.
+fn carry(
+    theirs: Shared,
+    input: Shared,
+    output: Shared,
+    process: borrow Arc<Shared>,
+    console: borrow Arc<Mutex<Hosted>>,
+) -> bool {
+    let socket = Arc<Shared>.create(theirs);
+    let far = socket.clone();
+    let known = console.clone();
+    let out = Thread.service("rexcee-output", move () => {
+        var chunk = [0u8; 65536];
+        loop {
+            let n = readPipe(output.n, mut chunk[..]);
+            if (n == 0) { break; }
+            // Also when nobody listens any more it is read, or the console could not be closed.
+            var sent: usize = 0;
+            while (sent < n) {
+                match (windowsSend(far.get().n, chunk[sent..n])) {
+                    Transfer.Moved(k) => { sent += k; },
+                    _ => { break; }
+                }
+            }
+        }
+        endSending(far.get().n);
+        var held = known.get().lock();
+        held.data().drained = true;
+    });
+    if (out.isErr()) { return false; }
+    let into = Thread.service("rexcee-input", move () => {
+        var chunk = [0u8; 16384];
+        loop {
+            let n = match (windowsReceive(socket.get().n, mut chunk[..])) { Transfer.Moved(k) => k, _ => 0 };
+            if (n == 0 || !writePipe(input.n, chunk[..n])) { return; }
+        }
+    });
+    if (into.isErr()) { return false; }
+    let ends = process.clone();
+    let closes = console.clone();
+    let end = Thread.service("rexcee-end", move () => {
+        waitFor(ends.get().n);
+        closeConsole(takeConsole(closes));
+    });
+    return end.isOk();
+}
+
+/// How much was read; 0 at the end.
+/// Safety: the slice is that many writable bytes for the call.
+fn readPipe(pipe: usize, into: SliceMut<u8>) -> usize {
+    var moved: CULong = 0;
+    let call = kernel("ReadFile");
+    if (call == 0) { return 0; }
+    let read = unsafe { call as extern "C" fn(usize, *mut u8, CULong, *mut CULong, *mut void) -> i32 };
+    let most = truncate<u32>(into.length) as CULong;
+    if (unsafe { read(pipe, into.ptr, most, borrow mut moved as *mut CULong, 0 as *mut void) } == 0) { return 0; }
+    return moved as usize;
+}
+
+/// Safety: the slice is that many readable bytes for the call.
+fn writePipe(pipe: usize, bytes: Slice<u8>) -> bool {
+    let call = kernel("WriteFile");
+    if (call == 0) { return false; }
+    let write = unsafe { call as extern "C" fn(usize, *u8, CULong, *mut CULong, *mut void) -> i32 };
+    var done: usize = 0;
+    while (done < bytes.length) {
+        var moved: CULong = 0;
+        let rest = bytes[done..];
+        let most = truncate<u32>(rest.length) as CULong;
+        unsafe { write(pipe, rest.ptr, most, borrow mut moved as *mut CULong, 0 as *mut void); }
+        if (moved as usize == 0) { return false; }
+        done += moved as usize;
+    }
+    return true;
+}
+
+/// Safety: the socket is open. 1 is SD_SEND.
+fn endSending(socket: usize) { if (cfg("target.windows")) { unsafe { shutdown(socket, 1); } } }
+
+/// Safety: the handle is open.
+fn waitFor(process: usize) {
+    if (cfg("target.windows")) { unsafe { WaitForSingleObject(process as *mut void, FOREVER as CULong); } }
+}
+
+impl WindowsPty {
+    /// Safety: the console is open while the lock is held, since who closes it takes it first. The type is
+    /// ResizePseudoConsole's.
+    fn resize(borrow this, columns: usize, rows: usize) {
+        let call = kernel("ResizePseudoConsole");
+        if (call == 0) { return; }
+        var held = this.console.get().lock();
+        let open = held.data().open;
+        if (open == 0) { return; }
+        let change = unsafe { call as extern "C" fn(*mut void, u32) -> i32 };
+        unsafe { change(open as *mut void, coordinates(columns, rows)); }
+    }
+
+    /// Its status, once it ended and all it wrote was sent on.
+    /// Safety: the handle is open.
+    fn ended(borrow this) -> i64? {
+        var held = this.console.get().lock();
+        if (!held.data().drained) { return null; }
+        var code: CULong = 0;
+        if (cfg("target.windows")) {
+            let process = this.process.get().n as *mut void;
+            unsafe {
+                if (WaitForSingleObject(process, 0) != 0) { return null; }
+                GetExitCodeProcess(process, borrow mut code as *mut CULong);
+            }
+        }
+        return Some(windowsStatus(truncate<u32>(code)));
+    }
+
+    /// Safety: the handle is open.
+    fn stop(borrow this, force: bool) {
+        let console = takeConsole(this.console);
+        if (console != 0) { let _ = Thread.service("rexcee-close", move () => { closeConsole(console); }); }
+        if (force) {
+            if (cfg("target.windows")) { unsafe { TerminateProcess(this.process.get().n as *mut void, 137); } }
+        }
+    }
+}
+
+/// STATUS_CONTROL_C_EXIT is what a signal is elsewhere: 1000 and SIGINT.
+fn windowsStatus(code: u32) -> i64 => if (code == 0xC000013A) 1002 else truncate<i32>(code) as i64;

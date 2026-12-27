@@ -8,3 +8,6 @@ tests = ["tests"]
 
 [dependencies]
 json = { path = "../../../CeeSafeLibs/json" }
+
+[target.windows]
+links = ["ws2_32"]

@@ -11,7 +11,8 @@ github.com/CeeSafe.
 3. **One thread, one poll loop** in the server. No locks; at rest it does nothing.
 4. **The server has a terminal for each block**, from ceesafe-editor's `code_terminal`. A client that comes later gets a picture
    of it, and `capture` works without any client.
-5. **`unsafe` in one file**, wire/src/system.cee, which has the pseudo-terminals, the socket and `poll`.
+5. **`unsafe` in two files**, wire/src/system.cee and windows.cee, which have the pseudo-terminals, the socket and the wait. On
+   Windows two threads carry a pseudo-console's bytes to a Unix socket, so that the server's loop is the same.
 6. **Own names, socket and folder.** RexCee and Rex run side by side.
 
 ## Phases
@@ -20,7 +21,7 @@ github.com/CeeSafe.
 |---|---|---|
 | 0 | Investigation, SPEC.md | done |
 | 1 | model: state, layout, JSON | done |
-| 2 | wire: frames, socket, pseudo-terminals | done on macOS; type-checked for Linux, never run there |
+| 2 | wire: frames, socket, pseudo-terminals | done on macOS and Windows 11; builds for Linux, never run there |
 | 3 | server: sessions, blocks, show and replay, wait, capture | done |
 | 4 | cli: new, ls, run, split, send, send-key, capture, wait, focus, zoom, move, swap, resize, rename, close, events, api, server | done |
 | 5 | app: sidebar, tabs, blocks, edges, palette, keys, names, text size | done; see below |
@@ -28,8 +29,9 @@ github.com/CeeSafe.
 | 7 | Set up: a configuration file with keys and themes, `config check` and reload, completion, light theme | open |
 | 8 | macOS: an app bundle with an icon, signing, menus, login service, address scheme, quick terminal | open |
 | 9 | Hosts: `ssh host rexcee pipe` as the socket, then cp and forward as blocks; ceessh as the client | open |
-| 10 | Linux as a tested platform; then Windows, which needs ConPTY and named pipes in wire | open |
-| 11 | Pairing, private networks | open; needs a threat model first |
+| 10 | Windows: ConPTY, live test, the app | done, on x86-64; an installer is open |
+| 11 | Linux as a tested platform | open |
+| 12 | Pairing, private networks | open; needs a threat model first |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.
@@ -41,6 +43,8 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 - A block shown by two windows of different size has the size that was asked for last.
 - Control with `_` or `/` does not reach programs from the app.
 - The state is not kept when the server ends: sessions are gone after a restart of the computer.
+- On Windows a block's name and folder are those it started with, and a `.cmd` file such as `npm` has to be run as
+  `rexcee run -- cmd /c npm …`.
 - The app was driven through CeeSafe's scripted window, which draws off the screen, and its keys with modifiers in tests. It has
   not been used by hand on a real screen yet.
 
@@ -50,5 +54,6 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 |---|---|
 | `ceesafec test` in each folder | layouts, JSON, frames, the server's methods, keys |
 | `cli/tests/live.sh` | a real server with real shells: exit codes, signals, quoting, much output, one server only, nothing left behind |
+| `cli/tests/live.ps1 rexcee.exe` | the same on Windows, with PowerShell and cmd |
 | `python3 ../CeeUI/tools/window_png.py --step … app/out/rexcee_app out.png` | the window, with clicks and typing |
-| `ceesafec check --target linux` in wire | that Linux still compiles |
+| `ceesafec build --target linux --arch x86_64 --cc …` in cli | that Linux still compiles |

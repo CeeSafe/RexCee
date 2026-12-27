@@ -135,7 +135,8 @@ public struct Link {
 /// The folder of the server's socket, made if it is missing; null when there is none to be had.
 public fn homeFolder() -> String? {
     let Ok(folder) = Directory.appData("RexCee") else { return null; };
-    if (File.setPermissions(folder.view(), 0o700).isErr()) { return null; }
+    // On Windows the folder is in the user's own, which others cannot enter.
+    if (!onWindows() && File.setPermissions(folder.view(), 0o700).isErr()) { return null; }
     return Some(folder);
 }
 
@@ -146,6 +147,13 @@ public fn socketPath() -> String? {
     var path = homeFolder() ?? { return null; };
     path.append("/server.sock");
     return Some(path);
+}
+
+/// Starts this program again as the server, with these arguments. Whether it was started.
+public fn startAgain(arguments: borrow Vector<StringView>) -> bool {
+    let Ok(own) = Process.executable() else { return false; };
+    if (onWindows()) { windowsKeepStreams(); }
+    return Process.spawn(own.view(), arguments, ChildOptions.quiet()).isOk();
 }
 
 /// A request, whose answer has the same number.

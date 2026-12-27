@@ -165,11 +165,10 @@ fn text(what: StringView) -> String => String.from(what);
 
 /// Starts the server beside this program, which it outlives.
 fn startServer() -> Result<void, String> {
-    let Ok(own) = Process.executable() else { return Err(text("cannot find its own file")); };
     var words = Vector<StringView>.create();
     words.push("server");
     words.push("run");
-    if (Process.spawn(own.view(), words, ChildOptions.quiet()).isErr()) { return Err(text("cannot start the server")); }
+    if (!startAgain(words)) { return Err(text("cannot start the server")); }
     return Ok();
 }
 
@@ -413,7 +412,11 @@ fn startOf(m: borrow Matches) -> Result<JsonValue, String> {
     // The server's own folder is another.
     let here = match (Directory.current()) { Ok(d) => d, Err(_) => text("/") };
     let folder = m.value("folder") ?? here.view();
-    if (folder.startsWith("/")) {
+    let bytes = folder.bytes();
+    // On Windows also `\\server`, `\folder` and `C:`.
+    let rooted = folder.startsWith("/") ||
+        (onWindows() && (folder.startsWith("\\") || (bytes.length > 1 && bytes[1] == ':')));
+    if (rooted) {
         out.insert("folder", JsonValue.string(folder));
     } else {
         let start = here.view();
