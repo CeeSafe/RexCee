@@ -23,9 +23,9 @@ github.com/CeeSafe.
 | 1 | model: state, layout, JSON | done |
 | 2 | wire: frames, socket, pseudo-terminals | done on macOS and Windows 11; builds for Linux, never run there |
 | 3 | server: sessions, blocks, show and replay, wait, capture | done |
-| 4 | cli: new, ls, run, split, send, send-key, capture, wait, focus, zoom, move, swap, resize, rename, close, events, api, server | done |
+| 4 | cli: new, ls, run, split, send, send-key, capture, wait, focus, zoom, move, swap, resize, rename, close, undo, float, notify, do, marks, events, api, server | done |
 | 5 | app: sidebar, tabs, blocks, edges, palette, keys, names, text size | done; see below |
-| 6 | Daily use: find, prompt jumps, floating blocks, undo close, unread marks, bell and notifications, `do`, wait for text or quiet, JSON answers everywhere | open |
+| 6 | Daily use: find, prompt jumps, floating blocks, undo close, unread marks, bell and notifications, `do`, wait for text or quiet, JSON answers everywhere | done; see below |
 | 7 | Set up: a configuration file with keys and themes, `config check` and reload, completion, light theme | open |
 | 8 | macOS: an app bundle with an icon, signing, menus, login service, address scheme, quick terminal | open |
 | 9 | Hosts: `ssh host rexcee pipe` as the socket, then cp and forward as blocks; ceessh as the client | open |
@@ -45,6 +45,12 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 - The state is not kept when the server ends: sessions are gone after a restart of the computer.
 - On Windows a block's name and folder are those it started with, and a `.cmd` file such as `npm` has to be run as
   `rexcee run -- cmd /c npm …`.
+- Prompt jumps need a shell that marks its prompts (`rexcee marks zsh`, `bash` or `powershell`; fish 4 does by itself), and reach
+  only prompts written since the window showed the block: the replay has no marks (CEESAFE_FINDINGS.md, 15).
+- A notice becomes one of the system's while the window has no focus. On macOS that needs an app bundle (phase 8); until then it
+  is only the red dot. A bell is only the dot everywhere.
+- `rexcee do` does what the app's commands do, by their names. It takes no arguments for them and runs no scripts.
+- What was closed comes back for 15 seconds, and is ended when the server is.
 - The app was driven through CeeSafe's scripted window, which draws off the screen, and its keys with modifiers in tests. It has
   not been used by hand on a real screen yet.
 

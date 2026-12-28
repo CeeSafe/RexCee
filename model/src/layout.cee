@@ -85,6 +85,12 @@ public struct Layout {
         return Layout { nodes: nodes, root: 1, next: 2 };
     }
 
+    fn copy(borrow this) -> Layout {
+        var nodes = Vector<Node>.create();
+        for (i in 0..this.nodes.length) { nodes.push(this.nodes[i]); }
+        return Layout { nodes: nodes, root: this.root, next: this.next };
+    }
+
     fn at(borrow this, id: u64) -> usize? {
         for (i in 0..this.nodes.length) { if (this.nodes[i].id == id) { return Some(i); } }
         return null;

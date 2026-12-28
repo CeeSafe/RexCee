@@ -32,6 +32,7 @@ enum Asking {
     SessionName,
     WindowName,
     BlockName,
+    Find,
 }
 
 struct App {
@@ -44,6 +45,8 @@ struct App {
     awaited: u64;
     /// Whether the state came yet.
     known: bool;
+    /// A block whose session is to show once the state has it, or 0.
+    follow: u64;
     tiles: Vector<Tile>;
     /// The block that was given the keys.
     keyed: u64;
@@ -57,6 +60,15 @@ struct App {
     fieldFocus: bool;
     /// The split whose edge is dragged, or 0.
     dragged: u64;
+    finding: Finding;
+    /// The floating block that is moved or sized, or 0; from where, and where it was.
+    held: u64;
+    sizes: bool;
+    heldFrom: Vec2;
+    heldArea: Area;
+    news: Vector<News>;
+    /// The session that the server was told of; null before the first time.
+    told: u64?;
     notice: String;
     noticeUntil: u64;
     copied: String?;
@@ -88,6 +100,7 @@ impl App {
         session: 0,
         awaited: 0,
         known: false,
+        follow: 0,
         tiles: Vector<Tile>.create(),
         keyed: 0,
         font: USUAL_FONT,
@@ -99,6 +112,13 @@ impl App {
         chosen: 0,
         fieldFocus: false,
         dragged: 0,
+        finding: Finding.none(),
+        held: 0,
+        sizes: false,
+        heldFrom: Vec2 { x: 0.0, y: 0.0 },
+        heldArea: Area { x: 0.0, y: 0.0, w: 1.0, h: 1.0 },
+        news: Vector<News>.create(),
+        told: null,
         notice: String.create(),
         noticeUntil: 0,
         copied: null,
@@ -113,6 +133,7 @@ impl App {
         this.tiles.clear();
         this.keyed = 0;
         this.known = false;
+        this.told = null;
         let waker = this.waker ?? { return; };
         if (!this.line.open(waker)) { this.say("The server cannot be started"); }
     }
@@ -174,13 +195,26 @@ impl App {
                 this.tiles[i].terminal.resize(columns, rows);
                 return;
             }
+            "notice" => {
+                this.hearNotice(message);
+                return;
+            }
+            "do" => {
+                this.perform(textAt(message, "name"));
+                return;
+            }
             _ => {}
         }
         let why = textAt(message, "error");
         if (why.length > 0) { this.say(why); }
         if (this.awaited != 0 && numberAt(message, "id") == Some(this.awaited)) {
             this.awaited = 0;
-            if (message.get("result") is Some(made)) { this.session = numberAt(made, "session") ?? this.session; }
+            if (message.get("result") is Some(made)) {
+                this.session = numberAt(made, "session") ?? this.session;
+                // What came back may be of another session.
+                if (made.get("session").isNull()) { this.follow = numberAt(made, "block") ?? 0; }
+            }
+            this.followBlock();
         }
     }
 
@@ -190,6 +224,7 @@ impl App {
         let first = !this.known;
         this.known = true;
         if (first && this.state.sessions.length == 0) { this.newSession(); }
+        this.followBlock();
         // When the one that shows is gone, the one in its place.
         if (this.shownSession().isNull() && this.state.sessions.length > 0) {
             this.session = this.state.sessions[before.min(this.state.sessions.length - 1)].id;
@@ -197,6 +232,13 @@ impl App {
         var i: usize = 0;
         while (i < this.tiles.length) {
             if (this.state.blockAt(this.tiles[i].block).isNull()) { let _ = this.tiles.remove(i); } else { i += 1; }
+        }
+    }
+
+    fn followBlock(borrow mut this) {
+        if (this.state.spotOf(this.follow) is Some(spot)) {
+            this.session = this.state.sessions[spot.session].id;
+            this.follow = 0;
         }
     }
 
@@ -272,6 +314,7 @@ impl App {
     }
 
     fn closeField(borrow mut this) {
+        if (this.asking == Asking.Find) { this.endFind(); }
         this.asking = Asking.Nothing;
         // The terminal gets the keys back.
         this.keyed = 0;
@@ -306,6 +349,23 @@ impl App {
         this.closeField();
     }
 
+    /// Closes something; for a while it can come back.
+    fn close(borrow mut this, method: StringView, params: JsonValue) {
+        var all = params;
+        all.insert("undo", JsonValue.fromBool(true));
+        this.line.ask(method, all);
+    }
+
+    fn toPrompt(borrow mut this, back: bool) {
+        let i = this.tileOf(this.focusedBlock()) ?? { return; };
+        if (this.tiles[i].terminal.lastRun().isNull() && !this.tiles[i].terminal.waits()) {
+            this.say("This shell does not mark its prompts: see `rexcee marks`");
+            return;
+        }
+        let tile = borrow mut this.tiles[i];
+        tile.view.toCommand(tile.terminal, back);
+    }
+
     fn perform(borrow mut this, name: StringView) {
         let block = this.focusedBlock();
         match (name) {
@@ -322,13 +382,13 @@ impl App {
             "session-new" => { this.newSession(); }
             "split-right" => { this.split("right"); }
             "split-down" => { this.split("down"); }
-            "block-close" => { if (block != 0) { this.line.ask("block.close", blockParams(block)); } }
+            "block-close" => { if (block != 0) { this.close("block.close", blockParams(block)); } }
             "window-close" => {
                 if (this.shownWindow() is Some(at)) {
-                    this.line.ask("window.close", windowParams(this.state.sessions[at.session].windows[at.window].id));
+                    this.close("window.close", windowParams(this.state.sessions[at.session].windows[at.window].id));
                 }
             }
-            "session-close" => { this.line.ask("session.close", sessionParams(this.session)); }
+            "session-close" => { this.close("session.close", sessionParams(this.session)); }
             "block-zoom" => { if (block != 0) { this.line.ask("block.zoom", blockParams(block)); } }
             "balance" => {
                 if (this.shownWindow() is Some(at)) {
@@ -338,6 +398,21 @@ impl App {
                     );
                 }
             }
+            "undo-close" => { this.awaited = this.line.ask("state.undo", JsonValue.object()); }
+            "find" => { this.openFind(); }
+            "find-before" => { if (this.asking == Asking.Find) { this.stepFound(true); } else { this.openFind(); } }
+            "find-next" => { if (this.asking == Asking.Find) { this.stepFound(false); } else { this.openFind(); } }
+            "prompt-before" => { this.toPrompt(true); }
+            "prompt-next" => { this.toPrompt(false); }
+            "float-new" => {
+                if (this.shownWindow() is Some(at)) {
+                    this.line.ask("window.float", windowParams(this.state.sessions[at.session].windows[at.window].id));
+                }
+            }
+            "block-float" => { if (block != 0) { this.line.ask("block.float", blockParams(block)); } }
+            "focus-next" => { this.toWay("block.focus", "next"); }
+            "focus-before" => { this.toWay("block.focus", "before"); }
+            "news-next" => { this.toNews(); }
             "focus-left" => { this.toWay("block.focus", "left"); }
             "focus-right" => { this.toWay("block.focus", "right"); }
             "focus-up" => { this.toWay("block.focus", "up"); }
@@ -391,6 +466,8 @@ impl WindowApp for App {
 
     fn frame(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         this.keys(mut ui);
+        this.tellShown(ui);
+        this.tellNews(ui);
         this.draw(mut ui, metrics);
         if (this.line.flush()) { ui.requestFrameAfter(0.01); }
     }

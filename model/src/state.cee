@@ -2,14 +2,91 @@
 
 import json;
 
+/// A block that lies over the others, and where, in parts of the window. The last of them is on top.
+public struct Floating {
+    public block: u64;
+    public area: Area;
+}
+
+const USUAL_AREA: Area = Area { x: 0.15, y: 0.12, w: 0.7, h: 0.7 };
+/// The least part of the window that a floating block has, and that it keeps in sight.
+const LEAST_PART: f64 = 0.1;
+
+fn heldArea(a: Area) -> Area {
+    let w = a.w.max(LEAST_PART).min(1.0);
+    let h = a.h.max(LEAST_PART).min(1.0);
+    return Area { x: a.x.max(0.0).min(1.0 - w), y: a.y.max(0.0).min(1.0 - h), w: w, h: h };
+}
+
 /// A session's window; it is no window of a screen, which is what CeeUI calls so.
 public struct Tab {
     public id: u64;
     public label: String;
     public layout: Layout;
+    public floats: Vector<Floating>;
     public focused: u64;
     /// The block that fills the window, or 0.
     public zoomed: u64;
+}
+
+impl Tab {
+    fn with(id: u64, label: StringView, layout: Layout) -> Tab => Tab {
+        id: id,
+        label: String.from(label),
+        layout: layout,
+        floats: Vector<Floating>.create(),
+        focused: 0,
+        zoomed: 0,
+    };
+
+    fn copy(borrow this) -> Tab {
+        var out = Tab.with(this.id, this.label.view(), this.layout.copy());
+        for (i in 0..this.floats.length) { out.floats.push(this.floats[i]); }
+        out.focused = this.focused;
+        out.zoomed = this.zoomed;
+        return out;
+    }
+
+    public fn floatAt(borrow this, block: u64) -> usize? {
+        for (i in 0..this.floats.length) { if (this.floats[i].block == block) { return Some(i); } }
+        return null;
+    }
+
+    public fn contains(borrow this, block: u64) -> bool => this.layout.contains(block) || this.floatAt(block).isSome();
+
+    /// All its blocks: those of the layout, then those over them.
+    public fn blocks(borrow this) -> Vector<u64> {
+        var out = this.layout.blocks();
+        for (i in 0..this.floats.length) { out.push(this.floats[i].block); }
+        return out;
+    }
+
+    /// Takes a block out. False when it is the last one, which stays.
+    fn drop(borrow mut this, block: u64) -> bool {
+        if (this.floatAt(block) is Some(i)) {
+            let _ = this.floats.remove(i);
+            return true;
+        }
+        if (this.layout.remove(block)) { return true; }
+        if (this.floats.length == 0) { return false; }
+        // Something has to be under those that float.
+        this.layout = Layout.create(this.floats.remove(0).block);
+        return true;
+    }
+
+    /// Puts another block in the place of one.
+    fn exchange(borrow mut this, old: u64, new: u64) {
+        if (this.floatAt(old) is Some(i)) { this.floats[i].block = new; } else { this.layout.exchange(old, new); }
+    }
+
+    /// The one after a block, or before it; round from the end to the start.
+    public fn following(borrow this, block: u64, back: bool) -> u64? {
+        let all = this.blocks();
+        for (i in 0..all.length) {
+            if (all[i] == block) { return Some(all[(i + (if (back) all.length - 1 else 1)) % all.length]); }
+        }
+        return null;
+    }
 }
 
 public struct Session {
@@ -29,7 +106,13 @@ public struct Block {
     public running: bool;
     /// How its program ended; 1000 and more for a signal.
     public exit: i64;
+    /// It wrote something since a user last had it in sight.
+    public unread: bool;
+    /// It asked for attention since then: with the bell, or with a notice.
+    public alert: bool;
 }
+
+const HELD: u64 = 0xFFFFFFFFFFFFFFFF;
 
 /// Where a block is: places in the lists.
 public struct Spot {
@@ -79,7 +162,7 @@ public struct State {
     public fn spotOf(borrow this, block: u64) -> Spot? {
         for (s in 0..this.sessions.length) {
             for (w in 0..this.sessions[s].windows.length) {
-                if (this.sessions[s].windows[w].layout.contains(block)) { return Some(Spot { session: s, window: w }); }
+                if (this.sessions[s].windows[w].contains(block)) { return Some(Spot { session: s, window: w }); }
             }
         }
         return null;
@@ -104,6 +187,8 @@ public struct State {
             folder: String.from(folder),
             running: true,
             exit: 0,
+            unread: false,
+            alert: false,
         });
         return id;
     }
@@ -123,9 +208,9 @@ public struct State {
         let s = this.sessionAt(session) ?? { return null; };
         if (this.blockAt(block).isNull() || this.spotOf(block).isSome()) { return null; }
         let id = this.number();
-        this.sessions[s].windows.push(Tab {
-            id: id, label: String.from(label), layout: Layout.create(block), focused: block, zoomed: 0,
-        });
+        var tab = Tab.with(id, label, Layout.create(block));
+        tab.focused = block;
+        this.sessions[s].windows.push(tab);
         if (focus || this.sessions[s].windows.length == 1) { this.sessions[s].active = id; }
         this.touch();
         return Some(id);
@@ -135,7 +220,10 @@ public struct State {
         let spot = this.spotOf(anchor) ?? { return false; };
         if (this.blockAt(block).isNull() || this.spotOf(block).isSome()) { return false; }
         let id = this.sessions[spot.session].windows[spot.window].id;
-        if (!this.sessions[spot.session].windows[spot.window].layout.split(anchor, block, way, ratio)) { return false; }
+        let layout = borrow mut this.sessions[spot.session].windows[spot.window].layout;
+        // Beside one that floats there is no place: then beside the first under it.
+        let beside = if (layout.contains(anchor)) anchor else layout.blocks()[0];
+        if (!layout.split(beside, block, way, ratio)) { return false; }
         this.sessions[spot.session].windows[spot.window].zoomed = 0;
         if (focus) {
             this.sessions[spot.session].windows[spot.window].focused = block;
@@ -150,15 +238,15 @@ public struct State {
         let spot = this.spotOf(block) ?? { return; };
         let (s, w) = (spot.session, spot.window);
         // Who gets the keys: the block after it, or before it when it is the last.
-        let all = this.sessions[s].windows[w].layout.blocks();
+        let all = this.sessions[s].windows[w].blocks();
         var heir: u64 = 0;
         for (i in 0..all.length) {
             if (all[i] == block && all.length > 1) { heir = if (i + 1 < all.length) all[i + 1] else all[i - 1]; }
         }
-        if (heir != 0) {
-            this.sessions[s].windows[w].layout.remove(block);
-            if (this.sessions[s].windows[w].focused == block) { this.sessions[s].windows[w].focused = heir; }
-            if (this.sessions[s].windows[w].zoomed == block) { this.sessions[s].windows[w].zoomed = 0; }
+        let window = borrow mut this.sessions[s].windows[w];
+        if (window.drop(block)) {
+            if (window.focused == block) { window.focused = heir; }
+            if (window.zoomed == block) { window.zoomed = 0; }
             return;
         }
         let gone = this.sessions[s].windows.remove(w);
@@ -180,7 +268,7 @@ public struct State {
 
     /// The blocks of a window, or of all of a session's windows.
     public fn blocksOfWindow(borrow this, id: u64) -> Vector<u64> => match (this.windowAt(id)) {
-        Some(spot) => this.sessions[spot.session].windows[spot.window].layout.blocks(),
+        Some(spot) => this.sessions[spot.session].windows[spot.window].blocks(),
         null => Vector<u64>.create(),
     };
 
@@ -188,7 +276,7 @@ public struct State {
         var out = Vector<u64>.create();
         let s = this.sessionAt(id) ?? { return out; };
         for (w in 0..this.sessions[s].windows.length) {
-            let some = this.sessions[s].windows[w].layout.blocks();
+            let some = this.sessions[s].windows[w].blocks();
             out.extend(some[..]);
         }
         return out;
@@ -202,6 +290,12 @@ public struct State {
         this.sessions[spot.session].windows[spot.window].focused = block;
         if (this.sessions[spot.session].windows[spot.window].zoomed != block) {
             this.sessions[spot.session].windows[spot.window].zoomed = 0;
+        }
+        // One that floats comes to the top.
+        let window = borrow mut this.sessions[spot.session].windows[spot.window];
+        if (window.floatAt(block) is Some(i)) {
+            let one = window.floats.remove(i);
+            window.floats.push(one);
         }
         this.touch();
         return true;
@@ -231,7 +325,11 @@ public struct State {
         let two = this.spotOf(b) ?? { return false; };
         if (a == b) { return true; }
         if (one.session == two.session && one.window == two.window) {
-            this.sessions[one.session].windows[one.window].layout.swap(a, b);
+            // By way of a number that no block has.
+            let window = borrow mut this.sessions[one.session].windows[one.window];
+            window.exchange(a, HELD);
+            window.exchange(b, a);
+            window.exchange(HELD, b);
         } else {
             this.replaceIn(one, a, b);
             this.replaceIn(two, b, a);
@@ -242,7 +340,7 @@ public struct State {
 
     fn replaceIn(borrow mut this, spot: Spot, old: u64, new: u64) {
         let window = borrow mut this.sessions[spot.session].windows[spot.window];
-        window.layout.exchange(old, new);
+        window.exchange(old, new);
         if (window.focused == old) { window.focused = new; }
         if (window.zoomed == old) { window.zoomed = 0; }
     }
@@ -252,6 +350,46 @@ public struct State {
         if (block == anchor || this.spotOf(block).isNull() || this.spotOf(anchor).isNull()) { return false; }
         this.takeOut(block);
         return this.split(anchor, block, way, ratio, true);
+    }
+
+    /// Lets a new block float over a window's others, on top. Without an area it gets the usual one.
+    public fn addFloating(borrow mut this, window: u64, block: u64, area: Area?, focus: bool) -> bool {
+        let at = this.windowAt(window) ?? { return false; };
+        if (this.blockAt(block).isNull() || this.spotOf(block).isSome()) { return false; }
+        this.sessions[at.session].windows[at.window].floats.push(Floating {
+            block: block, area: heldArea(area ?? USUAL_AREA),
+        });
+        if (focus) { this.focus(block); }
+        this.touch();
+        return true;
+    }
+
+    /// Lets a block float, or puts it back beside the others; the other of the two when `on` is null. The only block of a
+    /// layout cannot float.
+    public fn setFloating(borrow mut this, block: u64, on: bool?) -> bool {
+        let spot = this.spotOf(block) ?? { return false; };
+        let window = borrow mut this.sessions[spot.session].windows[spot.window];
+        let now = window.floatAt(block);
+        if ((on ?? now.isNull()) == now.isSome()) { return true; }
+        if (now is Some(i)) {
+            let _ = window.floats.remove(i);
+            window.layout.split(window.layout.blocks()[0], block, Way.Right, 0.5);
+        } else {
+            if (!window.layout.remove(block)) { return false; }
+            window.floats.push(Floating { block: block, area: USUAL_AREA });
+        }
+        this.focus(block);
+        return true;
+    }
+
+    /// Moves a floating block, and sizes it.
+    public fn placeFloating(borrow mut this, block: u64, area: Area) -> bool {
+        let spot = this.spotOf(block) ?? { return false; };
+        let window = borrow mut this.sessions[spot.session].windows[spot.window];
+        let i = window.floatAt(block) ?? { return false; };
+        window.floats[i].area = heldArea(area);
+        this.touch();
+        return true;
     }
 
     public fn toJson(borrow this) -> JsonValue {
@@ -282,13 +420,20 @@ public struct State {
             let windows = (from.get("windows") ?? { return null; }).asArray() ?? { return null; };
             for (k in 0..windows.length) {
                 let one = borrow windows[k];
-                session.windows.push(Tab {
-                    id: numberAt(one, "id") ?? { return null; },
-                    label: String.from(textAt(one, "label")),
-                    layout: Layout.fromJson(one.get("layout") ?? { return null; }) ?? { return null; },
-                    focused: numberAt(one, "focused") ?? 0,
-                    zoomed: numberAt(one, "zoomed") ?? 0,
-                });
+                let layout = Layout.fromJson(one.get("layout") ?? { return null; }) ?? { return null; };
+                var tab = Tab.with(numberAt(one, "id") ?? { return null; }, textAt(one, "label"), layout);
+                tab.focused = numberAt(one, "focused") ?? 0;
+                tab.zoomed = numberAt(one, "zoomed") ?? 0;
+                if (one.get("floats") is Some(list)) {
+                    let floats = list.asArray() ?? { return null; };
+                    for (f in 0..floats.length) {
+                        tab.floats.push(Floating {
+                            block: numberAt(floats[f], "block") ?? { return null; },
+                            area: areaAt(floats[f]) ?? { return null; },
+                        });
+                    }
+                }
+                session.windows.push(tab);
             }
             state.sessions.push(session);
         }
@@ -302,6 +447,8 @@ public struct State {
                 folder: String.from(textAt(from, "folder")),
                 running: flagAt(from, "running"),
                 exit: match (from.get("exit")) { Some(v) => v.asI64() ?? 0, null => 0 },
+                unread: flagAt(from, "unread"),
+                alert: flagAt(from, "alert"),
             });
         }
         return Some(state);
@@ -318,6 +465,13 @@ public fn sessionJson(session: borrow Session) -> JsonValue {
         one.insert("focused", JsonValue.fromU64(window.focused));
         one.insert("zoomed", JsonValue.fromU64(window.zoomed));
         one.insert("layout", window.layout.toJson());
+        var floats = JsonValue.array();
+        for (f in 0..window.floats.length) {
+            var float = areaJson(window.floats[f].area);
+            float.insert("block", JsonValue.fromU64(window.floats[f].block));
+            floats.push(float);
+        }
+        one.insert("floats", floats);
         windows.push(one);
     }
     var out = JsonValue.object();
@@ -336,5 +490,24 @@ public fn blockJson(block: borrow Block) -> JsonValue {
     out.insert("folder", JsonValue.string(block.folder.view()));
     out.insert("running", JsonValue.fromBool(block.running));
     out.insert("exit", JsonValue.fromI64(block.exit));
+    out.insert("unread", JsonValue.fromBool(block.unread));
+    out.insert("alert", JsonValue.fromBool(block.alert));
+    return out;
+}
+
+/// The area with the fields x, y, w and h; null when one is missing.
+public fn areaAt(value: borrow JsonValue) -> Area? => Some(Area {
+    x: (value.get("x") ?? { return null; }).asF64() ?? { return null; },
+    y: (value.get("y") ?? { return null; }).asF64() ?? { return null; },
+    w: (value.get("w") ?? { return null; }).asF64() ?? { return null; },
+    h: (value.get("h") ?? { return null; }).asF64() ?? { return null; },
+});
+
+public fn areaJson(area: Area) -> JsonValue {
+    var out = JsonValue.object();
+    out.insert("x", JsonValue.fromF64(area.x));
+    out.insert("y", JsonValue.fromF64(area.y));
+    out.insert("w", JsonValue.fromF64(area.w));
+    out.insert("h", JsonValue.fromF64(area.h));
     return out;
 }

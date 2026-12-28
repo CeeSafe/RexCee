@@ -13,3 +13,13 @@ fn keysHaveTheirBytes() -> Result<void, TestFailure> {
     Check.equalText("\u{1B}OP", key("f1").view())?;
     return Check.isTrue(keyBytes("nonsense").isNull(), "no such key");
 }
+
+@test
+fn timesAndAreasAreRead() -> Result<void, TestFailure> {
+    Check.isTrue(timeOf("500ms") == Some(500) && timeOf("2m") == Some(120000), "with a unit")?;
+    Check.isTrue(timeOf("1.5") == Some(1500) && timeOf("3s") == Some(3000), "seconds")?;
+    Check.isTrue(timeOf("soon").isNull() && timeOf("-1s").isNull() && timeOf("").isNull(), "no times")?;
+    let area = areaOf("10, 20,50,60") ?? { return Check.isTrue(false, "an area"); };
+    Check.isTrue((area.y - 0.2).abs() < 0.0001 && (area.h - 0.6).abs() < 0.0001, "in parts")?;
+    return Check.isTrue(areaOf("1,2,3").isNull() && areaOf("1,2,3,400").isNull(), "no areas");
+}

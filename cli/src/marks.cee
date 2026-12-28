@@ -1,0 +1,54 @@
+// What a shell has to run at its start so that it tells where its prompts are: `eval "$(rexcee marks zsh)"`. It writes the
+// signs that terminals agree on (OSC 133): A before the prompt, B after it, C as a command runs, D with its status.
+
+/// Null for a shell that is not known.
+fn marksOf(shell: StringView) -> StringView<static>? => match (shell) {
+    "zsh" => Some(
+        """
+        if [[ -n "$REXCEE_BLOCK" && -z "$_rexcee_marks" ]]; then
+          _rexcee_marks=1
+          _rexcee_prompt() {
+            local ended=$?
+            printf '\e]133;D;%s\a\e]133;A\a' "$ended"
+            [[ "$PS1" == *'133;B'* ]] || PS1="$PS1"$'%{\e]133;B\a%}'
+          }
+          _rexcee_run() { printf '\e]133;C\a' }
+          precmd_functions=(_rexcee_prompt $precmd_functions)
+          preexec_functions+=(_rexcee_run)
+          # A prompt that is made anew each time is marked after that.
+          _rexcee_late() { [[ "$PS1" == *'133;B'* ]] || PS1="$PS1"$'%{\e]133;B\a%}' }
+          precmd_functions+=(_rexcee_late)
+        fi
+        """,
+    ),
+    "bash" => Some(
+        """
+        if [ -n "$REXCEE_BLOCK" ] && [ -z "$_rexcee_marks" ]; then
+          _rexcee_marks=1
+          _rexcee_prompt() {
+            local ended=$?
+            printf '\e]133;D;%s\a\e]133;A\a' "$ended"
+            return "$ended"
+          }
+          _rexcee_late() {
+            case "$PS1" in *'133;B'*) ;; *) PS1="$PS1"'\[\e]133;B\a\]' ;; esac
+          }
+          PROMPT_COMMAND="_rexcee_prompt${PROMPT_COMMAND:+; $PROMPT_COMMAND}; _rexcee_late"
+          PS0="$PS0"'\e]133;C\a'
+        fi
+        """,
+    ),
+    "powershell" => Some(
+        """
+        if ($env:REXCEE_BLOCK -and -not $global:RexCeePrompt) {
+          $global:RexCeePrompt = $function:prompt
+          function global:prompt {
+            $ended = if ($?) { 0 } else { 1 }
+            $e = [char]27; $b = [char]7
+            "$e]133;D;$ended$b$e]133;A$b" + (& $global:RexCeePrompt) + "$e]133;B$b"
+          }
+        }
+        """,
+    ),
+    _ => null,
+};

@@ -1,0 +1,115 @@
+// What was closed and can come back: blocks with all that says where they were. Their programs are the server's to keep.
+
+/// A window as it was before some of its blocks were closed.
+struct KeptTab {
+    place: usize;
+    tab: Tab;
+}
+
+public struct Closed {
+    session: u64;
+    label: String;
+    /// The session's place among the others.
+    place: usize;
+    tabs: Vector<KeptTab>;
+    public blocks: Vector<Block>;
+}
+
+fn holds(all: Slice<u64>, one: u64) -> bool {
+    for (b in all) { if (b == one) { return true; } }
+    return false;
+}
+
+impl Closed {
+    public fn contains(borrow this, block: u64) -> bool {
+        for (i in 0..this.blocks.length) { if (this.blocks[i].id == block) { return true; } }
+        return false;
+    }
+
+    /// Its program ended: it does not come back.
+    public fn forget(borrow mut this, block: u64) {
+        for (i in 0..this.blocks.length) {
+            if (this.blocks[i].id == block) {
+                let _ = this.blocks.remove(i);
+                return;
+            }
+        }
+    }
+}
+
+impl State {
+    /// Closes blocks of one session, and gives what `restore` needs. Null when there are none of these.
+    public fn closeAll(borrow mut this, blocks: Slice<u64>) -> Closed? {
+        if (blocks.length == 0) { return null; }
+        let spot = this.spotOf(blocks[0]) ?? { return null; };
+        let s = spot.session;
+        var closed = Closed {
+            session: this.sessions[s].id,
+            label: this.sessions[s].label.clone(),
+            place: s,
+            tabs: Vector<KeptTab>.create(),
+            blocks: Vector<Block>.create(),
+        };
+        for (w in 0..this.sessions[s].windows.length) {
+            let tab = borrow this.sessions[s].windows[w];
+            var touched = false;
+            for (b in blocks) { if (tab.contains(b)) { touched = true; } }
+            if (touched) { closed.tabs.push(KeptTab { place: w, tab: tab.copy() }); }
+        }
+        for (b in blocks) {
+            let i = this.blockAt(b) ?? { continue; };
+            this.takeOut(b);
+            closed.blocks.push(this.blocks.remove(i));
+        }
+        this.touch();
+        return Some(closed);
+    }
+
+    /// Puts back what was closed, and focuses it. A window that is as it was left gets its old layout; in one that has
+    /// changed since, the blocks go beside the focused one. The first block that came back, or null when none was left.
+    public fn restore(borrow mut this, from: Closed) -> u64? {
+        var closed = from;
+        if (closed.blocks.length == 0) { return null; }
+        let first = closed.blocks[0].id;
+        if (this.sessionAt(closed.session).isNull()) {
+            let place = closed.place.min(this.sessions.length);
+            this.sessions.insert(
+                place,
+                Session { id: closed.session, label: closed.label.clone(), windows: Vector<Tab>.create(), active: 0 },
+            );
+        }
+        let s = this.sessionAt(closed.session) ?? { return null; };
+        while (closed.tabs.length > 0) {
+            let kept = closed.tabs.remove(0);
+            var tab = kept.tab;
+            // Those that are not to come back: they ended, or are elsewhere.
+            var back = Vector<u64>.create();
+            var others = Vector<u64>.create();
+            for (b in tab.blocks()[..]) { if (closed.contains(b)) { back.push(b); } else { others.push(b); } }
+            if (back.length == 0) { continue; }
+            if (this.windowAt(tab.id) is Some(at)) {
+                let now = this.sessions[at.session].windows[at.window].blocks();
+                var same = now.length == others.length;
+                for (b in now[..]) { if (!holds(others[..], b)) { same = false; } }
+                if (same) {
+                    tab.label = this.sessions[at.session].windows[at.window].label.clone();
+                    tab.focused = back[0];
+                    this.sessions[at.session].windows[at.window] = tab;
+                } else {
+                    let window = borrow mut this.sessions[at.session].windows[at.window];
+                    let anchor = window.layout.blocks()[0];
+                    for (b in back[..]) { window.layout.split(anchor, b, Way.Right, 0.5); }
+                    window.focused = back[0];
+                }
+                continue;
+            }
+            for (b in others[..]) { tab.drop(b); }
+            tab.zoomed = 0;
+            tab.focused = back[0];
+            this.sessions[s].windows.insert(kept.place.min(this.sessions[s].windows.length), tab);
+        }
+        while (closed.blocks.length > 0) { this.blocks.push(closed.blocks.remove(0)); }
+        this.focus(first);
+        return Some(first);
+    }
+}

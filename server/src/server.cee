@@ -17,6 +17,12 @@ const STUCK_MS: u64 = 10000;
 const SOON_MS: u64 = 2000;
 /// How long programs have between the hangup and the end.
 const HANGUP_MS: u64 = 1500;
+/// How long what was closed can be brought back; until then its programs run on.
+const UNDO_MS: u64 = 15000;
+/// What a program writes so soon after its start, a new size or a new viewer is no news.
+const SETTLE_MS: u64 = 1500;
+/// Programs do not get more notices through than one in this time.
+const NOTICE_MS: u64 = 300;
 
 /// A block's program and terminal.
 struct Runner {
@@ -29,6 +35,12 @@ struct Runner {
     started: u64;
     over: bool;
     place: usize?;
+    notices: Notices;
+    bells: u32;
+    /// When it wrote last, and until when that is no news.
+    heard: u64;
+    settled: u64;
+    noticed: u64;
 }
 
 struct Client {
@@ -41,13 +53,35 @@ struct Client {
     place: usize;
     /// Since when it has taken nothing, or 0.
     stuck: u64;
+    /// The session that a user has before them there, or 0; and what the client can do by name.
+    session: u64;
+    commands: Vector<String>;
+    /// When its user last did something.
+    used: u64;
 }
 
-/// A client that waits for a program to end.
+enum Awaited {
+    End,
+    /// A text in what the block shows.
+    Text(String),
+    /// That it writes nothing for so many milliseconds.
+    Quiet(u64),
+}
+
+/// A client that waits for a program.
 struct Waiter {
     client: u64;
     request: u64;
     block: u64;
+    what: Awaited;
+    /// 0 for as long as it takes.
+    until: u64;
+}
+
+/// What was closed, until its programs are ended too.
+struct Held {
+    closed: Closed;
+    until: u64;
 }
 
 /// How a program ended: for one that asks when its block is gone already.
@@ -74,6 +108,7 @@ public struct Server {
     waiters: Vector<Waiter>;
     leaving: Vector<Leaving>;
     exits: Vector<Exit>;
+    held: Vector<Held>;
     nextClient: u64;
     /// The state's revision that clients know.
     told: u64;
@@ -107,6 +142,7 @@ impl Server {
         waiters: Vector<Waiter>.create(),
         leaving: Vector<Leaving>.create(),
         exits: Vector<Exit>.create(),
+        held: Vector<Held>.create(),
         nextClient: 1,
         told: 0,
         looked: 0,
@@ -160,7 +196,8 @@ impl Server {
         }
         // Without programs there is nothing to look after.
         let idle = this.runners.length == 0 && this.leaving.length == 0;
-        waits.wait(if (idle) 60000 else if (this.leaving.length > 0) 20 else truncate<i32>(LOOK_MS));
+        let timed = this.leaving.length > 0 || this.waitsForTime();
+        waits.wait(if (timed) 20 else if (idle) 60000 else truncate<i32>(LOOK_MS));
 
         for (i in 0..this.runners.length) {
             let place = this.runners[i].place ?? { continue; };
@@ -174,6 +211,8 @@ impl Server {
         }
         this.endPrograms();
         this.endLeaving();
+        this.endHeld();
+        this.answerWaiters();
 
         // Those that came during this step have no place yet.
         let known = this.clients.length;
@@ -181,6 +220,7 @@ impl Server {
         for (i in 0..known) {
             if (waits.reads(this.clients[i].place)) { this.hearClient(i); }
         }
+        this.markSeen();
         this.tellState();
         this.serveClients();
     }
@@ -192,6 +232,7 @@ impl Server {
             this.nextClient += 1;
             this.clients.push(Client {
                 id: id, link: Link.over(fd), watches: false, shows: Vector<u64>.create(), place: 0, stuck: 0,
+                session: 0, commands: Vector<String>.create(), used: 0,
             });
         }
     }
@@ -258,7 +299,10 @@ impl Server {
             Thread.sleep(1);
             return false;
         }
+        let now = Timer.now();
+        this.runners[i].heard = now;
         this.runners[i].terminal.feed(chunk[..n]);
+        this.hearNews(i, chunk[..n], now);
         let _ = this.runners[i].terminal.takeSigns();
         // The server answers for all clients, also when there is none.
         let replies = this.runners[i].terminal.takeReplies();
@@ -267,8 +311,183 @@ impl Server {
         for (c in 0..this.clients.length) {
             if (this.showsBlock(c, block)) { this.clients[c].link.sendBytes(FrameKind.Output, block, chunk[..n]); }
         }
+        this.findTexts(i, chunk[..n]);
         return true;
     }
+
+    /// Marks a block that wrote something out of sight, and tells of its bell and its notices.
+    fn hearNews(borrow mut this, i: usize, bytes: Slice<u8>, now: u64) {
+        let block = this.runners[i].block;
+        let bells = this.runners[i].terminal.bells;
+        let rang = bells != this.runners[i].bells;
+        this.runners[i].bells = bells;
+        let notices = this.runners[i].notices.feed(bytes);
+        for (one in notices[..]) { this.tellNotice(i, one.title.view(), one.text.view()); }
+        let at = this.state.blockAt(block) ?? { return; };
+        if (now < this.runners[i].settled && !rang) { return; }
+        if (this.isSeen(block)) { return; }
+        if (!this.state.blocks[at].unread || (rang && !this.state.blocks[at].alert)) {
+            this.state.blocks[at].unread = true;
+            this.state.blocks[at].alert = this.state.blocks[at].alert || rang;
+            this.state.touch();
+        }
+    }
+
+    /// Hands a notice to all that watch. The clients decide whether their user has to be told.
+    fn tellNotice(borrow mut this, i: usize, title: StringView, text: StringView) {
+        let now = Timer.now();
+        let block = this.runners[i].block;
+        let at = this.state.blockAt(block) ?? { return; };
+        if (now < this.runners[i].noticed + NOTICE_MS) { return; }
+        this.runners[i].noticed = now;
+        if (!this.isSeen(block) && !this.state.blocks[at].alert) {
+            this.state.blocks[at].unread = true;
+            this.state.blocks[at].alert = true;
+            this.state.touch();
+        }
+        var out = JsonValue.object();
+        out.insert("event", JsonValue.string("notice"));
+        out.insert("block", JsonValue.fromU64(block));
+        out.insert("title", JsonValue.string(title));
+        out.insert("text", JsonValue.string(text));
+        for (c in 0..this.clients.length) { if (this.clients[c].watches) { this.clients[c].link.send(out); } }
+    }
+
+    /// Whether a user has the block before them.
+    fn isSeen(borrow this, block: u64) -> bool {
+        let spot = this.state.spotOf(block) ?? { return false; };
+        let session = borrow this.state.sessions[spot.session];
+        let window = borrow session.windows[spot.window];
+        if (window.id != session.active || (window.zoomed != 0 && window.zoomed != block)) { return false; }
+        for (c in 0..this.clients.length) { if (this.clients[c].session == session.id) { return true; } }
+        return false;
+    }
+
+    fn markSeen(borrow mut this) {
+        for (b in 0..this.state.blocks.length) {
+            if (!this.state.blocks[b].unread && !this.state.blocks[b].alert) { continue; }
+            if (!this.isSeen(this.state.blocks[b].id)) { continue; }
+            this.state.blocks[b].unread = false;
+            this.state.blocks[b].alert = false;
+            this.state.touch();
+        }
+    }
+
+    // ---- those that wait -------------------------------------------------------------------------------------------
+
+    fn waitsForTime(borrow this) -> bool {
+        for (i in 0..this.waiters.length) {
+            if (this.waiters[i].until != 0 || this.waiters[i].what is Awaited.Quiet(_)) { return true; }
+        }
+        return false;
+    }
+
+    /// Looks for the awaited texts in what is on the screen and in what just went by.
+    fn findTexts(borrow mut this, i: usize, bytes: Slice<u8>) {
+        let block = this.runners[i].block;
+        var wanted = false;
+        for (w in 0..this.waiters.length) {
+            if (this.waiters[w].block == block && this.waiters[w].what is Awaited.Text(_)) { wanted = true; }
+        }
+        if (!wanted) { return; }
+        var lines: usize = 0;
+        for (b in bytes) { if (b == '\n') { lines += 1; } }
+        let shown = this.lastRows(i, lines);
+        var k: usize = 0;
+        while (k < this.waiters.length) {
+            var found = false;
+            if (this.waiters[k].block == block) {
+                if (borrow this.waiters[k].what is Awaited.Text(text)) { found = shown.view().contains(text.view()); }
+            }
+            if (!found) {
+                k += 1;
+                continue;
+            }
+            let waiter = this.waiters.remove(k);
+            this.answer(waiter.client, waiter.request, done());
+        }
+    }
+
+    /// The text of the screen, and of so many rows before it.
+    fn lastRows(borrow this, i: usize, more: usize) -> String {
+        let end = this.runners[i].terminal.rowsKept();
+        return this.runners[i].terminal.partBefore(end, this.runners[i].terminal.rowCount() + more).text;
+    }
+
+    fn answerWaiters(borrow mut this) {
+        if (this.waiters.length == 0) { return; }
+        let now = Timer.now();
+        var k: usize = 0;
+        while (k < this.waiters.length) {
+            var quiet = false;
+            if (this.waiters[k].what is Awaited.Quiet(time)) {
+                if (this.runnerOf(this.waiters[k].block) is Some(i)) { quiet = now >= this.runners[i].heard + time; }
+            }
+            let late = this.waiters[k].until != 0 && now >= this.waiters[k].until;
+            if (!quiet && !late) {
+                k += 1;
+                continue;
+            }
+            let waiter = this.waiters.remove(k);
+            var out = JsonValue.object();
+            if (!quiet) { out.insert("late", JsonValue.fromBool(true)); }
+            this.answer(waiter.client, waiter.request, Answer.Now(out));
+        }
+    }
+
+    /// Answers all that wait for a block: its program ended, or it was closed.
+    fn dismissWaiters(borrow mut this, block: u64, status: i64?) {
+        var k: usize = 0;
+        while (k < this.waiters.length) {
+            if (this.waiters[k].block != block) {
+                k += 1;
+                continue;
+            }
+            let waiter = this.waiters.remove(k);
+            let answer = if (status is Some(n)) (if (waiter.what is Awaited.End) exitOf(
+                n,
+            ) else refused("its program ended"))
+                else refused("the block was closed");
+            this.answer(waiter.client, waiter.request, answer);
+        }
+    }
+
+    // ---- closing, and coming back ----------------------------------------------------------------------------------
+
+    /// Closes blocks of one session. With `keeps` they can come back for a while.
+    fn closeAll(borrow mut this, blocks: Slice<u64>, keeps: bool) {
+        if (!keeps) {
+            for (b in blocks) { this.close(b); }
+            return;
+        }
+        if (this.state.closeAll(blocks) is Some(closed)) {
+            for (b in blocks) { for (c in 0..this.clients.length) { this.hide(c, b); } }
+            this.held.push(Held { closed: closed, until: Timer.now() + UNDO_MS });
+        }
+    }
+
+    fn holds(borrow this, block: u64) -> usize? {
+        for (i in 0..this.held.length) { if (this.held[i].closed.contains(block)) { return Some(i); } }
+        return null;
+    }
+
+    /// Ends the programs of what was closed long enough ago.
+    fn endHeld(borrow mut this) {
+        while (this.held.length > 0 && Timer.now() >= this.held[0].until) {
+            let gone = this.held.remove(0);
+            for (i in 0..gone.closed.blocks.length) { this.endRunner(gone.closed.blocks[i].id); }
+        }
+    }
+
+    /// Brings back what was closed last. Its first block.
+    fn undoClose(borrow mut this) -> u64? {
+        while (this.held.pop() is Some(last)) {
+            if (this.state.restore(last.closed) is Some(block)) { return Some(block); }
+        }
+        return null;
+    }
+
+    // ---- programs, again -------------------------------------------------------------------------------------------
 
     /// Notes for each block who has its terminal, and where that is.
     fn look(borrow mut this) {
@@ -276,7 +495,9 @@ impl Server {
             if (this.runners[i].over) { continue; }
             let at = this.state.blockAt(this.runners[i].block) ?? { continue; };
             let title = this.runners[i].pty.frontName();
-            let folder = this.runners[i].pty.frontFolder();
+            var folder = this.runners[i].pty.frontFolder();
+            // Where the system does not tell, the shell may.
+            if (folder.length == 0) { folder = String.from(this.runners[i].terminal.shellFolder()); }
             var changed = false;
             if (title.length > 0 && title.view() != this.state.blocks[at].title.view()) {
                 this.state.blocks[at].title = title;
@@ -292,6 +513,7 @@ impl Server {
 
     fn endPrograms(borrow mut this) {
         var ended = Vector<u64>.create();
+        var gone = Vector<u64>.create();
         for (i in 0..this.runners.length) {
             if (this.runners[i].over) { continue; }
             let status = this.runners[i].pty.ended() ?? { continue; };
@@ -301,14 +523,12 @@ impl Server {
             let block = this.runners[i].block;
             if (this.exits.length >= EXITS_KEPT) { let _ = this.exits.remove(0); }
             this.exits.push(Exit { block: block, status: status });
-            var k: usize = 0;
-            while (k < this.waiters.length) {
-                if (this.waiters[k].block != block) {
-                    k += 1;
-                    continue;
-                }
-                let waiter = this.waiters.remove(k);
-                this.answer(waiter.client, waiter.request, exitOf(status));
+            this.dismissWaiters(block, Some(status));
+            if (this.holds(block) is Some(h)) {
+                // It ended before it could come back.
+                this.held[h].closed.forget(block);
+                gone.push(block);
+                continue;
             }
             let failedSoon = status != 0 && Timer.now() < this.runners[i].started + SOON_MS;
             if (this.runners[i].keep || failedSoon) {
@@ -322,24 +542,21 @@ impl Server {
             }
         }
         for (block in ended[..]) { this.close(block); }
+        for (block in gone[..]) { this.endRunner(block); }
     }
 
     /// Closes a block, and ends its program if that still runs.
     fn close(borrow mut this, block: u64) {
         let _ = this.state.closeBlock(block);
+        this.endRunner(block);
+    }
+
+    fn endRunner(borrow mut this, block: u64) {
         let i = this.runnerOf(block) ?? { return; };
         let runner = this.runners.remove(i);
         for (c in 0..this.clients.length) { this.hide(c, block); }
         if (!runner.over) {
-            var k: usize = 0;
-            while (k < this.waiters.length) {
-                if (this.waiters[k].block == block) {
-                    let waiter = this.waiters.remove(k);
-                    this.answer(waiter.client, waiter.request, refused("the block was closed"));
-                } else {
-                    k += 1;
-                }
-            }
+            this.dismissWaiters(block, null);
             runner.pty.stop(false);
             this.leaving.push(Leaving { pty: runner.pty, since: Timer.now(), forced: false });
         }
@@ -420,6 +637,11 @@ impl Server {
             started: Timer.now(),
             over: false,
             place: null,
+            notices: Notices.create(),
+            bells: 0,
+            heard: Timer.now(),
+            settled: Timer.now() + SETTLE_MS,
+            noticed: 0,
         });
         return Ok(block);
     }
@@ -449,7 +671,10 @@ impl Server {
         loop {
             let frame = this.clients[i].link.next() ?? { return; };
             match (frame.kind) {
-                FrameKind.Input => { this.typeInto(frame.block, frame.bytes[..]); }
+                FrameKind.Input => {
+                    this.clients[i].used = Timer.now();
+                    this.typeInto(frame.block, frame.bytes[..]);
+                }
                 FrameKind.Output => {}
                 FrameKind.Message => {
                     let Ok(message) = Json.parse(frame.bytes[..]) else {

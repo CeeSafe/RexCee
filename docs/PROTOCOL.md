@@ -12,7 +12,8 @@ A unix socket, `~/Library/Application Support/RexCee/server.sock` (on Windows `%
 
 A request is `{"id", "method", "params"}`; its answer `{"id", "result"}` or `{"id", "error": "text"}`. Without being asked the
 server sends `{"event": "state", "state"}` to those who watch, and `{"event": "size", "block", "columns", "rows"}` to those who
-show the block. A size comes before the output that was written for it.
+show the block. Those who watch also get `{"event": "notice", "block", "title", "text"}` for what a program tells its user (OSC 9
+and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A size comes before the output that was written for it.
 
 `way` is `left`, `right`, `up` or `down`. `ratio` is the first part's share, 0.5 if left out.
 
@@ -20,15 +21,23 @@ show the block. A size comes before the output that was written for it.
 |---|---|---|
 | server.status | | version, process, socket, seconds, sessions, blocks, clients |
 | server.stop | | |
+| state.undo | | block: the first of what was closed last with `undo` and is back |
+| client.show | session (that the user has before them, or 0), commands (a list of names) | |
+| client.list | | the clients that gave commands: client, session, commands |
+| client.do | name | the client used last is told to do it |
 | state.get | | the state |
 | state.watch | | the state as an event, now and with each change |
 | session.create | name, window (its name), and *start* | session, window, block |
 | session.rename, session.close | session; name | |
 | window.create | session, name, focus, and *start* | session, window, block |
 | window.rename, window.focus, window.close, window.balance | window; name | |
+| window.float | window, focus, x, y, w, h, and *start* | session, window, block |
 | window.ratio | window, split, ratio | |
 | block.split | block, way, ratio, focus, and *start* | session, window, block |
-| block.focus | block; with way, its neighbour there | block |
+| block.focus | block; with way, its neighbour there, or the `next` or the one `before` | block |
+| block.float | block, on (else it changes) | |
+| block.place | block, x, y, w, h | |
+| block.notify | block, title, text | |
 | block.zoom | block, on (else it changes) | |
 | block.swap | block, with | |
 | block.move | block, beside, way, ratio | |
@@ -36,9 +45,13 @@ show the block. A size comes before the output that was written for it.
 | block.rename, block.close | block; name | |
 | block.write | block, text | |
 | block.capture | block | text, with the rows that scrolled away |
-| block.wait | block | its exit status, once it ended |
+| block.wait | block; text, or quiet (milliseconds); for (milliseconds) | its exit status, once it ended; with text or quiet nothing, once it shows the text or wrote nothing for so long; `late` when `for` was over first |
 | block.show, block.hide | block | show sends what is on it, then its output |
 | block.size | block, columns, rows | |
+
+`x`, `y`, `w` and `h` are parts of the window, from 0 to 1. `session.close`, `window.close` and `block.close` take `undo`: the
+programs then run on for 15 seconds, in which `state.undo` brings all back. In the state a block has `unread`, when it wrote
+something that no user had before them, and `alert`, when it rang the bell or told something then.
 
 *start*: `command` (a list of texts; else the login shell), `folder`, `label`, `keep` (whether the block stays when the program
 ended).

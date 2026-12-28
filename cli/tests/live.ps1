@@ -30,6 +30,17 @@ Until 'a program goes on' { (& $bin capture -b $long --trim) -match '127.0.0.1' 
 $before = @(Get-Process ping -ErrorAction SilentlyContinue).Count
 & $bin close $long | Out-Null
 Until 'closing a block ends its program' { @(Get-Process ping -ErrorAction SilentlyContinue).Count -lt $before }
+$late = & $bin run -s work -n late --no-focus --keep-open -- cmd /c 'ping -n 2 127.0.0.1 >nul & echo rea^dy & ping -n 60 127.0.0.1 >nul'
+& $bin wait -b $late --text ready --for 10s | Out-Null; Is 'a text is waited for' 0 $LASTEXITCODE
+& $bin wait -b $late --text never --for 300ms | Out-Null; Is 'but not for ever' 124 $LASTEXITCODE
+& $bin wait -b $late --quiet 500ms --for 10s | Out-Null; Is 'quiet is waited for' 0 $LASTEXITCODE
+& $bin close $late --undoable | Out-Null
+Is 'undo brings it back' $late (& $bin undo)
+Until 'with what it wrote' { (& $bin capture -b $late --trim) -match 'ready' }
+& $bin float -b $late --area 10,10,50,50 -- cmd | Out-Null
+Until 'a block floats' { (& $bin ls) -match 'floating' }
+$rang = & $bin run -s work -n rang --no-focus --keep-open -- powershell -NoProfile -Command 'Start-Sleep 3; [Console]::Write([char]7); Start-Sleep 60'
+Until 'a bell out of sight is told' { (& $bin ls) -match 'wants you' }
 & $bin server run 2>$null | Out-Null; Is 'no second server' 1 $LASTEXITCODE
 & $bin server stop | Out-Null
 Until 'the server ended' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }

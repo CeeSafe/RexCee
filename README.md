@@ -13,7 +13,14 @@ Either starts a server when none runs. The command line in short:
     rexcee split --way right      # beside the focused block
     rexcee send --enter 'ls'      # types into a block
     rexcee capture --trim         # what a block shows
-    rexcee ls
+    rexcee wait --text ready --for 30s    # or --quiet 2s, or for its end
+    rexcee float -- htop          # over the others
+    rexcee do split-right find    # what the window's commands do; do --list has their names
+    rexcee ls                     # --json has the answer as JSON; events and api always do
+
+What is closed in the window comes back with Undo Close for 15 seconds. To jump from prompt to prompt, a shell has to mark them:
+`eval "$(rexcee marks zsh)"` in `~/.zshrc`, the same for bash, and `rexcee marks powershell | Out-String | Invoke-Expression` in
+PowerShell's profile.
 
 From a Mac for Windows, with zig as the C compiler: a script that runs `zig cc -target x86_64-windows-gnu "$@"` and the system's
 libraries (`-lws2_32 -lbcrypt -luser32 -lgdi32 …`, for the app also `-Wl,--subsystem,windows`), given as `--cc` to `ceesafec build --target

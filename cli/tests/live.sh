@@ -32,8 +32,27 @@ case "$("$bin" ls)" in *two*) # interrupted soon after its start: it stays to be
 "$bin" run -n big --no-focus --keep-open --wait -- sh -c 'i=0; while [ $i -lt 20000 ]; do echo line$i; i=$((i+1)); done'
 last=$("$bin" capture -b big --trim | tail -1); is "much output is kept to its end" line19999 "$last"
 "$bin" capture -b "b${session#s}" >/dev/null 2>&1; is "a block's letter finds no session" 1 $?
+"$bin" capture -b "" >/dev/null 2>&1; is "nothing is called by no name" 1 $?
 "$bin" capture -b nothing >/dev/null 2>&1; is "a wrong name is an error" 1 $?
 "$bin" server run >/dev/null 2>&1; is "no second server" 1 $?
+"$bin" new -n daily -c /tmp >/dev/null; sleep 0.3
+late=$("$bin" run -s daily -n late --no-focus --keep-open -- sh -c 'sleep 0.5; echo rea''dy; sleep 30')
+"$bin" wait -b "$late" --text ready --for 5s; is "a text is waited for" 0 $?
+"$bin" wait -b "$late" --text never --for 300ms; is "but not for ever" 124 $?
+"$bin" wait -b "$late" --quiet 300ms --for 5s; is "quiet is waited for" 0 $?
+"$bin" close "$late" --undoable
+case "$("$bin" ls)" in *"$late "*) is "it is closed" gone there;; *) is "it is closed" 0 0;; esac
+is "undo brings it back" "$late" "$("$bin" undo)"
+has "with what it wrote" ready "$("$bin" capture -b "$late")"
+"$bin" undo >/dev/null 2>&1; is "there is no more to undo" 1 $?
+over=$("$bin" float -b daily --area 10,10,50,50 -- cat); sleep 0.1; has "a block floats" "(floating)" "$("$bin" ls)"
+"$bin" float -b "$over" --this; case "$("$bin" ls)" in *floating*) is "it is put back" back floating;; *) is "it is put back" 0 0;; esac
+rang=$("$bin" run -s daily -n rang --no-focus --keep-open -- sh -c 'sleep 2; printf "\a"; sleep 30')
+"$bin" wait -b "$rang" --quiet 2500ms --for 6s; has "a bell out of sight is told" "(wants you)" "$("$bin" ls)"
+"$bin" notify -b "$rang" -t Hello there; is "a notice is taken" 0 $?
+"$bin" do nothing >/dev/null 2>&1; is "no window does anything" 1 $?
+is "JSON answers" "{\"block\":${over#b}}" "$("$bin" focus -b "$over" --json)"
+"$bin" close daily
 pid=$("$bin" server status | sed 's/.*"process":\([0-9]*\).*/\1/')
 sleep 1; echo "     processor time after a second of rest: $(ps -o time= -p "$pid"), memory $(ps -o rss= -p "$pid") KB"
 "$bin" close work; is "nothing is left" "" "$("$bin" ls)"

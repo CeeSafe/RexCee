@@ -149,3 +149,25 @@ not define it, which C takes for a new type in each prototype. `check --target w
 
 Wanted: a word in the help and the guide that only a build checks the C side.
 Instead: builds for each system with `zig cc` as the compiler.
+
+## 15. A terminal's recording has no prompts
+
+`Terminal.recording` leaves out where commands begin and how they ended, and `standingAt` and `commandBeside` are not public. A
+terminal that is given the recording shows the same text, but `TerminalView.toCommand` finds nothing in it.
+
+Wanted: `recording` writes the signs (OSC 133 B, C and D) with the rows that have them.
+Instead: nothing; prompt jumps begin with what is written after a window shows a block.
+
+## 16. A terminal does not tell of notices
+
+`OSC 9 ; text` and `OSC 777 ; notify ; title ; text` are passed over, though `bells` counts the bell.
+
+Wanted: `takeNotices()` beside `takeSigns()`.
+Instead: server/src/notices.cee reads the same bytes a second time.
+
+## 17. A scripted window is always the focused one
+
+The script grammar has no step that takes the focus from the window, so what an app does in the background cannot be seen with it.
+
+Wanted: a step such as `focus:0`.
+Instead: a test with a `Platform` of its own whose `windowFocused` is false, and `CEESAFE_NOTIFICATIONS_DUMP`.

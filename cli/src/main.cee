@@ -43,13 +43,15 @@ fn sessionOption() -> Arg =>
     named("session", "SESSION", "The session, by its number or name; yours if left out").short('s');
 fn flagOf(name: StringView, help: StringView) -> Arg => Arg.named(name).flag().help(help);
 
+fn jsonOption() -> Arg => flagOf("json", "Write JSON");
+
 /// What all that start a program take.
 fn starting(command: borrow mut Command) -> Result<void, ArgError> {
     command.option(named("folder", "DIR", "The folder to start in").short('c'))?;
     command.option(named("label", "LABEL", "The new block's label"))?;
     command.option(flagOf("keep-open", "Keep the block when its program ends"))?;
     command.option(flagOf("no-focus", "Leave the focus where it is"))?;
-    command.option(flagOf("json", "Write JSON"))?;
+    command.option(jsonOption())?;
     return command.argument(
         Arg.named("command").many().trailing().help("The program and its arguments; a shell if left out"),
     );
@@ -66,7 +68,7 @@ fn commandLine() -> Result<Command, ArgError> {
     all.subcommand(new)?;
 
     var list = Command.create("ls", "List the sessions, windows and blocks")?;
-    list.option(flagOf("json", "Write JSON"))?;
+    list.option(jsonOption())?;
     all.subcommand(list)?;
 
     var run = Command.create("run", "Run a program in a new window")?;
@@ -86,60 +88,100 @@ fn commandLine() -> Result<Command, ArgError> {
 
     var send = Command.create("send", "Type text into a block")?;
     send.option(target())?;
+    send.option(jsonOption())?;
     send.option(flagOf("enter", "Press Return after it"))?;
     send.argument(Arg.named("text").required().help("The text, as it is"))?;
     all.subcommand(send)?;
 
     var keys = Command.create("send-key", "Press keys in a block")?;
     keys.option(target())?;
+    keys.option(jsonOption())?;
     keys.argument(Arg.named("keys").many().required().help("Such as enter, ctrl+c, alt+b, up or f5"))?;
     all.subcommand(keys)?;
 
     var capture = Command.create("capture", "Print what a block shows, and its past")?;
     capture.option(target())?;
+    capture.option(jsonOption())?;
     capture.option(flagOf("trim", "Without the empty lines at the end"))?;
     all.subcommand(capture)?;
 
-    var wait = Command.create("wait", "Wait for a block's program, and end as it does")?;
+    var wait = Command.create("wait", "Wait for a block's program to end, for a text, or for quiet")?;
     wait.option(target())?;
+    wait.option(jsonOption())?;
+    wait.option(named("text", "TEXT", "Until the block shows this"))?;
+    wait.option(named("quiet", "TIME", "Until it has written nothing for so long").conflictsWith("text"))?;
+    wait.option(named("for", "TIME", "Give up after so long, with the status 124; such as 500ms, 10s or 2m"))?;
     all.subcommand(wait)?;
 
     var focus = Command.create("focus", "Focus a block, or the one beside it")?;
     focus.option(target())?;
+    focus.option(jsonOption())?;
     focus.argument(Arg.named("way").choices(ways[..]).help("The one that way"))?;
     all.subcommand(focus)?;
 
     var zoom = Command.create("zoom", "Let a block fill its window, or no longer")?;
     zoom.option(target())?;
+    zoom.option(jsonOption())?;
     zoom.option(flagOf("on", "Fill it"))?;
     zoom.option(flagOf("off", "Fill it no longer").conflictsWith("on"))?;
     all.subcommand(zoom)?;
 
     var moving = Command.create("move", "Move a block beside another")?;
     moving.option(target())?;
+    moving.option(jsonOption())?;
     moving.argument(Arg.named("way").required().choices(ways[..]).help("The side it goes to"))?;
     moving.argument(Arg.named("beside").required().help("The other block"))?;
     all.subcommand(moving)?;
 
     var swap = Command.create("swap", "Swap two blocks")?;
     swap.option(target())?;
+    swap.option(jsonOption())?;
     swap.argument(Arg.named("with").required().help("The other block"))?;
     all.subcommand(swap)?;
 
     var resize = Command.create("resize", "Move the edge of a block")?;
     resize.option(target())?;
+    resize.option(jsonOption())?;
     resize.argument(Arg.named("way").required().choices(ways[..]).help("Where the edge goes"))?;
     resize.argument(Arg.named("percent").defaultValue("5").help("How far"))?;
     all.subcommand(resize)?;
 
     var rename = Command.create("rename", "Name a session, a window or a block")?;
+    rename.option(jsonOption())?;
     rename.argument(Arg.named("what").required().help("Its number or name"))?;
     rename.argument(Arg.named("name").required().help("The new name"))?;
     all.subcommand(rename)?;
 
     var close = Command.create("close", "Close a session, a window or a block, and end its programs")?;
     close.argument(Arg.named("what").required().help("Its number or name"))?;
+    close.option(flagOf("undoable", "Let its programs run on for 15 seconds, in which `undo` brings it back"))?;
+    close.option(jsonOption())?;
     all.subcommand(close)?;
+
+    var undo = Command.create("undo", "Bring back what was closed last, in the app or with --undoable")?;
+    undo.option(jsonOption())?;
+    all.subcommand(undo)?;
+
+    var float = Command.create("float", "Run a program over the other blocks, or let a block float")?;
+    float.option(target())?;
+    float.option(flagOf("this", "Let the block itself float, or no longer"))?;
+    float.option(named("area", "X,Y,W,H", "Where, in percent of the window"))?;
+    float.option(flagOf("wait", "Wait for the program, and end as it does"))?;
+    starting(mut float)?;
+    all.subcommand(float)?;
+
+    var notify = Command.create("notify", "Tell the user something, as from a block")?;
+    notify.option(target())?;
+    notify.option(named("title", "TITLE", "Its title").short('t'))?;
+    notify.option(jsonOption())?;
+    notify.argument(Arg.named("text").required().help("What to tell"))?;
+    all.subcommand(notify)?;
+
+    var act = Command.create("do", "Have the open window do what its commands do")?;
+    act.option(flagOf("list", "Print the names of the commands"))?;
+    act.option(jsonOption())?;
+    act.argument(Arg.named("commands").many().help("Their names, done in this order"))?;
+    all.subcommand(act)?;
 
     var events = Command.create("events", "Print the state as JSON with every change")?;
     all.subcommand(events)?;
@@ -148,6 +190,10 @@ fn commandLine() -> Result<Command, ArgError> {
     api.argument(Arg.named("method").required().help("Such as state.get"))?;
     api.argument(Arg.named("params").defaultValue("{}").help("A JSON object"))?;
     all.subcommand(api)?;
+
+    var marks = Command.create("marks", "Print what has a shell mark its prompts, for its startup file")?;
+    marks.argument(Arg.named("shell").required().choices(["zsh", "bash", "powershell"][..]))?;
+    all.subcommand(marks)?;
 
     var server = Command.create("server", "Run or stop the server")?;
     server.argument(Arg.named("what").required().choices(["run", "status", "stop"][..]))?;
@@ -246,6 +292,7 @@ struct Found {
 /// What a number or a name means. A number may have the letter that `ls` shows before it. An error for a name that several
 /// have.
 fn find(state: borrow State, name: StringView) -> Result<Found, String> {
+    if (name.length == 0) { return Err(text("a name is missing")); }
     let letter = if (name.length > 1) name[..1] else "";
     let lettered = letter == "s" || letter == "w" || letter == "b";
     let bare = if (lettered) name[1..] else name;
@@ -443,8 +490,64 @@ fn printMade(m: borrow Matches, made: borrow JsonValue) {
     Console.writeLine($"b{block}");
 }
 
+/// The answer of a command that has nothing to show, for those that asked for JSON.
+fn tell(m: borrow Matches, answer: borrow JsonValue) { if (m.flag("json")) { printJson(answer); } }
+
+/// A time as people write it, in milliseconds. A number alone is seconds.
+public fn timeOf(given: StringView) -> u64? {
+    var number = given;
+    var unit = 1000.0;
+    if (given.endsWith("ms")) {
+        number = given[..given.length - 2];
+        unit = 1.0;
+    } else if (given.endsWith("s")) {
+        number = given[..given.length - 1];
+    } else if (given.endsWith("m")) {
+        number = given[..given.length - 1];
+        unit = 60000.0;
+    } else if (given.endsWith("h")) {
+        number = given[..given.length - 1];
+        unit = 3600000.0;
+    }
+    let value = number.parseFloat<f64>() ?? { return null; };
+    if (!(value > 0.0 && value * unit <= 1000000000.0)) { return null; }
+    return Some(saturatingTruncate<u64>(value * unit).max(1));
+}
+
+fn putTime(m: borrow Matches, name: StringView, params: borrow mut JsonValue) -> Result<void, String> {
+    let given = m.value(name) ?? { return Ok(); };
+    let time = timeOf(given) ?? { return Err(String.format($"{given} is no time: such as 500ms, 10s or 2m")); };
+    params.insert(name, JsonValue.fromU64(time));
+    return Ok();
+}
+
+/// Four percentages, as parts.
+public fn areaOf(given: StringView) -> Area? {
+    var all = Vector<f64>.create();
+    for (part in given.split(",")) { all.push((part.trim().parseFloat<f64>() ?? { return null; }) / 100.0); }
+    if (all.length != 4) { return null; }
+    for (one in all[..]) { if (!(one >= 0.0 && one <= 1.0)) { return null; } }
+    return Some(Area { x: all[0], y: all[1], w: all[2], h: all[3] });
+}
+
+fn putArea(params: borrow mut JsonValue, area: Area) {
+    params.insert("x", JsonValue.fromF64(area.x));
+    params.insert("y", JsonValue.fromF64(area.y));
+    params.insert("w", JsonValue.fromF64(area.w));
+    params.insert("h", JsonValue.fromF64(area.h));
+}
+
+/// The names of what the open windows do.
+fn printCommands(clients: borrow JsonValue) {
+    let all = clients.asArray() ?? { return; };
+    if (all.length == 0) { return; }
+    let names = (all[0].get("commands") ?? { return; }).asArray() ?? { return; };
+    for (i in 0..names.length) { Console.writeLine(names[i].asStr() ?? ""); }
+}
+
 /// What a program that ended has this one end with.
 fn statusOf(answer: borrow JsonValue) -> i32 {
+    if (flagAt(answer, "late")) { return 124; }
     let exit = match (answer.get("exit")) { Some(v) => v.asI64() ?? 0, null => 0 };
     return saturatingTruncate<i32>(if (exit >= 1000) 128 + exit - 1000 else exit);
 }
@@ -466,6 +569,10 @@ fn percent(m: borrow Matches, name: StringView) -> Result<f64, String> {
 fn perform(all: borrow Matches) -> Result<i32, String> {
     let name = all.subcommandName() ?? { return Err(text("what? See --help")); };
     let m = all.subcommand();
+    if (name == "marks") {
+        Console.writeLine(marksOf(m.value("shell") ?? "") ?? "");
+        return Ok(0);
+    }
     if (name == "server") {
         let what = m.value("what") ?? "";
         if (what == "run") {
@@ -511,6 +618,26 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             printJson(server.call(m.value("method") ?? "", params)?);
             return Ok(0);
         }
+        "undo" => {
+            let back = server.call("state.undo", JsonValue.object())?;
+            printMade(m, back);
+            return Ok(0);
+        }
+        "do" => {
+            if (m.flag("list")) {
+                let clients = server.call("client.list", JsonValue.object())?;
+                if (m.flag("json")) { printJson(clients); } else { printCommands(clients); }
+                return Ok(0);
+            }
+            let Ok(names) = m.values("commands") else { return Err(text("not enough memory")); };
+            if (names.length == 0) { return Err(text("do what? See `rexcee do --list`")); }
+            for (one in names[..]) {
+                var params = JsonValue.object();
+                params.insert("name", JsonValue.string(one));
+                tell(m, server.call("client.do", params)?);
+            }
+            return Ok(0);
+        }
         _ => {}
     }
 
@@ -544,27 +671,57 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             printMade(m, made);
             return waitIfAsked(mut server, m, made);
         }
+        "float" => {
+            let block = blockFor(state, m.value("block"))?;
+            var area: Area? = null;
+            if (m.value("area") is Some(given)) {
+                area = Some(areaOf(given) ?? { return Err(text("an area is four percentages: such as 10,10,80,50")); });
+            }
+            if (m.flag("this")) {
+                var params = blockParams(block);
+                if (area is Some(a)) {
+                    params.insert("on", JsonValue.fromBool(true));
+                    server.call("block.float", params)?;
+                    var place = blockParams(block);
+                    putArea(mut place, a);
+                    tell(m, server.call("block.place", place)?);
+                } else {
+                    tell(m, server.call("block.float", params)?);
+                }
+                return Ok(0);
+            }
+            let at = state.spotOf(block) ?? { return Err(text("no such window")); };
+            var params = startOf(m)?;
+            params.insert("window", JsonValue.fromU64(state.sessions[at.session].windows[at.window].id));
+            if (area is Some(a)) { putArea(mut params, a); }
+            let made = server.call("window.float", params)?;
+            printMade(m, made);
+            return waitIfAsked(mut server, m, made);
+        }
         "rename" => {
             let found = find(state, m.value("what") ?? "")?;
             var params = JsonValue.object();
             params.insert(kindName(found.kind), JsonValue.fromU64(found.id));
             params.insert("name", JsonValue.string(m.value("name") ?? ""));
-            server.call(match (found.kind) {
+            let answer = server.call(match (found.kind) {
                 Kind.Session => "session.rename",
                 Kind.Window => "window.rename",
                 Kind.Block => "block.rename",
             }, params)?;
+            tell(m, answer);
             return Ok(0);
         }
         "close" => {
             let found = find(state, m.value("what") ?? "")?;
             var params = JsonValue.object();
             params.insert(kindName(found.kind), JsonValue.fromU64(found.id));
-            server.call(match (found.kind) {
+            params.insert("undo", JsonValue.fromBool(m.flag("undoable")));
+            let answer = server.call(match (found.kind) {
                 Kind.Session => "session.close",
                 Kind.Window => "window.close",
                 Kind.Block => "block.close",
             }, params)?;
+            tell(m, answer);
             return Ok(0);
         }
         _ => {}
@@ -577,7 +734,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             var typed = text(m.value("text") ?? "");
             if (m.flag("enter")) { typed.append("\r"); }
             params.insert("text", JsonValue.string(typed.view()));
-            server.call("block.write", params)?;
+            tell(m, server.call("block.write", params)?);
         }
         "send-key" => {
             let Ok(keys) = m.values("keys") else { return Err(text("not enough memory")); };
@@ -587,35 +744,51 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
                 typed.extend(bytes[..]);
             }
             params.insert("text", JsonValue.string(StringView.fromUtf8(typed[..]) ?? ""));
-            server.call("block.write", params)?;
+            tell(m, server.call("block.write", params)?);
         }
         "capture" => {
             let shown = server.call("block.capture", params)?;
             let whole = textAt(shown, "text");
+            if (m.flag("json")) {
+                printJson(shown);
+                return Ok(0);
+            }
             if (m.flag("trim")) { Console.writeLine(whole.trimEnd()); } else { Console.write(whole); }
         }
-        "wait" => { return Ok(statusOf(server.call("block.wait", params)?)); }
+        "wait" => {
+            if (m.value("text") is Some(given)) { params.insert("text", JsonValue.string(given)); }
+            putTime(m, "quiet", mut params)?;
+            putTime(m, "for", mut params)?;
+            let answer = server.call("block.wait", params)?;
+            tell(m, answer);
+            return Ok(statusOf(answer));
+        }
+        "notify" => {
+            params.insert("title", JsonValue.string(m.value("title") ?? ""));
+            params.insert("text", JsonValue.string(m.value("text") ?? ""));
+            tell(m, server.call("block.notify", params)?);
+        }
         "focus" => {
             if (m.value("way") is Some(way)) { params.insert("way", JsonValue.string(way)); }
-            server.call("block.focus", params)?;
+            tell(m, server.call("block.focus", params)?);
         }
         "zoom" => {
             if (m.flag("on") || m.flag("off")) { params.insert("on", JsonValue.fromBool(m.flag("on"))); }
-            server.call("block.zoom", params)?;
+            tell(m, server.call("block.zoom", params)?);
         }
         "move" => {
             params.insert("way", JsonValue.string(m.value("way") ?? ""));
             params.insert("beside", JsonValue.fromU64(blockFor(state, m.value("beside"))?));
-            server.call("block.move", params)?;
+            tell(m, server.call("block.move", params)?);
         }
         "swap" => {
             params.insert("with", JsonValue.fromU64(blockFor(state, m.value("with"))?));
-            server.call("block.swap", params)?;
+            tell(m, server.call("block.swap", params)?);
         }
         "resize" => {
             params.insert("way", JsonValue.string(m.value("way") ?? ""));
             params.insert("amount", JsonValue.fromF64(percent(m, "percent")?));
-            server.call("block.widen", params)?;
+            tell(m, server.call("block.widen", params)?);
         }
         _ => { return Err(text("what? See --help")); }
     }
@@ -641,11 +814,13 @@ fn printState(state: borrow State) {
             let window = borrow session.windows[w];
             let mark = if (window.id == session.active) "*" else " ";
             Console.writeLine($"  {mark} w{window.id}  {window.label}");
-            for (id in window.layout.blocks()[..]) {
+            for (id in window.blocks()[..]) {
                 let b = borrow state.blocks[state.blockAt(id) ?? { continue; }];
                 let here = if (id == window.focused) "*" else " ";
                 let more = if (window.zoomed == id) "  (zoomed)" else if (!b.running) "  (ended)" else "";
-                Console.writeLine($"      {here} b{id}  {b.label}  {b.title}  {b.folder}{more}");
+                let where = if (window.floatAt(id).isSome()) "  (floating)" else "";
+                let news = if (b.alert) "  (wants you)" else if (b.unread) "  (unread)" else "";
+                Console.writeLine($"      {here} b{id}  {b.label}  {b.title}  {b.folder}{more}{where}{news}");
             }
         }
     }

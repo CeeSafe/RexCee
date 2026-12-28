@@ -1,0 +1,117 @@
+// What programs tell: in the window while that is used, else as a notification of the system's.
+
+import ceeui;
+import json;
+import rex_model;
+
+struct News {
+    block: u64;
+    title: String;
+    text: String;
+}
+
+/// As much of a text as a notification takes, cut between characters.
+fn shortened(text: StringView, most: usize) -> StringView {
+    if (text.length <= most) { return text; }
+    var end = most;
+    while (end > 0 && (text.bytes()[end] & 0xC0) == 0x80) { end -= 1; }
+    return text[..end];
+}
+
+/// The system may take its time, and asks the user the first time: not on the window's thread.
+fn tellSystem(news: News) {
+    let _ = Thread.service("notice", move () => {
+        if (Notifications.requestPermission().isErr()) { return; }
+        let block = news.block;
+        let id = String.format($"block-{block}");
+        let _ = Notifications.show(id.view(), shortened(news.title.view(), 256), shortened(news.text.view(), 4096));
+    });
+}
+
+impl App {
+    /// A program's notice came.
+    fn hearNotice(borrow mut this, message: borrow JsonValue) {
+        let block = numberAt(message, "block") ?? 0;
+        let b = this.state.blockAt(block) ?? { return; };
+        let given = textAt(message, "title");
+        this.news.push(News {
+            block: block,
+            title: String.from(if (given.length > 0) given else this.blockTitle(b)),
+            text: String.from(textAt(message, "text")),
+        });
+    }
+
+    /// Tells what came. Nothing of a block that the user looks at.
+    fn tellNews(borrow mut this, ui: borrow Ui) {
+        while (this.news.length > 0) {
+            let one = this.news.remove(0);
+            if (!ui.windowFocused()) {
+                tellSystem(one);
+                continue;
+            }
+            if (this.shows(one.block)) { continue; }
+            let line = if (one.text.length > 0) String.format($"{one.title}: {one.text}") else one.title.clone();
+            this.say(line.view());
+        }
+    }
+
+    fn shows(borrow this, block: u64) -> bool {
+        let at = this.shownWindow() ?? { return false; };
+        let window = borrow this.state.sessions[at.session].windows[at.window];
+        return if (window.zoomed != 0) window.zoomed == block else window.contains(block);
+    }
+
+    /// Goes to the next block that has something new, one that wants attention first.
+    fn toNews(borrow mut this) {
+        var next: u64 = 0;
+        for (b in 0..this.state.blocks.length) {
+            let one = borrow this.state.blocks[b];
+            if (one.alert) {
+                next = one.id;
+                break;
+            }
+            if (one.unread && next == 0) { next = one.id; }
+        }
+        if (this.state.spotOf(next) is Some(spot)) {
+            this.session = this.state.sessions[spot.session].id;
+            this.keyed = 0;
+            this.line.ask("block.focus", blockParams(next));
+        } else {
+            this.say("Nothing new");
+        }
+    }
+
+    /// Tells the server what the user has before them, which is then read; and by the first call what can be done here.
+    fn tellShown(borrow mut this, ui: borrow Ui) {
+        if (!this.known) { return; }
+        let now = if (ui.windowFocused()) this.session else 0;
+        if (this.told == Some(now)) { return; }
+        var params = JsonValue.object();
+        params.insert("session", JsonValue.fromU64(now));
+        if (this.told.isNull()) {
+            var names = JsonValue.array();
+            for (one in allCommands()) { names.push(JsonValue.string(one.name)); }
+            params.insert("commands", names);
+        }
+        this.told = Some(now);
+        this.line.ask("client.show", params);
+    }
+
+    /// The colour of a window's dot: 0 for none.
+    fn newsColor(borrow this, window: borrow rex_model.Tab) -> u32 {
+        var color: u32 = 0;
+        for (id in window.blocks()[..]) {
+            let b = this.state.blockAt(id) ?? { continue; };
+            if (this.state.blocks[b].alert) { return ALARM; }
+            if (this.state.blocks[b].unread) { color = ACCENT; }
+        }
+        return color;
+    }
+
+    fn drawNews(borrow this, ui: borrow mut Ui, window: borrow rex_model.Tab) {
+        let color = this.newsColor(window);
+        if (color == 0) { return; }
+        ui.open(Style.box().w(Size.fixed(6.0)).h(Size.fixed(6.0)).rounded(Radius.Full).bg(color));
+        ui.close();
+    }
+}

@@ -123,3 +123,71 @@ fn zoomEndsWithTheFocus() -> Result<void, TestFailure> {
     s.focus(all[1]);
     return Check.isTrue(s.sessions[0].windows[0].zoomed == 0, "no more");
 }
+
+/// A session with a window of the blocks 1, 2 and 3.
+fn stateOfThree() -> State {
+    var state = State.create();
+    let a = state.newBlock("a", "/");
+    let b = state.newBlock("b", "/");
+    let c = state.newBlock("c", "/");
+    let session = state.newSession("one");
+    let _ = state.newWindow(session, "w", a, true);
+    state.split(a, b, Way.Right, 0.4, true);
+    state.split(b, c, Way.Down, 0.3, true);
+    return state;
+}
+
+fn written(state: borrow State) -> String {
+    let Ok(bytes) = Json.encode(state.toJson().get("sessions")!) else { return String.create(); };
+    return String.from(StringView.fromUtf8(bytes[..]) ?? "");
+}
+
+@test
+fn whatWasClosedComesBackAsItWas() -> Result<void, TestFailure> {
+    var state = stateOfThree();
+    state.focus(2);
+    let before = written(state);
+    let one = state.closeAll([2u64][..]) ?? { return Check.isTrue(false, "one is closed"); };
+    Check.isTrue(state.blockAt(2).isNull() && state.spotOf(2).isNull(), "it is gone")?;
+    Check.isTrue(state.restore(one) == Some(2), "it is back")?;
+    Check.equalText(before.view(), written(state).view())?;
+    // All, and so the session.
+    let all = state.closeAll([1u64, 2, 3][..]) ?? { return Check.isTrue(false, "all are closed"); };
+    Check.isTrue(state.sessions.length == 0 && state.blocks.length == 0, "nothing is left")?;
+    Check.isTrue(state.restore(all) == Some(1), "all are back")?;
+    Check.isTrue(state.sessions[0].windows[0].blocks().length == 3, "in one window")?;
+    // One that ended meanwhile stays away.
+    var some = state.closeAll([1u64, 2, 3][..]) ?? { return Check.isTrue(false, "again"); };
+    some.forget(2);
+    state.restore(some);
+    return Check.isTrue(state.blockAt(2).isNull() && state.sessions[0].windows[0].blocks().length == 2, "two are back");
+}
+
+@test
+fn itComesBackToAWindowThatChanged() -> Result<void, TestFailure> {
+    var state = stateOfThree();
+    let closed = state.closeAll([2u64][..]) ?? { return Check.isTrue(false, "closed"); };
+    state.closeBlock(3);
+    state.restore(closed);
+    return Check.isTrue(state.spotOf(2).isSome() && state.sessions[0].windows[0].blocks().length == 2, "beside 1");
+}
+
+@test
+fn blocksFloat() -> Result<void, TestFailure> {
+    var state = stateOfThree();
+    Check.isTrue(state.setFloating(2, null), "it floats")?;
+    Check.isTrue(!state.sessions[0].windows[0].layout.contains(2), "over the layout")?;
+    state.placeFloating(2, Area { x: 0.9, y: -1.0, w: 0.5, h: 0.01 });
+    let area = state.sessions[0].windows[0].floats[0].area;
+    Check.isTrue(near(area.x, 0.5) && near(area.y, 0.0) && near(area.h, 0.1), "it stays in the window")?;
+    let back = State.fromJson(state.toJson()) ?? { return Check.isTrue(false, "JSON"); };
+    Check.equalText(written(state).view(), written(back).view())?;
+    Check.isTrue(state.swap(1, 2), "swapped")?;
+    Check.isTrue(state.sessions[0].windows[0].floats[0].block == 1, "now 1 floats")?;
+    // When the last under it goes, it takes the place.
+    state.closeBlock(2);
+    state.closeBlock(3);
+    Check.isTrue(state.sessions[0].windows[0].layout.contains(1), "1 is the layout")?;
+    Check.isTrue(!state.setFloating(1, Some(true)), "which cannot float")?;
+    return Check.isTrue(state.setFloating(1, Some(false)), "and does not");
+}

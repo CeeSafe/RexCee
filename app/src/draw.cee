@@ -21,6 +21,8 @@ const TABS_HEIGHT: f32 = 36.0;
 const HEAD_HEIGHT: f32 = 24.0;
 /// How near the pointer must be to an edge to take hold of it.
 const GRIP: f32 = 4.0;
+/// What sizes a floating block.
+const CORNER: f32 = 12.0;
 
 fn shades() -> TerminalShades {
     var s = TerminalShades.dark();
@@ -52,7 +54,11 @@ impl App {
         this.drawBlocks(mut ui, metrics);
         ui.close();
         this.drawNotice(mut ui);
-        if (this.asking != Asking.Nothing) { this.drawField(mut ui, metrics); }
+        if (this.asking == Asking.Find) {
+            this.drawFind(mut ui, metrics);
+        } else if (this.asking != Asking.Nothing) {
+            this.drawField(mut ui, metrics);
+        }
         ui.close();
     }
 
@@ -102,6 +108,7 @@ impl App {
                         .rounded(Radius.Md).alignXY(AxisAlign.Start, AxisAlign.Center).when(active, (x) => x.bg(RAISED))
                         .hover(Style.of().bg(RAISED)).cursor(Cursor.Pointer),
                 );
+                this.drawNews(mut ui, window);
                 ui.label(this.windowTitle(window), look(13.0, if (active) INK else QUIET));
                 if (this.state.blockAt(window.focused) is Some(b)) {
                     ui.label(shortFolder(this.state.blocks[b].folder.view()), look(11.0, QUIET));
@@ -146,6 +153,7 @@ impl App {
                         .alignXY(AxisAlign.Start, AxisAlign.Center).when(active, (x) => x.bg(RAISED))
                         .hover(Style.of().bg(RAISED)).cursor(Cursor.Pointer),
                 );
+                this.drawNews(mut ui, window);
                 ui.label(this.windowTitle(window), look(13.0, if (active) INK else QUIET));
                 ui.open(
                     Style.box().id(cross.view()).w(Size.fixed(16.0)).h(Size.fixed(16.0)).center().rounded(Radius.Sm)
@@ -165,7 +173,7 @@ impl App {
         let palette = plainButton(mut ui, "tab-commands", "Commands");
         ui.close();
         if (palette) { this.perform("palette"); }
-        if (close != 0) { this.line.ask("window.close", windowParams(close)); }
+        if (close != 0) { this.close("window.close", windowParams(close)); }
         if (show is Some(w)) { this.showWindow(w); }
         if (new) { this.perform("window-new"); }
     }
@@ -204,12 +212,25 @@ impl App {
         let zoomed = this.state.sessions[at.session].windows[at.window].zoomed;
         var placed = Vector<Placed>.create();
         var edges = Vector<Seam>.create();
+        var over = Vector<Placed>.create();
+        let held = this.held;
+        let moved = if (held != 0) this.heldTo(mut ui, box) else whole;
         if (zoomed != 0) {
             placed.push(Placed { block: zoomed, area: whole });
         } else {
             placed = this.state.sessions[at.session].windows[at.window].layout.place(whole);
             edges = this.state.sessions[at.session].windows[at.window].layout.edges(whole);
+            let floats = borrow this.state.sessions[at.session].windows[at.window].floats;
+            for (f in 0..floats.length) {
+                // Where it is dragged to: the server hears of that at the end.
+                let part = if (floats[f].block == held) moved else floats[f].area;
+                over.push(Placed {
+                    block: floats[f].block,
+                    area: Area { x: part.x * whole.w, y: part.y * whole.h, w: part.w * whole.w, h: part.h * whole.h },
+                });
+            }
         }
+        let taken = this.asking != Asking.Nothing && this.asking != Asking.Find;
         let headed = placed.length > 1 || zoomed != 0;
         for (k in 0..placed.length) {
             let (block, room) = (placed[k].block, placed[k].area);
@@ -229,11 +250,87 @@ impl App {
             ui.close();
             if (ui.pressedOn(
                 hashId(name.view()),
-            ) && block != focused && this.dragged == 0 && this.asking == Asking.Nothing) {
+            ) && block != focused && this.dragged == 0 && !taken && !onOne(ui, box, over[..])) {
                 this.line.ask("block.focus", blockParams(block));
             }
         }
+        for (k in 0..over.length) { this.drawFloating(mut ui, metrics, box, over[..], k, focused); }
         this.dragEdges(mut ui, box, window, edges[..]);
+    }
+
+    /// One that floats: its head moves it, and the corner at its lower right sizes it.
+    fn drawFloating(
+        borrow mut this,
+        ui: borrow mut Ui,
+        metrics: borrow Raster,
+        box: Rect,
+        all: Slice<Placed>,
+        k: usize,
+        focused: u64,
+    ) {
+        let (block, room) = (all[k].block, all[k].area);
+        let i = this.tileFor(block);
+        let x = round<f32>(room.x).round();
+        let y = round<f32>(room.y).round();
+        let w = round<f32>(room.w).round();
+        let h = round<f32>(room.h).round();
+        let name = String.format($"tile-{block}");
+        let corner = String.format($"corner-{block}");
+        // Under the find bar and the notice, over the edges.
+        let z = truncate<i32>(k.min(9) * 2 + 30);
+        ui.open(
+            Style.column().id(name.view()).absolute().left(x).top(y).z(z).w(Size.fixed(w)).h(Size.fixed(h)).bg(GROUND)
+                .border(1.0, if (block == focused) ACCENT else EDGE).rounded(Radius.Md).p(1.0).clip(),
+        );
+        this.drawHead(mut ui, block, block == focused, false);
+        this.drawTile(mut ui, metrics, i, block == focused);
+        ui.close();
+        ui.open(
+            Style.box().id(corner.view()).absolute().left(x + w - CORNER).top(y + h - CORNER).z(z + 1)
+                .w(Size.fixed(CORNER)).h(Size.fixed(CORNER)).rounded(Radius.Sm).bg(EDGE)
+                .hover(Style.of().bg(ACCENT)).cursor(Cursor.Pointer),
+        );
+        ui.close();
+        let free = this.asking == Asking.Nothing || this.asking == Asking.Find;
+        let p = ui.pointer();
+        if (!p.pressed || !free || this.held != 0 || onOne(ui, box, all[k + 1..]) || !within(ui, box, room)) { return; }
+        if (block != focused) { this.line.ask("block.focus", blockParams(block)); }
+        let (px, py) = (p.position.x - box.x, p.position.y - box.y);
+        let sizes = px >= x + w - CORNER && py >= y + h - CORNER;
+        if (!sizes && py >= y + HEAD_HEIGHT) { return; }
+        this.held = block;
+        this.sizes = sizes;
+        this.heldFrom = p.position;
+        this.heldArea = Area {
+            x: room.x /
+                (box.w as f64), y: room.y / (box.h as f64), w: room.w / (box.w as f64), h: room.h / (box.h as f64),
+        };
+    }
+
+    /// Where the held block is now. At the end of the drag the server hears of it.
+    fn heldTo(borrow mut this, ui: borrow mut Ui, box: Rect) -> Area {
+        let p = ui.pointer();
+        let dx = ((p.position.x - this.heldFrom.x) / box.w.max(1.0)) as f64;
+        let dy = ((p.position.y - this.heldFrom.y) / box.h.max(1.0)) as f64;
+        var to = this.heldArea;
+        if (this.sizes) {
+            to.w = (to.w + dx).max(0.1).min(1.0 - to.x);
+            to.h = (to.h + dy).max(0.1).min(1.0 - to.y);
+        } else {
+            to.x = (to.x + dx).max(0.0).min(1.0 - to.w);
+            to.y = (to.y + dy).max(0.0).min(1.0 - to.h);
+        }
+        if (!p.down) {
+            var params = areaJson(to);
+            params.insert("block", JsonValue.fromU64(this.held));
+            // Until the server answers, the state has the place that it goes to.
+            if (dx != 0.0 || dy != 0.0) {
+                this.state.placeFloating(this.held, to);
+                this.line.ask("block.place", params);
+            }
+            this.held = 0;
+        }
+        return to;
     }
 
     fn drawHead(borrow this, ui: borrow mut Ui, block: u64, focused: bool, zoomed: bool) {
@@ -258,6 +355,7 @@ impl App {
 
     fn drawTile(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster, i: usize, focused: bool) {
         let block = this.tiles[i].block;
+        // With the find bar open, a press on the terminal gives that the keys.
         if (focused && this.keyed != block && this.asking == Asking.Nothing) {
             this.keyed = block;
             this.tiles[i].view.takeFocus = true;
@@ -289,7 +387,7 @@ impl App {
     /// The edges between blocks, which can be dragged.
     fn dragEdges(borrow mut this, ui: borrow mut Ui, box: Rect, window: u64, edges: Slice<Seam>) {
         let p = ui.pointer();
-        if (!p.down) { this.dragged = 0; }
+        if (!p.down || this.held != 0) { this.dragged = 0; }
         for (i in 0..edges.length) {
             let edge = edges[i];
             let across = edge.direction == Axis.Horizontal;
@@ -364,8 +462,8 @@ impl App {
         if (this.fieldLength != before) { this.chosen = 0; }
         var act: StringView<static> = "";
         if (this.asking == Asking.Command) {
-            var found: usize = 0;
-            for (one in allCommands()) { if (this.offers(one)) { found += 1; } }
+            let all = offered(this.fieldText());
+            let found = all.length;
             if (found > 0) {
                 if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found; }
                 if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found - 1) % found; }
@@ -373,12 +471,8 @@ impl App {
             // As many as fit, with the chosen one among them.
             let most: usize = 10;
             let from = if (this.chosen >= most) this.chosen + 1 - most else 0;
-            var place: usize = 0;
-            for (one in allCommands()) {
-                if (!this.offers(one)) { continue; }
-                let own = place;
-                place += 1;
-                if (own < from || own >= from + most) { continue; }
+            for (own in from..found.min(from + most)) {
+                let one = all[own];
                 let row = String.format("command-{}", one.name);
                 ui.open(
                     Style.row().id(row.view()).w(Size.grow()).h(Size.fixed(30.0)).px(10.0).rounded(Radius.Md)
@@ -402,8 +496,19 @@ impl App {
             ui.requestFrame();
         }
     }
+}
 
-    fn offers(borrow this, one: Command) -> bool => one.name != "palette" && fits(one.title, this.fieldText());
+/// Whether the pointer is in an area of the box.
+fn within(ui: borrow Ui, box: Rect, room: Area) -> bool {
+    let p = ui.pointer().position;
+    let x = (p.x - box.x) as f64;
+    let y = (p.y - box.y) as f64;
+    return x >= room.x && x < room.x + room.w && y >= room.y && y < room.y + room.h;
+}
+
+fn onOne(ui: borrow Ui, box: Rect, all: Slice<Placed>) -> bool {
+    for (i in 0..all.length) { if (within(ui, box, all[i].area)) { return true; } }
+    return false;
 }
 
 fn plainButton(ui: borrow mut Ui, id: StringView, title: StringView) -> bool {

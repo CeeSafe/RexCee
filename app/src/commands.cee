@@ -17,7 +17,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Command<r> => Command { name: name, title: title, mac: mac, other: other };
 
-const COMMANDS: usize = 32;
+const COMMANDS: usize = 43;
 
 fn allCommands() -> [Command<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -51,6 +51,17 @@ fn allCommands() -> [Command<static>; COMMANDS] => [
     command("font-usual", "Usual Text Size", "cmd-0", "ctrl-0"),
     command("move-left", "Swap with Block at Left", "", ""),
     command("move-right", "Swap with Block at Right", "", ""),
+    command("undo-close", "Undo Close", "cmd-shift-t", "ctrl-shift-z"),
+    command("find", "Find in Block", "cmd-f", "ctrl-shift-f"),
+    command("find-before", "Find Previous", "cmd-g", "ctrl-shift-g"),
+    command("find-next", "Find Next", "cmd-shift-g", ""),
+    command("prompt-before", "Previous Prompt", "cmd-shift-up", "ctrl-shift-up"),
+    command("prompt-next", "Next Prompt", "cmd-shift-down", "ctrl-shift-down"),
+    command("float-new", "New Floating Block", "cmd-shift-n", "ctrl-shift-j"),
+    command("block-float", "Float Block or Put It Back", "cmd-shift-j", "ctrl-shift-k"),
+    command("focus-next", "Focus Next Block", "cmd-]", "ctrl-shift-o"),
+    command("focus-before", "Focus Previous Block", "cmd-[", "ctrl-shift-i"),
+    command("news-next", "Go to What Is New", "cmd-shift-u", "ctrl-shift-u"),
     command("reconnect", "Connect Again", "", ""),
 ];
 
@@ -91,6 +102,26 @@ fn fits(title: StringView, query: StringView) -> bool {
         if (i < wanted.length && small(b) == small(wanted[i])) { i += 1; }
     }
     return i == wanted.length;
+}
+
+/// How well a query fits a title: 0 when a word begins with it, 1 when it is in one, 2 when only its letters are there in
+/// their order; null when not even those.
+fn rankOf(title: StringView, query: StringView) -> usize? {
+    if (!fits(title, query)) { return null; }
+    var best: usize = 2;
+    for (at in placesOf(title, query)[..]) { best = best.min(if (at == 0 || title.bytes()[at - 1] == ' ') 0 else 1); }
+    return Some(if (query.length == 0) 0 else best);
+}
+
+/// What the palette offers for a query: the best first, else in the usual order.
+fn offered(query: StringView) -> Vector<Command<static>> {
+    var out = Vector<Command<static>>.create();
+    for (rank in 0..3usize) {
+        for (one in allCommands()) {
+            if (one.name != "palette" && rankOf(one.title, query) == Some(rank)) { out.push(one); }
+        }
+    }
+    return out;
 }
 
 fn small(b: u8) -> u8 => if (b >= 'A' && b <= 'Z') b + 32 else b;

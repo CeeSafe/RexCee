@@ -39,3 +39,28 @@ fn wordsAreQuotedForShells() -> Result<void, TestFailure> {
     Check.equalText("'a b'", quoted("a b").view())?;
     return Check.equalText("'it'\\''s $HOME'", quoted("it's $HOME").view());
 }
+
+fn told(notices: borrow mut Notices, text: StringView) -> String {
+    var out = String.create();
+    let all = notices.feed(text.bytes());
+    for (one in all[..]) {
+        out.append(one.title.view());
+        out.append("|");
+        out.append(one.text.view());
+        out.append("\n");
+    }
+    return out;
+}
+
+@test
+fn programsTellNotices() -> Result<void, TestFailure> {
+    var n = Notices.create();
+    Check.equalText("|built\n", told(mut n, "a\u{1B}]9;built\u{7}b").view())?;
+    Check.equalText("Tests|3; failed\n", told(mut n, "\u{1B}]777;notify;Tests;3; failed\u{1B}\\").view())?;
+    // In parts.
+    Check.equalText("", told(mut n, "\u{1B}]9;ha").view())?;
+    Check.equalText("|half\n", told(mut n, "lf\u{7}").view())?;
+    // A progress bar, a title, one that was broken off.
+    Check.equalText("", told(mut n, "\u{1B}]9;4;1;50\u{7}\u{1B}]0;title\u{7}\u{1B}]9;x\u{18}\u{7}").view())?;
+    return Check.equalText("|1 left\n", told(mut n, "\u{1B}]9;1 left\u{7}").view());
+}

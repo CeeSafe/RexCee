@@ -1,0 +1,176 @@
+// Finding in a block: the bar at its window's upper right, and what it looks through.
+
+import ceeui;
+import code_terminal;
+
+const FIND_WIDTH: f32 = 340.0;
+/// More places than that are not shown: nobody goes through them.
+const MOST_FOUND: usize = 5000;
+
+struct Finding {
+    /// The block that is looked through, or 0.
+    block: u64;
+    places: Vector<TerminalPlace>;
+    current: usize?;
+    /// What was looked for last, and in which version of the terminal.
+    query: String;
+    version: u64;
+    /// Go to the current place in the next frame.
+    goes: bool;
+}
+
+impl Finding {
+    fn none() -> Finding => Finding {
+        block: 0,
+        places: Vector<TerminalPlace>.create(),
+        current: null,
+        query: String.create(),
+        version: 0,
+        goes: false,
+    };
+}
+
+/// Where a text has another one, whatever the case of its ASCII letters: where each begins, apart from each other.
+fn placesOf(text: StringView, wanted: StringView) -> Vector<usize> {
+    var out = Vector<usize>.create();
+    let all = text.bytes();
+    let query = wanted.bytes();
+    if (query.length == 0 || query.length > all.length) { return out; }
+    let first = small(query[0]);
+    var i: usize = 0;
+    while (i + query.length <= all.length) {
+        var same = small(all[i]) == first;
+        if (same) {
+            for (k in 1..query.length) {
+                if (small(all[i + k]) != small(query[k])) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        if (!same) {
+            i += 1;
+            continue;
+        }
+        out.push(i);
+        i += query.length;
+    }
+    return out;
+}
+
+impl App {
+    fn openFind(borrow mut this) {
+        let block = this.focusedBlock();
+        if (block == 0) { return; }
+        this.closeField();
+        this.openField(Asking.Find);
+        this.finding = Finding.none();
+        this.finding.block = block;
+    }
+
+    fn endFind(borrow mut this) {
+        if (this.tileOf(this.finding.block) is Some(i)) {
+            this.tiles[i].view.showFound(Vector<TerminalPlace>.create(), null);
+        }
+        this.finding = Finding.none();
+    }
+
+    /// Looks again when the text or the query is another.
+    fn find(borrow mut this) {
+        let i = this.tileOf(this.finding.block) ?? { return; };
+        let query = String.from(this.fieldText());
+        let fresh = query.view() != this.finding.query.view();
+        if (!fresh && this.finding.version == this.tiles[i].terminal.version) { return; }
+        let held = match (this.finding.current) {
+            Some(at) => if (at < this.finding.places.length) Some(this.finding.places[at]) else null,
+            null => null,
+        };
+        let terminal = borrow this.tiles[i].terminal;
+        let rows = terminal.rowsKept();
+        let part = terminal.partBefore(rows, rows);
+        let starts = placesOf(part.text.view(), query.view());
+        var places = Vector<TerminalPlace>.create();
+        for (at in starts[starts.length - starts.length.min(MOST_FOUND)..]) {
+            places.push(terminal.placeIn(part, at, at + query.length));
+        }
+        // The one that was current stays that, wherever it is among the others now; else the last.
+        var current: usize? = if (places.length > 0) Some(places.length - 1) else null;
+        if (!fresh && held is Some(before)) {
+            for (k in 0..places.length) { if (places[k].beginsAs(before)) { current = Some(k); } }
+        }
+        this.finding.version = terminal.version;
+        this.finding.goes = this.finding.goes || (fresh && places.length > 0);
+        this.finding.query = query;
+        this.finding.places = places;
+        this.finding.current = current;
+        this.showPlaces(i);
+    }
+
+    fn showPlaces(borrow mut this, i: usize) {
+        var shown = Vector<TerminalPlace>.create();
+        for (one in this.finding.places[..]) { shown.push(one); }
+        this.tiles[i].view.showFound(shown, this.finding.current);
+        if (!this.finding.goes) { return; }
+        this.finding.goes = false;
+        if (this.finding.current is Some(at)) {
+            let tile = borrow mut this.tiles[i];
+            tile.view.goToFound(tile.terminal, this.finding.places[at]);
+        }
+    }
+
+    /// Goes to the place before the current one, which is further up, or to the one after it; round at the ends.
+    fn stepFound(borrow mut this, back: bool) {
+        let count = this.finding.places.length;
+        let i = this.tileOf(this.finding.block) ?? { return; };
+        let at = this.finding.current ?? { return; };
+        this.finding.current = Some((at + (if (back) count - 1 else 1)) % count);
+        this.finding.goes = true;
+        this.showPlaces(i);
+    }
+
+    fn drawFind(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        let opened = this.fieldFocus;
+        this.fieldFocus = false;
+        if (ui.keyPressed(Key.Escape) || this.focusedBlock() != this.finding.block) {
+            this.closeField();
+            ui.requestFrame();
+            return;
+        }
+        if (ui.keyHit(Key.Enter)) { this.stepFound(!ui.shiftDown()); }
+        if (ui.keyHit(Key.Up)) { this.stepFound(true); }
+        if (ui.keyHit(Key.Down)) { this.stepFound(false); }
+        if (opened) { ui.setFocus(hashId("field")); }
+        let screen = ui.screenSize();
+        ui.open(
+            Style.row().id("find-bar").absolute().left(screen.w - FIND_WIDTH - 16.0).top(TABS_HEIGHT + 8.0).z(70)
+                .w(Size.fixed(FIND_WIDTH)).bg(SIDE).border(1.0, EDGE).rounded(Radius.Lg).p(6.0).gap(4.0)
+                .alignXY(AxisAlign.Start, AxisAlign.Center),
+        );
+        ui.open(Style.box().w(Size.grow()));
+        Controls.textFieldWith(
+            mut ui,
+            metrics,
+            "field",
+            mut this.field[..],
+            mut this.fieldLength,
+            mut this.fieldEdit,
+            "Find in this block",
+            8.0,
+        );
+        ui.close();
+        if (opened) { ui.setFocus(hashId("field")); }
+        this.find();
+        let count = this.finding.places.length;
+        let at = if (this.finding.current is Some(k)) k + 1 else 0;
+        ui.labelFormat($"{at}/{count}", look(12.0, if (count == 0 && this.fieldLength > 0) ALARM else QUIET));
+        let up = plainButton(mut ui, "find-up", "↑");
+        let down = plainButton(mut ui, "find-down", "↓");
+        let close = plainButton(mut ui, "find-close", "×");
+        ui.close();
+        if (up) { this.stepFound(true); }
+        if (down) { this.stepFound(false); }
+        if (up || down) { ui.setFocus(hashId("field")); }
+        if (close) { this.closeField(); }
+        if (up || down || close) { ui.requestFrame(); }
+    }
+}

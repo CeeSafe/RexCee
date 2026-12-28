@@ -71,6 +71,47 @@ impl Server {
                 let session = this.state.sessions[spot.session].id;
                 return madeOf(session, this.state.sessions[spot.session].windows[spot.window].id, made);
             }
+            "window.float" => {
+                let window = numberAt(params, "window") ?? 0;
+                let at = this.state.windowAt(window) ?? { return refused("no such window"); };
+                let from = this.state.sessions[at.session].windows[at.window].focused;
+                let made = match (this.start(params, from)) { Ok(b) => b, Err(why) => { return Answer.Refused(why); } };
+                this.state.addFloating(window, made, areaAt(params), focus);
+                return madeOf(this.state.sessions[at.session].id, window, made);
+            }
+            "state.undo" => {
+                let back = this.undoClose() ?? { return refused("nothing was closed lately"); };
+                return one("block", back);
+            }
+            "client.show" => {
+                // What a client's user has before them, and what that client does by name.
+                this.clients[client].session = numberAt(params, "session") ?? 0;
+                this.clients[client].used = Timer.now();
+                if (params.get("commands") is Some(given)) {
+                    this.clients[client].commands.clear();
+                    if (given.asArray() is Some(names)) {
+                        for (n in 0..names.length) {
+                            this.clients[client].commands.push(String.from(names[n].asStr() ?? ""));
+                        }
+                    }
+                }
+                return done();
+            }
+            "client.list" => {
+                var out = JsonValue.array();
+                for (c in 0..this.clients.length) {
+                    if (this.clients[c].commands.length == 0) { continue; }
+                    var commands = JsonValue.array();
+                    for (n in this.clients[c].commands[..]) { commands.push(JsonValue.string(n.view())); }
+                    var each = JsonValue.object();
+                    each.insert("client", JsonValue.fromU64(this.clients[c].id));
+                    each.insert("session", JsonValue.fromU64(this.clients[c].session));
+                    each.insert("commands", commands);
+                    out.push(each);
+                }
+                return Answer.Now(out);
+            }
+            "client.do" => { return this.haveDone(textAt(params, "name")); }
             "session.rename" => {
                 let at = this.state.sessionAt(
                     numberAt(params, "session") ?? 0,
@@ -82,7 +123,7 @@ impl Server {
             "session.close" => {
                 let blocks = this.state.blocksOfSession(numberAt(params, "session") ?? 0);
                 if (blocks.length == 0) { return refused("no such session"); }
-                for (b in blocks[..]) { this.close(b); }
+                this.closeAll(blocks[..], flagAt(params, "undo"));
                 return done();
             }
             "window.rename" => {
@@ -99,7 +140,7 @@ impl Server {
             "window.close" => {
                 let blocks = this.state.blocksOfWindow(numberAt(params, "window") ?? 0);
                 if (blocks.length == 0) { return refused("no such window"); }
-                for (b in blocks[..]) { this.close(b); }
+                this.closeAll(blocks[..], flagAt(params, "undo"));
                 return done();
             }
             "window.balance" => {
@@ -120,7 +161,7 @@ impl Server {
             _ => {}
         }
         if (!method.startsWith("block.")) { return refused("no such method"); }
-        if (method == "block.wait") {
+        if (method == "block.wait" && textAt(params, "text").length == 0 && numberAt(params, "quiet").isNull()) {
             for (i in 0..this.exits.length) {
                 if (this.exits[i].block == block) { return exitOf(this.exits[i].status); }
             }
@@ -131,9 +172,13 @@ impl Server {
             "block.focus" => {
                 var to = block;
                 if (way is Some(there)) {
-                    to = this.state.sessions[spot.session].windows[spot.window].layout.neighbor(block, there) ?? {
-                        return refused("no block is there");
-                    };
+                    let window = borrow this.state.sessions[spot.session].windows[spot.window];
+                    // From one that floats, any way leads to those under it.
+                    to = if (window.floatAt(block).isSome()) window.layout.blocks()[0]
+                        else window.layout.neighbor(block, there) ?? { return refused("no block is there"); };
+                } else if (textAt(params, "way") == "next" || textAt(params, "way") == "before") {
+                    let back = textAt(params, "way") == "before";
+                    to = this.state.sessions[spot.session].windows[spot.window].following(block, back) ?? block;
                 }
                 this.state.focus(to);
                 return one("block", to);
@@ -172,7 +217,19 @@ impl Server {
                 return done();
             }
             "block.close" => {
-                this.close(block);
+                this.closeAll([block][..], flagAt(params, "undo"));
+                return done();
+            }
+            "block.float" => {
+                let on: bool? = match (params.get("on")) { Some(v) => v.asBool(), null => null };
+                return if (this.state.setFloating(block, on)) done() else refused("the only block cannot float");
+            }
+            "block.place" => {
+                let area = areaAt(params) ?? { return refused("x, y, w and h are parts of the window"); };
+                return if (this.state.placeFloating(block, area)) done() else refused("it does not float");
+            }
+            "block.notify" => {
+                this.tellNotice(i, textAt(params, "title"), textAt(params, "text"));
                 return done();
             }
             "block.write" => {
@@ -189,16 +246,34 @@ impl Server {
                 return Answer.Now(out);
             }
             "block.wait" => {
+                var what = Awaited.End;
+                let text = textAt(params, "text");
+                if (text.length > 0) {
+                    if (this.lastRows(i, 0).view().contains(text)) { return done(); }
+                    what = Awaited.Text(String.from(text));
+                } else if (numberAt(params, "quiet") is Some(time)) {
+                    what = Awaited.Quiet(time);
+                }
                 if (this.runners[i].over) {
                     // One that is kept, and ended long ago.
+                    if (what is Awaited.Text(_)) { return refused("its program ended"); }
+                    if (what is Awaited.Quiet(_)) { return done(); }
                     let at = this.state.blockAt(block) ?? { return refused("no such block"); };
                     return exitOf(this.state.blocks[at].exit);
                 }
-                this.waiters.push(Waiter { client: this.clients[client].id, request: request, block: block });
+                let most = numberAt(params, "for") ?? 0;
+                this.waiters.push(Waiter {
+                    client: this.clients[client].id,
+                    request: request,
+                    block: block,
+                    what: what,
+                    until: if (most == 0) 0 else Timer.now() + most.min(1000000000),
+                });
                 return Answer.Later;
             }
             "block.show" => {
                 if (!this.showsBlock(client, block)) { this.clients[client].shows.push(block); }
+                this.runners[i].settled = Timer.now() + SETTLE_MS;
                 this.tellSize(i, Some(client));
                 let picture = pictureOf(this.runners[i].terminal);
                 this.clients[client].link.sendBytes(FrameKind.Output, block, picture[..]);
@@ -218,6 +293,7 @@ impl Server {
                 let columns = truncate<usize>((numberAt(params, "columns") ?? 80).max(2).min(MOST_CELLS));
                 let rows = truncate<usize>((numberAt(params, "rows") ?? 24).max(2).min(MOST_CELLS));
                 if (columns != this.runners[i].terminal.width() || rows != this.runners[i].terminal.rowCount()) {
+                    this.runners[i].settled = Timer.now() + SETTLE_MS;
                     this.runners[i].terminal.resize(columns, rows);
                     this.runners[i].pty.resize(columns, rows);
                     this.tellSize(i, null);
@@ -226,6 +302,27 @@ impl Server {
             }
             _ => { return refused("no such method"); }
         }
+    }
+}
+
+impl Server {
+    /// Has the client that was used last do something by its name.
+    fn haveDone(borrow mut this, name: StringView) -> Answer {
+        var best: usize? = null;
+        var any = false;
+        for (c in 0..this.clients.length) {
+            for (n in this.clients[c].commands[..]) {
+                any = true;
+                if (n.view() != name) { continue; }
+                if (best.isNull() || this.clients[c].used > this.clients[best!].used) { best = Some(c); }
+            }
+        }
+        let c = best ?? { return refused(if (any) "no such action" else "no window is open"); };
+        var out = JsonValue.object();
+        out.insert("event", JsonValue.string("do"));
+        out.insert("name", JsonValue.string(name));
+        this.clients[c].link.send(out);
+        return done();
     }
 }
 

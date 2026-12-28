@@ -1,0 +1,88 @@
+// What programs have to tell their user: notices, as texts for the terminal. `OSC 9 ; text` is one, and `OSC 777 ; notify ;
+// title ; text`. The terminal passes over them, so they are read here, from the same bytes.
+
+struct Notice {
+    title: String;
+    text: String;
+}
+
+/// The longest notice; what is longer is no notice.
+const MOST_NOTICE: usize = 4096;
+
+enum Reading {
+    Nothing,
+    Escape,
+    /// In an operating system command.
+    Command,
+    /// In one, after an escape: its end, if a backslash comes.
+    CommandEscape,
+}
+
+struct Notices {
+    reading: Reading;
+    held: Vector<u8>;
+}
+
+impl Notices {
+    fn create() -> Notices => Notices { reading: Reading.Nothing, held: Vector<u8>.create() };
+
+    /// Reads on, wherever the bytes were cut.
+    fn feed(borrow mut this, bytes: Slice<u8>) -> Vector<Notice> {
+        var found = Vector<Notice>.create();
+        for (b in bytes) {
+            match (this.reading) {
+                Reading.Nothing => { if (b == 0x1B) { this.reading = Reading.Escape; } }
+                Reading.Escape => {
+                    this.held.clear();
+                    this.reading =
+                        if (b == ']') Reading.Command else if (b == 0x1B) Reading.Escape else Reading.Nothing;
+                }
+                Reading.Command => {
+                    if (b == 0x07) {
+                        if (noticeIn(this.held[..]) is Some(one)) { found.push(one); }
+                        this.reading = Reading.Nothing;
+                    } else if (b == 0x1B) {
+                        this.reading = Reading.CommandEscape;
+                    } else if (b == 0x18 || b == 0x1A) {
+                        this.reading = Reading.Nothing;
+                    } else if (this.held.length < MOST_NOTICE) {
+                        this.held.push(b);
+                    }
+                }
+                Reading.CommandEscape => {
+                    if (b == '\\') { if (noticeIn(this.held[..]) is Some(one)) { found.push(one); } }
+                    this.held.clear();
+                    this.reading = if (b == ']') Reading.Command else Reading.Nothing;
+                }
+            }
+        }
+        return found;
+    }
+}
+
+fn noticeIn(bytes: Slice<u8>) -> Notice? {
+    if (bytes.length >= MOST_NOTICE) { return null; }
+    let whole = StringView.fromUtf8(bytes) ?? { return null; };
+    if (whole.startsWith("777;notify;")) {
+        let rest = whole["777;notify;".length..];
+        return match (rest.splitOnce(";")) {
+            Some(halves) => Some(Notice { title: plain(halves.left), text: plain(halves.right) }),
+            null => Some(Notice { title: plain(rest), text: String.create() }),
+        };
+    }
+    if (!whole.startsWith("9;")) { return null; }
+    let text = whole[2..];
+    // `9;4;…` is a progress bar, `9;9;…` a folder: a number first is one of ConEmu's commands.
+    if (text.splitOnce(";") is Some(halves)) { if (halves.left.parseInt<u32>().isSome()) { return null; } }
+    if (text.length == 0) { return null; }
+    return Some(Notice { title: String.create(), text: plain(text) });
+}
+
+/// Without control characters.
+fn plain(text: StringView) -> String {
+    var out = String.create();
+    for (c in text.chars()) {
+        if (c.value >= 0x20 && !(c.value >= 0x7F && c.value < 0xA0)) { out.appendChar(c.value); }
+    }
+    return out;
+}
