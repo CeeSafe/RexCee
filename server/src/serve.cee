@@ -2,7 +2,7 @@
 
 import rex_wire;
 
-public const VERSION: StringView = "1.0.1";
+public const VERSION: StringView = "1.1.0";
 
 public enum ServeError {
     NoFolder,
