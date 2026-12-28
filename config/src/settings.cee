@@ -18,6 +18,36 @@ public struct Preference<region r> {
     public kind: SettingKind<r>;
 }
 
+/// States in the order that they have, without others; null when there is another word.
+fn statesIn(value: StringView) -> String? {
+    var out = String.create();
+    if (value == "none") { return Some(out); }
+    let all = ["working", "blocked", "error", "done"];
+    for (word in value.split(" ")) {
+        var known = word.length == 0;
+        for (one in all) { if (one == word) { known = true; } }
+        if (!known) { return null; }
+    }
+    for (one in all) {
+        var there = false;
+        for (word in value.split(" ")) { if (word == one) { there = true; } }
+        if (!there) { continue; }
+        if (out.length > 0) { out.append(" "); }
+        out.append(one);
+    }
+    return Some(out);
+}
+
+fn statesOf(states: borrow String) -> String => if (states.length == 0) String.from("none") else states.clone();
+
+/// Where a session's windows are listed.
+@derive(Equal)
+public enum WindowsIn {
+    Both,
+    Tabs,
+    Sidebar,
+}
+
 /// What the server keeps in a file for its next start.
 @derive(Equal)
 public enum Keeps {
@@ -35,7 +65,7 @@ public enum CaretLook {
     Underline,
 }
 
-public const SETTINGS: usize = 22;
+public const SETTINGS: usize = 30;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -60,6 +90,14 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("keep-sessions", "Keep for a Restart of the Server", SettingKind.Choice("all layout nothing")),
     setting("sidebar", "Sidebar at the Start", SettingKind.Switch),
     setting("notices", "Notifications of the System", SettingKind.Switch),
+    setting("notices-for", "Notify When a Program Is", SettingKind.Text),
+    setting("sounds-for", "Play a Sound When a Program Is", SettingKind.Text),
+    setting("sound-volume", "Volume of Sounds on a Mac, in Percent", SettingKind.Number(0.0, 100.0, 10.0)),
+    setting("badge-for", "Count in the Dock When a Program Is", SettingKind.Text),
+    setting("activity", "Activity in the Sidebar at the Start", SettingKind.Switch),
+    setting("activity-order", "Order of Activity", SettingKind.Choice("urgency session")),
+    setting("activity-idle", "Idle Programs in Activity", SettingKind.Switch),
+    setting("windows-in", "Where Windows Are Listed", SettingKind.Choice("both tabs sidebar")),
     setting("tray", "Icon in the Tray or Menu Bar", SettingKind.Switch),
     setting("session-folder", "Folder of New Sessions", SettingKind.Text),
     setting("shell", "Shell", SettingKind.Text),
@@ -114,6 +152,18 @@ impl Config {
         }),
         "sidebar" => wordOf(this.sidebar),
         "notices" => wordOf(this.notices),
+        "notices-for" => statesOf(this.noticesFor),
+        "sounds-for" => statesOf(this.soundsFor),
+        "sound-volume" => numberText(this.soundVolume),
+        "badge-for" => statesOf(this.badgeFor),
+        "activity" => wordOf(this.activity),
+        "activity-order" => String.from(if (this.byUrgency) "urgency" else "session"),
+        "activity-idle" => wordOf(this.showsIdle),
+        "windows-in" => String.from(match (this.windowsIn) {
+            WindowsIn.Both => "both",
+            WindowsIn.Tabs => "tabs",
+            WindowsIn.Sidebar => "sidebar",
+        }),
         "tray" => wordOf(this.tray),
         "session-folder" => this.sessionFolder.clone(),
         "shell" => this.shell.clone(),
@@ -172,6 +222,27 @@ impl Config {
             }
             "sidebar" => { this.sidebar = on; }
             "notices" => { this.notices = on; }
+            "notices-for" | "sounds-for" | "badge-for" => {
+                let states = statesIn(value) ?? {
+                    return Some(String.format($"{name} is none, or some of: working blocked error done"));
+                };
+                if (name == "notices-for") {
+                    this.noticesFor = states;
+                } else if (name == "sounds-for") {
+                    this.soundsFor = states;
+                } else {
+                    this.badgeFor = states;
+                }
+            }
+            "sound-volume" => { this.soundVolume = number; }
+            "activity" => { this.activity = on; }
+            "activity-order" => { this.byUrgency = value == "urgency"; }
+            "activity-idle" => { this.showsIdle = on; }
+            "windows-in" => {
+                this.windowsIn = if (value == "tabs") WindowsIn.Tabs
+                    else if (value == "sidebar") WindowsIn.Sidebar
+                    else WindowsIn.Both;
+            }
             "tray" => { this.tray = on; }
             "session-folder" => {
                 let folder = wholePath(value);

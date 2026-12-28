@@ -267,6 +267,7 @@ impl Server {
         this.state.blocks[at].title = String.from(own);
         this.state.blocks[at].running = true;
         this.state.blocks[at].exit = 0;
+        this.state.blocks[at].report = Report.none();
         let i = this.runners.length - 1;
         if (past.length > 0) {
             this.runners[i].terminal.feed(past[..]);

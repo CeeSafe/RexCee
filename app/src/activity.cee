@@ -1,0 +1,266 @@
+// What programs say they are doing, in the window: a list of it, a sign at each window, and what is told outside of it.
+
+import ceeui;
+import json;
+import rex_config;
+import rex_model;
+import rex_wire;
+
+/// How many of the list show at once.
+const MOST_ACTIVE: usize = 8;
+/// How much is told outside of the window in a while: programs can change what they do as fast as they write.
+const NEWS_MS: u64 = 10000;
+const MOST_NEWS: usize = 5;
+
+/// Whether a list of states from the configuration has one.
+fn hasState(states: StringView, doing: Doing) -> bool {
+    for (word in states.split(" ")) { if (word.length > 0 && word == doing.word()) { return true; } }
+    return false;
+}
+
+fn signOf(doing: Doing) -> StringView<static> => match (doing) {
+    Doing.Working => "…",
+    Doing.Blocked => "?",
+    Doing.Failed => "!",
+    Doing.Done => "✓",
+    _ => "",
+};
+
+fn signColor(c: Colors, doing: Doing) -> u32 => match (doing) {
+    Doing.Blocked | Doing.Failed => c.alarm,
+    Doing.Done => c.accent,
+    _ => c.quiet,
+};
+
+impl App {
+    /// A new state came: what programs began to say since the last one is told.
+    fn hearReports(borrow mut this, next: borrow State) {
+        if (this.isQuick || !this.known) { return; }
+        for (b in 0..next.blocks.length) {
+            let one = borrow next.blocks[b];
+            let doing = one.report.doing;
+            if (doing == Doing.Nothing || doing == Doing.Idle) { continue; }
+            let old = this.state.blockAt(one.id) ?? { continue; };
+            if (this.state.blocks[old].report.doing == doing || next.isMuted(one.id)) { continue; }
+            var line = one.report.line();
+            if (one.report.app.length > 0) { line = String.format("{}: {}", one.report.app, line); }
+            this.news.push(News {
+                block: one.id, title: this.titleOfNews(this.blockTitle(old)), text: line, doing: doing,
+            });
+        }
+    }
+
+    /// Another computer chooses the title, and it is not to pass for this one's.
+    fn titleOfNews(borrow this, title: StringView) -> String {
+        let host = this.host.view();
+        return if (host.length > 0) String.format($"{host}: {title}") else String.from(title);
+    }
+
+    /// Whether one more may be told now.
+    fn mayTell(borrow mut this) -> bool {
+        let now = Timer.now();
+        while (this.toldAt.length > 0 && now >= this.toldAt[0] + NEWS_MS) { let _ = this.toldAt.remove(0); }
+        if (this.toldAt.length >= MOST_NEWS) { return false; }
+        this.toldAt.push(now);
+        return true;
+    }
+
+    /// The number at the icon in the Dock: the blocks that want the user, or that something waits in.
+    fn countNews(borrow mut this) {
+        if (!this.onMac || this.isQuick) { return; }
+        var count: u64 = 0;
+        for (b in 0..this.state.blocks.length) {
+            let one = borrow this.state.blocks[b];
+            if (this.state.isMuted(one.id) || this.config.badgeFor.length == 0) { continue; }
+            let doing = one.report.doing;
+            let counts = if (doing.calls()) hasState(
+                this.config.badgeFor.view(),
+                doing,
+            ) && (one.alert || doing == Doing.Blocked)
+                else one.alert;
+            if (counts) { count += 1; }
+        }
+        if (count == this.badge) { return; }
+        this.badge = count;
+        setBadge(count);
+    }
+
+    /// What of a window's blocks matters most.
+    fn doingIn(borrow this, window: borrow rex_model.Tab) -> Doing {
+        var most = Doing.Nothing;
+        for (id in window.blocks()[..]) {
+            let b = this.state.blockAt(id) ?? { continue; };
+            let doing = this.state.blocks[b].report.doing;
+            if (doing.weight() > most.weight()) { most = doing; }
+        }
+        return most;
+    }
+
+    /// Before a window's title: what its programs are doing, or that there is something new.
+    fn drawNews(borrow this, ui: borrow mut Ui, window: borrow rex_model.Tab) {
+        if (window.muted) {
+            ui.label("muted", look(11.0, this.colors.quiet));
+            return;
+        }
+        this.drawSign(mut ui, this.doingIn(window), this.newsColor(window));
+    }
+
+    fn drawSign(borrow this, ui: borrow mut Ui, doing: Doing, news: u32) {
+        let sign = signOf(doing);
+        if (sign.length > 0) {
+            ui.label(sign, look(13.0, signColor(this.colors, doing)).bold());
+        } else if (news != 0) {
+            ui.open(Style.box().w(Size.fixed(6.0)).h(Size.fixed(6.0)).rounded(Radius.Full).bg(news));
+            ui.close();
+        }
+    }
+
+    /// The sign of a session whose windows do not show.
+    fn drawFolded(borrow this, ui: borrow mut Ui, session: borrow Session) {
+        var most = Doing.Nothing;
+        var color: u32 = 0;
+        for (w in 0..session.windows.length) {
+            if (session.windows[w].muted) { continue; }
+            let doing = this.doingIn(session.windows[w]);
+            if (doing.weight() > most.weight()) { most = doing; }
+            let news = this.newsColor(session.windows[w]);
+            if (news != 0 && color != this.colors.alarm) { color = news; }
+        }
+        this.drawSign(mut ui, most, color);
+    }
+
+    /// The list under the sessions. The block that was clicked, or 0.
+    fn drawActivity(borrow mut this, ui: borrow mut Ui) -> u64 {
+        let c = this.colors;
+        var all = this.state.activity(this.byUrgency);
+        if (!this.config.showsIdle) {
+            var i: usize = 0;
+            while (i < all.length) {
+                let b = this.state.blockAt(all[i]) ?? 0;
+                if (this.state.blocks[b].report.doing == Doing.Idle) { let _ = all.remove(i); } else { i += 1; }
+            }
+        }
+        if (all.length == 0) { return 0; }
+        var to: u64 = 0;
+        ui.open(Style.box().w(Size.grow()).h(Size.fixed(1.0)).bg(c.edge));
+        ui.close();
+        ui.open(Style.row().w(Size.grow()).h(Size.fixed(26.0)).px(8.0).alignXY(AxisAlign.Start, AxisAlign.Center));
+        ui.label("Activity", look(13.0, c.quiet).bold());
+        ui.close();
+        for (i in 0..all.length.min(MOST_ACTIVE)) {
+            let id = all[i];
+            let b = this.state.blockAt(id) ?? { continue; };
+            let one = borrow this.state.blocks[b];
+            let row = String.format($"active-{id}");
+            let title = if (one.report.app.length > 0) one.report.app.view() else this.blockTitle(b);
+            let line = one.report.line();
+            ui.open(
+                Style.row().id(row.view()).w(Size.grow()).h(Size.fixed(40.0)).px(8.0).gap(8.0).rounded(Radius.Md)
+                    .alignXY(AxisAlign.Start, AxisAlign.Center).hover(
+                    Style.of().bg(c.raised),
+                ).cursor(Cursor.Pointer).clip(),
+            );
+            ui.open(Style.box().w(Size.fixed(12.0)));
+            ui.label(signOf(one.report.doing), look(13.0, signColor(c, one.report.doing)).bold());
+            ui.close();
+            ui.open(Style.column().w(Size.grow()));
+            ui.open(Style.row().w(Size.grow()).gap(6.0).alignXY(AxisAlign.Start, AxisAlign.Center));
+            ui.label(title, look(13.0, c.ink));
+            // Which terminal says so: a program cannot pass for one elsewhere.
+            if (this.state.spotOf(id) is Some(at)) {
+                let place = this.windowTitle(this.state.sessions[at.session].windows[at.window]);
+                if (place != title) { ui.label(place, look(11.0, c.quiet)); }
+            }
+            ui.close();
+            ui.label(line.view(), look(11.0, c.quiet));
+            ui.close();
+            ui.close();
+            let _ = ui.access(hashId(row.view()), AccessRole.Button, line.view().bytes());
+            if (ui.clicked(row.view())) { to = id; }
+        }
+        if (all.length > MOST_ACTIVE) {
+            let more = all.length - MOST_ACTIVE;
+            ui.labelFormat($"and {more} more", look(11.0, c.quiet));
+        }
+        return to;
+    }
+
+    /// The commands for all this.
+    fn performActivity(borrow mut this, name: StringView) -> bool {
+        match (name) {
+            "activity" => { this.activity = !this.activity; }
+            "activity-order" => { this.byUrgency = !this.byUrgency; }
+            "filter" => {
+                if (this.asking == Asking.Filter) {
+                    this.closeField();
+                } else {
+                    this.sidebar = true;
+                    this.openField(Asking.Filter);
+                }
+            }
+            "window-mute" => {
+                let at = this.shownWindow() ?? { return true; };
+                let window = borrow this.state.sessions[at.session].windows[at.window];
+                let (id, muted) = (window.id, window.muted);
+                this.line.ask("window.mute", windowParams(id));
+                this.say(if (muted) "You hear of this window again" else "You hear nothing of this window");
+            }
+            "block-unread" => {
+                let block = this.focusedBlock();
+                if (block != 0) { this.line.ask("block.mark", blockParams(block)); }
+            }
+            "session-fold" => { if (this.session != 0) { this.line.ask("session.fold", sessionParams(this.session)); } }
+            "sessions-fold" => {
+                if (this.session == 0) { return true; }
+                var params = sessionParams(this.session);
+                params.insert("others", JsonValue.fromBool(true));
+                this.line.ask("session.fold", params);
+            }
+            _ => { return false; }
+        }
+        return true;
+    }
+
+    /// The field over the sessions, while it is used.
+    fn drawFilter(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        let opened = this.fieldFocus;
+        this.fieldFocus = false;
+        if (ui.keyPressed(Key.Escape) || ui.pressedOutside(hashId("side"), 0)) {
+            this.closeField();
+            ui.requestFrame();
+            return;
+        }
+        if (opened) { ui.setFocus(hashId("field")); }
+        Controls.textFieldWith(
+            mut ui, metrics, "field", mut this.field[..], mut this.fieldLength, mut this.fieldEdit, "Filter", 8.0,
+        );
+        if (opened) { ui.setFocus(hashId("field")); }
+        if (!ui.keyPressed(Key.Enter)) { return; }
+        // To the first that shows.
+        for (s in 0..this.state.sessions.length) {
+            for (w in 0..this.state.sessions[s].windows.length) {
+                if (!this.passes(s, w)) { continue; }
+                this.session = this.state.sessions[s].id;
+                this.line.ask("window.focus", windowParams(this.state.sessions[s].windows[w].id));
+                this.closeField();
+                ui.requestFrame();
+                return;
+            }
+        }
+    }
+
+    /// Whether the filter lets a window show: by its title, its folder or its session's name.
+    fn passes(borrow this, s: usize, w: usize) -> bool {
+        if (this.asking != Asking.Filter || this.fieldLength == 0) { return true; }
+        let session = borrow this.state.sessions[s];
+        let window = borrow session.windows[w];
+        var whole = session.label.clone();
+        whole.append(" ");
+        whole.append(this.windowTitle(window));
+        if (this.state.blockAt(window.focused) is Some(b)) {
+            whole.append(" ");
+            whole.append(shortFolder(this.state.blocks[b].folder.view()));
+        }
+        return (rankOf(whole.view(), this.fieldText()) ?? 2) < 2;
+    }
+}

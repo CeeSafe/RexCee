@@ -84,6 +84,15 @@ public struct Config {
     public sidebar: bool;
     /// Whether what programs tell may become a notification of the system's.
     public notices: bool;
+    /// The states of programs, between spaces, that are told as notifications, with a sound and by a number in the Dock.
+    public noticesFor: String;
+    public soundsFor: String;
+    public soundVolume: f64;
+    public badgeFor: String;
+    public activity: bool;
+    public byUrgency: bool;
+    public showsIdle: bool;
+    public windowsIn: WindowsIn;
     /// The window has the icon in the tray or the menu bar started.
     public tray: bool;
     /// The program that a new block runs; "" for the user's own shell.
@@ -127,6 +136,14 @@ impl Config {
         sessionFolder: String.create(),
         sidebar: true,
         notices: true,
+        noticesFor: String.from("blocked error done"),
+        soundsFor: String.create(),
+        soundVolume: 50.0,
+        badgeFor: String.from("blocked error done"),
+        activity: true,
+        byUrgency: true,
+        showsIdle: false,
+        windowsIn: WindowsIn.Both,
         tray: true,
         shell: String.create(),
         quickKey: String.create(),
@@ -525,6 +542,18 @@ public fn sample() -> String {
         # sidebar = on
         # Whether what programs tell may become a notification while the window is in the background.
         # notices = on
+        # Programs can say what they are doing (`rexcee report`, or OSC 7501): working, blocked, error or done. For which of these to
+        # notify, to play a sound and to count in the Dock; none for none.
+        # notices-for = blocked error done
+        # sounds-for = none
+        # sound-volume = 50
+        # badge-for = blocked error done
+        # The list of that in the sidebar, by urgency or by session, and whether idle programs are in it.
+        # activity = on
+        # activity-order = urgency
+        # activity-idle = off
+        # Where windows are listed: both, tabs or sidebar.
+        # windows-in = both
         # the icon in the tray, on a Mac in the menu bar
         # tray = on
         # What a new block runs, by its whole path. The user's own shell if left out.

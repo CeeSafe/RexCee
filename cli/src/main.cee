@@ -139,6 +139,12 @@ fn commandLine() -> Result<Command, ArgError> {
     wait.argument(Arg.named("what").help("A session, a window or a block, by its number or name"))?;
     wait.option(named("text", "TEXT", "Until the block shows this"))?;
     wait.option(named("quiet", "TIME", "Until it has written nothing for so long").conflictsWith("text"))?;
+    wait.option(
+        named("state", "STATE", "Until its program says it is that").choices(
+            ["idle", "working", "blocked", "error", "done"][..],
+        )
+            .conflictsWith("text").conflictsWith("quiet"),
+    )?;
     wait.option(named("for", "TIME", "Give up after so long, with the status 124; such as 500ms, 10s or 2m"))?;
     all.subcommand(wait)?;
 
@@ -227,6 +233,40 @@ fn commandLine() -> Result<Command, ArgError> {
     notify.option(jsonOption())?;
     notify.argument(Arg.named("text").required().help("What to tell"))?;
     all.subcommand(notify)?;
+
+    var report = Command.create("report", "Tell what a block's program is doing, for the sidebar and notifications")?;
+    targets(mut report)?;
+    report.option(
+        named("kind", "KIND", "With blocked: what it waits for").choices(["permission", "question", "auth"][..]),
+    )?;
+    report.option(named("progress", "PERCENT", "With working or blocked: how far it is"))?;
+    report.option(named("app", "NAME", "The program's short name"))?;
+    report.option(named("id", "ID", "Which of several things it does, such as build/test"))?;
+    report.option(named("title", "TITLE", "What that is called").short('t'))?;
+    report.option(jsonOption())?;
+    report.argument(
+        Arg.named("state").required().choices(
+            ["idle", "working", "blocked", "error", "done", "clear"][..],
+        ).help("What it does"),
+    )?;
+    report.argument(Arg.named("message").help("One line about it"))?;
+    all.subcommand(report)?;
+
+    var activity = Command.create("activity", "List what programs say they are doing, the most urgent first")?;
+    activity.option(jsonOption())?;
+    all.subcommand(activity)?;
+
+    var mark = Command.create("mark", "Mark a block as unread, or as read")?;
+    targets(mut mark)?;
+    mark.option(flagOf("read", "As read"))?;
+    mark.option(jsonOption())?;
+    all.subcommand(mark)?;
+
+    var mute = Command.create("mute", "Hear nothing of a window's programs, or hear of them again")?;
+    mute.argument(Arg.named("what").help("The window, or a block in it; yours if left out"))?;
+    mute.option(flagOf("off", "Hear of them again"))?;
+    mute.option(jsonOption())?;
+    all.subcommand(mute)?;
 
     var act = Command.create("do", "Have the open window do what its commands do")?;
     act.option(flagOf("list", "Print the names of the commands"))?;
@@ -1010,6 +1050,24 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             }
             return Ok(0);
         }
+        "activity" => {
+            printActivity(state, m.flag("json"));
+            return Ok(0);
+        }
+        "mute" => {
+            let found = if (m.value("what") is Some(asked)) find(state, asked)?
+                else Found { kind: Kind.Block, id: blockFor(state, null)? };
+            var window = found.id;
+            if (!(found.kind is Kind.Window)) {
+                let at = state.spotOf(blockIn(state, found)?) ?? { return Err(text("no such window")); };
+                window = state.sessions[at.session].windows[at.window].id;
+            }
+            var params = JsonValue.object();
+            params.insert("window", JsonValue.fromU64(window));
+            params.insert("on", JsonValue.fromBool(!m.flag("off")));
+            tell(m, server.call("window.mute", params)?);
+            return Ok(0);
+        }
         "inspect" => {
             let found = if (m.value("what") is Some(asked)) find(state, asked)?
                 else Found { kind: Kind.Block, id: blockFor(state, null)? };
@@ -1020,7 +1078,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         "wait" => {
             if (m.value("what") is Some(asked)) {
                 let found = find(state, asked)?;
-                let forEnd = m.value("text").isNull() && m.value("quiet").isNull();
+                let forEnd = m.value("text").isNull() && m.value("quiet").isNull() && m.value("state").isNull();
                 var params = JsonValue.object();
                 if (!forEnd || found.kind is Kind.Block) {
                     params = blockParams(blockIn(state, found)?);
@@ -1097,6 +1155,21 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             if (m.flag("trim")) { Console.writeLine(whole.trimEnd()); } else { Console.write(whole); }
         }
         "wait" => { return waitOn(mut server, m, "block.wait", params); }
+        "report" => {
+            for (key in ["state", "message", "kind", "app", "id", "title"]) {
+                if (m.value(key) is Some(given)) { params.insert(key, JsonValue.string(given)); }
+            }
+            if (m.value("progress") is Some(given)) {
+                let percent = given.parseInt<u64>() ?? 101;
+                if (percent > 100) { return Err(text("progress is a number from 0 to 100")); }
+                params.insert("progress", JsonValue.fromU64(percent));
+            }
+            tell(m, server.call("block.report", params)?);
+        }
+        "mark" => {
+            params.insert("unread", JsonValue.fromBool(!m.flag("read")));
+            tell(m, server.call("block.mark", params)?);
+        }
         "notify" => {
             params.insert("title", JsonValue.string(m.value("title") ?? ""));
             params.insert("text", JsonValue.string(m.value("text") ?? ""));
@@ -1132,6 +1205,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
 fn waitOn(server: borrow mut Caller, m: borrow Matches, method: StringView, about: JsonValue) -> Result<i32, String> {
     var params = about;
     if (m.value("text") is Some(given)) { params.insert("text", JsonValue.string(given)); }
+    if (m.value("state") is Some(given)) { params.insert("state", JsonValue.string(given)); }
     putTime(m, "quiet", mut params)?;
     putTime(m, "for", mut params)?;
     let answer = server.call(method, params)?;
@@ -1170,17 +1244,45 @@ fn printState(state: borrow State) {
         for (w in 0..session.windows.length) {
             let window = borrow session.windows[w];
             let mark = if (window.id == session.active) "*" else " ";
-            Console.writeLine($"  {mark} w{window.id}  {window.label}");
+            let quiet = if (window.muted) "  (muted)" else "";
+            Console.writeLine($"  {mark} w{window.id}  {window.label}{quiet}");
             for (id in window.blocks()[..]) {
                 let b = borrow state.blocks[state.blockAt(id) ?? { continue; }];
                 let here = if (id == window.focused) "*" else " ";
                 let more = if (window.zoomed == id) "  (zoomed)" else if (!b.running) "  (ended)" else "";
                 let where = if (window.floatAt(id).isSome()) "  (floating)" else "";
                 let news = if (b.alert) "  (wants you)" else if (b.unread) "  (unread)" else "";
-                Console.writeLine($"      {here} b{id}  {b.label}  {b.title}  {b.folder}{more}{where}{news}");
+                let does = if (b.report.doing != Doing.Nothing) String.format(
+                    "  ({})",
+                    b.report.doing.word(),
+                ) else String.create();
+                Console.writeLine($"      {here} b{id}  {b.label}  {b.title}  {b.folder}{more}{where}{news}{does}");
             }
         }
     }
+}
+
+fn printActivity(state: borrow State, asJson: bool) {
+    let found = state.activity(true);
+    var out = JsonValue.array();
+    for (id in found[..]) {
+        let b = borrow state.blocks[state.blockAt(id) ?? { continue; }];
+        if (asJson) {
+            var one = b.report.toJson();
+            one.insert("block", JsonValue.fromU64(id));
+            one.insert("unread", JsonValue.fromBool(b.unread));
+            out.push(one);
+            continue;
+        }
+        let word = b.report.doing.word();
+        let name =
+            if (b.report.app.length > 0) b.report.app.view()
+                else if (b.label.length > 0) b.label.view()
+                else b.title.view();
+        let line = b.report.line();
+        Console.writeLine($"b{id}  {word}  {name}  {line}");
+    }
+    if (asJson) { printJson(out); }
 }
 
 fn onMac() -> bool {

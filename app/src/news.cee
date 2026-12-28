@@ -10,6 +10,8 @@ struct News {
     block: u64;
     title: String;
     text: String;
+    /// What its program says it does now; Nothing for a notice of its own.
+    doing: Doing;
 }
 
 /// As much of a text as a notification takes, cut between characters.
@@ -42,6 +44,16 @@ fn tellSystem(news: News) {
     });
 }
 
+/// A sound for each state, as each system has them.
+fn playSound(doing: Doing, volume: f32) {
+    let isBad = doing == Doing.Failed;
+    playMac(
+        if (isBad) "Basso" else if (doing == Doing.Blocked) "Ping" else if (doing == Doing.Done) "Glass" else "Tink",
+        volume,
+    );
+    if (volume > 0.0) { playWindows(if (isBad) 0x10 else if (doing == Doing.Blocked) 0x30 else 0x40); }
+}
+
 impl App {
     /// A program's notice came.
     fn hearNotice(borrow mut this, message: borrow JsonValue) {
@@ -51,12 +63,12 @@ impl App {
         let b = this.state.blockAt(block) ?? { return; };
         let given = textAt(message, "title");
         let title = String.from(if (given.length > 0) given else this.blockTitle(b));
-        let host = this.host.view();
+        if (this.state.isMuted(block)) { return; }
         this.news.push(News {
             block: block,
-            // Another computer chooses the title, and it is not to pass for this one's.
-            title: if (host.length > 0) String.format($"{host}: {title}") else title,
+            title: this.titleOfNews(title.view()),
             text: String.from(textAt(message, "text")),
+            doing: Doing.Nothing,
         });
     }
 
@@ -68,11 +80,18 @@ impl App {
     fn tellNews(borrow mut this, ui: borrow Ui) {
         while (this.news.length > 0) {
             let one = this.news.remove(0);
-            if (!this.hasKeys(ui)) {
+            let away = !this.hasKeys(ui);
+            if (!away && this.shows(one.block)) { continue; }
+            let own = one.doing == Doing.Nothing;
+            let sounds = hasState(this.config.soundsFor.view(), one.doing);
+            let tells = own || hasState(this.config.noticesFor.view(), one.doing);
+            if (!own && (!(sounds || tells) || !this.mayTell())) { continue; }
+            if (sounds) { playSound(one.doing, round<f32>(this.config.soundVolume / 100.0)); }
+            if (!tells) { continue; }
+            if (away) {
                 if (this.config.notices) { tellSystem(one); }
                 continue;
             }
-            if (this.shows(one.block)) { continue; }
             let line = if (one.text.length > 0) String.format($"{one.title}: {one.text}") else one.title.clone();
             this.say(line.view());
         }
@@ -89,6 +108,7 @@ impl App {
         var next: u64 = 0;
         for (b in 0..this.state.blocks.length) {
             let one = borrow this.state.blocks[b];
+            if (this.state.isMuted(one.id)) { continue; }
             if (one.alert) {
                 next = one.id;
                 break;
@@ -118,12 +138,5 @@ impl App {
             if (this.state.blocks[b].unread) { color = c.accent; }
         }
         return color;
-    }
-
-    fn drawNews(borrow this, ui: borrow mut Ui, window: borrow rex_model.Tab) {
-        let color = this.newsColor(window);
-        if (color == 0) { return; }
-        ui.open(Style.box().w(Size.fixed(6.0)).h(Size.fixed(6.0)).rounded(Radius.Full).bg(color));
-        ui.close();
     }
 }

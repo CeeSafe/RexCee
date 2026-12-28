@@ -39,10 +39,12 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | state.watch | | the state as an event, now and with each change |
 | session.create | name, window (its name), and *start* | session, window, block |
 | session.rename, session.close | session; name | |
+| session.fold | session, on (the other way round if left out), others (the others in its place) | |
 | session.wait, window.wait | session, or window; for (milliseconds) | nothing, once it is gone; `late` when `for` was over first |
 | session.move | session, place (from 0, among the sessions) | |
 | window.create | session, name, focus, and *start* | session, window, block |
 | window.rename, window.focus, window.close, window.balance | window; name | |
+| window.mute | window, on (the other way round if left out) | |
 | window.move | window, session (else its own), place (from 0; else after all others) | |
 | window.float | window, focus, x, y, w, h, and *start* | session, window, block |
 | window.ratio | window, split, ratio | |
@@ -51,6 +53,8 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | block.float | block, on (else it changes) | |
 | block.place | block, x, y, w, h | |
 | block.notify | block, title, text | |
+| block.report | block, state (idle, working, blocked, error, done or clear), message, title, app, kind, id, progress | |
+| block.mark | block, unread (true if left out) | |
 | block.zoom | block, on (else it changes) | |
 | block.swap | block, with | |
 | block.move | block, beside, way, ratio | |
@@ -61,7 +65,7 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | block.write | block, text | |
 | block.capture | block, format | text, with the rows that scrolled away, a line for each that a program wrote; with the format `ansi` with its colours, but for a program that fills the screen |
 | block.status | block | columns, rows, kept (rows, with the past), seconds, fills (whether its program fills the screen), shown (by how many clients) |
-| block.wait | block; text, or quiet (milliseconds); for (milliseconds) | its exit status, once it ended; with text or quiet nothing, once it shows the text or wrote nothing for so long; `late` when `for` was over first |
+| block.wait | block; text, or state, quiet (milliseconds); for (milliseconds) | its exit status, once it ended; with text or quiet nothing, once it shows the text or wrote nothing for so long; `late` when `for` was over first |
 | block.show, block.hide | block | show sends what is on it, then its output |
 | block.size | block, columns, rows | |
 
@@ -85,3 +89,10 @@ With `keep-sessions` other than `nothing`, the server has the folder `<socket>.k
 the state and the terminals' sizes, written within 2 seconds of a change, and with `all` a file `b<number>` for each block, what it shows
 as text with colours, up to 2 MiB, written every 30 seconds at most and when the server ends. A server that starts takes the sessions over with
 their numbers, and starts a shell in each block's folder. What programs were started with, their words and variables, is not kept.
+
+## What programs say they are doing
+
+A block's `report` in the state has what its program says: `state`, and if given `kind`, `progress`, `app`, `title` and `message`. It comes
+from OSC 7501, the [Program Status Protocol](https://superlogical.com/rex/docs/build/program-status), revision 0.4, from `OSC 9 ; 4` until a
+report of the first kind came, or from `block.report`. Of several records of a block the state has the foremost: blocked before error, working,
+done and idle. It changes four times a second at most. What is done or failed goes when the user types there or marks it as read.

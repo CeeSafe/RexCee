@@ -37,6 +37,8 @@ enum Asking {
     Goal,
     /// The window that a block is to go to.
     Beside,
+    /// What the sidebar is to show.
+    Filter,
     /// The caret of the copy mode has the keys; and the next of keys that follow one another is waited for.
     Reading,
     Following,
@@ -85,6 +87,8 @@ struct App {
     keyed: u64;
     font: f32;
     sidebar: bool;
+    activity: bool;
+    byUrgency: bool;
     asking: Asking;
     field: [u8; 200];
     fieldLength: usize;
@@ -100,6 +104,10 @@ struct App {
     heldFrom: Vec2;
     heldArea: Area;
     news: Vector<News>;
+    /// When something was told outside of the window lately.
+    toldAt: Vector<u64>;
+    /// The number that the icon in the Dock has.
+    badge: u64;
     /// The session that the server was told of; null before the first time.
     told: u64?;
     notice: String;
@@ -182,6 +190,8 @@ impl App {
         keyed: 0,
         font: USUAL_FONT,
         sidebar: true,
+        activity: true,
+        byUrgency: true,
         asking: Asking.Nothing,
         field: [0u8; 200],
         fieldLength: 0,
@@ -195,6 +205,8 @@ impl App {
         heldFrom: Vec2 { x: 0.0, y: 0.0 },
         heldArea: Area { x: 0.0, y: 0.0, w: 1.0, h: 1.0 },
         news: Vector<News>.create(),
+        toldAt: Vector<u64>.create(),
+        badge: 0,
         told: null,
         notice: String.create(),
         noticeUntil: 0,
@@ -353,6 +365,7 @@ impl App {
 
     fn know(borrow mut this, state: State) {
         let before = this.shownSession() ?? 0;
+        this.hearReports(state);
         this.state = state;
         let first = !this.known;
         this.known = true;
@@ -603,7 +616,7 @@ impl App {
             "host-next" => { this.stepHost(); }
             "quick" => { this.turnsQuick = true; }
             "reconnect" => { this.connectNow(); }
-            _ => { this.performPlace(name); }
+            _ => { if (!this.performActivity(name)) { this.performPlace(name); } }
         }
     }
 
@@ -643,6 +656,8 @@ impl App {
         if (first || config.fontSize != this.config.fontSize) { this.font = config.fontSize; }
         if (first || config.sidebar != this.config.sidebar) { this.sidebar = config.sidebar; }
         if (this.isQuick) { this.sidebar = false; }
+        if (first || config.activity != this.config.activity) { this.activity = config.activity; }
+        if (first || config.byUrgency != this.config.byUrgency) { this.byUrgency = config.byUrgency; }
         this.config = config;
         this.fileText = configText();
         this.keysChanged = true;
@@ -708,6 +723,7 @@ impl WindowApp for App {
         this.keys(mut ui);
         this.tellShown(ui);
         this.tellNews(ui);
+        this.countNews();
         this.watchFile(ui);
         this.draw(mut ui, metrics);
         if (this.line.flush()) { ui.requestFrameAfter(0.01); }

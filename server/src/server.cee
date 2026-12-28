@@ -23,6 +23,8 @@ const UNDO_MS: u64 = 15000;
 const SETTLE_MS: u64 = 1500;
 /// Programs do not get more notices through than one in this time.
 const NOTICE_MS: u64 = 300;
+/// How often at most a block's report changes for all to see: a program can tell one with every byte.
+const REPORT_MS: u64 = 250;
 
 /// A block's program and terminal.
 struct Runner {
@@ -44,6 +46,11 @@ struct Runner {
     /// The terminal's version that is in its file, and when that was written.
     kept: u64;
     keptAt: u64;
+    records: Records;
+    /// When the state may have its next report.
+    reportDue: u64;
+    /// The user marked it as unread, and still has it before them.
+    marked: bool;
 }
 
 struct Client {
@@ -74,6 +81,8 @@ enum Awaited {
     /// That the window, or the session, of this number is gone.
     Window(u64),
     Session(u64),
+    /// That its program says it does this.
+    Report(Doing),
 }
 
 /// A client that waits for a program.
@@ -256,9 +265,10 @@ impl Server {
         for (i in 0..known) {
             if (waits.reads(this.clients[i].place)) { this.hearClient(i); }
         }
+        this.markSeen();
+        this.takeReports();
         // What a client closed just now, another may wait for.
         this.answerWaiters();
-        this.markSeen();
         this.tellState();
         this.serveClients();
     }
@@ -362,13 +372,43 @@ impl Server {
         let rang = bells != this.runners[i].bells;
         this.runners[i].bells = bells;
         let notices = this.runners[i].notices.feed(bytes);
-        for (one in notices[..]) { this.tellNotice(i, one.title.view(), one.text.view()); }
+        for (one in notices[..]) {
+            match (one) {
+                Told.Notice(told) => { this.tellNotice(i, told.title.view(), told.text.view()); }
+                Told.Report(body) => { this.runners[i].records.take(body.view()); }
+                Told.Progress(rest) => { this.runners[i].records.takeProgress(rest.view()); }
+                Told.Asks => { this.runners[i].unsent.extend(UNDERSTOOD.bytes()); }
+                Told.Prompt => { this.runners[i].records.stopped(); }
+                Told.Reset => { this.runners[i].records.reset(); }
+            }
+        }
         let at = this.state.blockAt(block) ?? { return; };
         if (now < this.runners[i].settled && !rang) { return; }
         if (this.isSeen(block)) { return; }
         if (!this.state.blocks[at].unread || (rang && !this.state.blocks[at].alert)) {
             this.state.blocks[at].unread = true;
             this.state.blocks[at].alert = this.state.blocks[at].alert || rang;
+            this.state.touch();
+        }
+    }
+
+    /// Has the state tell what the programs say they are doing.
+    fn takeReports(borrow mut this) {
+        let now = Timer.now();
+        for (i in 0..this.runners.length) {
+            if (!this.runners[i].records.changed || now < this.runners[i].reportDue) { continue; }
+            this.runners[i].records.changed = false;
+            let at = this.state.blockAt(this.runners[i].block) ?? { continue; };
+            let report = this.runners[i].records.foremost();
+            if (report == this.state.blocks[at].report) { continue; }
+            this.runners[i].reportDue = now + REPORT_MS;
+            if (report.doing != this.state.blocks[at].report.doing && report.doing.calls() && !this.isSeen(
+                this.runners[i].block,
+            )) {
+                this.state.blocks[at].unread = true;
+                this.state.blocks[at].alert = true;
+            }
+            this.state.blocks[at].report = report;
             this.state.touch();
         }
     }
@@ -406,7 +446,12 @@ impl Server {
     fn markSeen(borrow mut this) {
         for (b in 0..this.state.blocks.length) {
             if (!this.state.blocks[b].unread && !this.state.blocks[b].alert) { continue; }
-            if (!this.isSeen(this.state.blocks[b].id)) { continue; }
+            let runner = this.runnerOf(this.state.blocks[b].id);
+            if (!this.isSeen(this.state.blocks[b].id)) {
+                if (runner is Some(r)) { this.runners[r].marked = false; }
+                continue;
+            }
+            if (runner is Some(r)) { if (this.runners[r].marked) { continue; } }
             this.state.blocks[b].unread = false;
             this.state.blocks[b].alert = false;
             this.state.touch();
@@ -466,6 +511,11 @@ impl Server {
             var gone = false;
             if (this.waiters[k].what is Awaited.Window(id)) { gone = this.state.windowAt(id).isNull(); }
             if (this.waiters[k].what is Awaited.Session(id)) { gone = this.state.sessionAt(id).isNull(); }
+            if (this.waiters[k].what is Awaited.Report(doing)) {
+                if (this.state.blockAt(this.waiters[k].block) is Some(at)) {
+                    gone = this.state.blocks[at].report.doing == doing;
+                }
+            }
             let late = this.waiters[k].until != 0 && now >= this.waiters[k].until;
             if (!quiet && !gone && !late) {
                 k += 1;
@@ -575,6 +625,7 @@ impl Server {
             }
             let failedSoon = status != 0 && Timer.now() < this.runners[i].started + SOON_MS;
             if (this.runners[i].keep || failedSoon) {
+                this.runners[i].records.stopped();
                 if (this.state.blockAt(block) is Some(at)) {
                     this.state.blocks[at].running = false;
                     this.state.blocks[at].exit = status;
@@ -737,6 +788,9 @@ impl Server {
             noticed: 0,
             kept: 0,
             keptAt: Timer.now(),
+            records: Records.create(),
+            reportDue: 0,
+            marked: false,
         });
         return true;
     }
@@ -769,6 +823,7 @@ impl Server {
                 FrameKind.Input => {
                     if (this.clients[i].onlyWatches) { continue; }
                     this.clients[i].used = Timer.now();
+                    if (this.runnerOf(frame.block) is Some(r)) { this.runners[r].records.seen(); }
                     this.typeInto(frame.block, frame.bytes[..]);
                 }
                 FrameKind.Output => {}

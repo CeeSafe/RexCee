@@ -6,6 +6,20 @@ struct Notice {
     text: String;
 }
 
+/// What programs tell beside what they show.
+enum Told {
+    Notice(Notice),
+    /// What they are doing: the body of an `OSC 7501`, and of an `OSC 9 ; 4`.
+    Report(String),
+    Progress(String),
+    /// Whether such reports are understood.
+    Asks,
+    /// A shell shows its prompt.
+    Prompt,
+    /// The terminal is reset.
+    Reset,
+}
+
 /// The longest notice; what is longer is no notice.
 const MOST_NOTICE: usize = 4096;
 
@@ -27,19 +41,20 @@ impl Notices {
     fn create() -> Notices => Notices { reading: Reading.Nothing, held: Vector<u8>.create() };
 
     /// Reads on, wherever the bytes were cut.
-    fn feed(borrow mut this, bytes: Slice<u8>) -> Vector<Notice> {
-        var found = Vector<Notice>.create();
+    fn feed(borrow mut this, bytes: Slice<u8>) -> Vector<Told> {
+        var found = Vector<Told>.create();
         for (b in bytes) {
             match (this.reading) {
                 Reading.Nothing => { if (b == 0x1B) { this.reading = Reading.Escape; } }
                 Reading.Escape => {
                     this.held.clear();
+                    if (b == 'c') { found.push(Told.Reset); }
                     this.reading =
                         if (b == ']') Reading.Command else if (b == 0x1B) Reading.Escape else Reading.Nothing;
                 }
                 Reading.Command => {
                     if (b == 0x07) {
-                        if (noticeIn(this.held[..]) is Some(one)) { found.push(one); }
+                        if (toldIn(this.held[..]) is Some(one)) { found.push(one); }
                         this.reading = Reading.Nothing;
                     } else if (b == 0x1B) {
                         this.reading = Reading.CommandEscape;
@@ -50,7 +65,7 @@ impl Notices {
                     }
                 }
                 Reading.CommandEscape => {
-                    if (b == '\\') { if (noticeIn(this.held[..]) is Some(one)) { found.push(one); } }
+                    if (b == '\\') { if (toldIn(this.held[..]) is Some(one)) { found.push(one); } }
                     this.held.clear();
                     this.reading = if (b == ']') Reading.Command else Reading.Nothing;
                 }
@@ -60,8 +75,19 @@ impl Notices {
     }
 }
 
-fn noticeIn(bytes: Slice<u8>) -> Notice? {
+fn toldIn(bytes: Slice<u8>) -> Told? {
     if (bytes.length >= MOST_NOTICE) { return null; }
+    let whole = StringView.fromUtf8(bytes) ?? { return null; };
+    if (whole.startsWith("7501;")) {
+        let body = whole["7501;".length..].trim();
+        return Some(if (body == "?") Told.Asks else Told.Report(String.from(body)));
+    }
+    if (whole.startsWith("9;4;")) { return Some(Told.Progress(String.from(whole["9;4;".length..]))); }
+    if (whole == "133;A" || whole.startsWith("133;A;")) { return Some(Told.Prompt); }
+    return match (noticeIn(bytes)) { Some(one) => Some(Told.Notice(one)), null => null };
+}
+
+fn noticeIn(bytes: Slice<u8>) -> Notice? {
     let whole = StringView.fromUtf8(bytes) ?? { return null; };
     if (whole.startsWith("777;notify;")) {
         let rest = whole["777;notify;".length..];

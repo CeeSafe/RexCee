@@ -976,3 +976,14 @@ public fn frontWindowOf(program: StringView, title: StringView) -> bool {
     }
     return true;
 }
+
+/// One of the system's sounds, by the number of its kind of message.
+/// Safety: MessageBeep takes a number, and plays by itself.
+public fn playWindows(kind: u32) {
+    if (cfg("target.windows")) {
+        let call = loaded("user32.dll", "MessageBeep");
+        if (call == 0) { return; }
+        let beep = call as extern "C" fn(u32) -> i32;
+        unsafe { beep(kind); }
+    }
+}

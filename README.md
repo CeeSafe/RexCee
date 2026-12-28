@@ -136,6 +136,23 @@ is. `tray = off` in the configuration does without it.
 `rexcee config check` tells what is wrong, with its line; `rexcee config reload` has the server and every window read it again. A
 wrong line is passed over, and the others count. `rexcee keys` lists the commands and their keys.
 
+### What programs are doing
+
+Programs can say that they are working, wait for you, failed or are done, with the
+[Program Status Protocol](https://superlogical.com/rex/docs/build/program-status) (OSC 7501); several coding agents and tools do. The sidebar lists
+them, the most urgent first, and each window has a sign: `…`, `?`, `!` or `✓`. A script says it with `rexcee report`:
+
+```sh
+rexcee report working "Syncing photos" --progress 40
+rsync -a ~/Photos backup:/photos && rexcee report done "Photos synced" || rexcee report error "rsync failed"
+rexcee activity                                 # the list, also with --json
+rexcee wait -b tests --state done --for 10m     # wait for what a program says
+rexcee mute tests                               # hear nothing of that window; --off to hear it again
+```
+
+`notices-for`, `sounds-for` and `badge-for` choose for which states you get a notification, a sound and a number in the Dock. "Filter Sidebar"
+finds windows by name or folder, a click on the arrow folds a session, and `windows-in` lists windows in the tabs, the sidebar or both.
+
 ### After a restart
 
 When the server starts again, after `rexcee server stop`, an update or a restart of the computer, its sessions come back: windows, layout,

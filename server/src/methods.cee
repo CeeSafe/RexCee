@@ -177,6 +177,23 @@ impl Server {
                 this.state.touch();
                 return done();
             }
+            "session.fold" => {
+                let at = this.state.sessionAt(
+                    numberAt(params, "session") ?? 0,
+                ) ?? { return refused("no such session"); };
+                let asked = match (params.get("on")) { Some(v) => v.asBool(), null => null };
+                let others = flagAt(params, "others");
+                // Without a word on it, it is the other way round: of several, folded if one is not.
+                var open = false;
+                for (s in 0..this.state.sessions.length) {
+                    if ((s != at) == others && !this.state.sessions[s].folded) { open = true; }
+                }
+                for (s in 0..this.state.sessions.length) {
+                    if ((s != at) == others) { this.state.sessions[s].folded = asked ?? open; }
+                }
+                this.state.touch();
+                return done();
+            }
             "session.move" => {
                 let place = truncate<usize>(numberAt(params, "place") ?? 0);
                 return if (this.state.moveSession(
@@ -193,6 +210,13 @@ impl Server {
             "window.rename" => {
                 let at = this.state.windowAt(numberAt(params, "window") ?? 0) ?? { return refused("no such window"); };
                 this.state.sessions[at.session].windows[at.window].label = String.from(textAt(params, "name"));
+                this.state.touch();
+                return done();
+            }
+            "window.mute" => {
+                let at = this.state.windowAt(numberAt(params, "window") ?? 0) ?? { return refused("no such window"); };
+                let window = borrow mut this.state.sessions[at.session].windows[at.window];
+                window.muted = match (params.get("on")) { Some(v) => v.asBool(), null => null } ?? !window.muted;
                 this.state.touch();
                 return done();
             }
@@ -320,6 +344,35 @@ impl Server {
                 let area = areaAt(params) ?? { return refused("x, y, w and h are parts of the window"); };
                 return if (this.state.placeFloating(block, area)) done() else refused("it does not float");
             }
+            "block.report" => {
+                var report = Report.none();
+                report.title = lineOf(textAt(params, "title")) ?? { return refused("a title is one line"); };
+                report.message = lineOf(textAt(params, "message")) ?? { return refused("a message is one line"); };
+                if (report.title.length > MOST_TITLE || report.message.length > MOST_MESSAGE) {
+                    return refused("it is too long");
+                }
+                report.kind = String.from(textAt(params, "kind"));
+                report.app = String.from(textAt(params, "app"));
+                report.percent = match (numberAt(params, "progress")) {
+                    Some(n) => truncate<i64>(n.min(101)),
+                    null => -1,
+                };
+                return if (this.runners[i].records.apply(
+                    textAt(params, "id"), textAt(params, "state"), report,
+                )) done() else refused("no such state, or no such id");
+            }
+            "block.mark" => {
+                let at = this.state.blockAt(block) ?? { return refused("no such block"); };
+                let unread = match (params.get("unread")) { Some(v) => v.asBool() ?? true, null => true };
+                this.runners[i].marked = unread;
+                this.state.blocks[at].unread = unread;
+                if (!unread) {
+                    this.state.blocks[at].alert = false;
+                    this.runners[i].records.seen();
+                }
+                this.state.touch();
+                return done();
+            }
             "block.notify" => {
                 this.tellNotice(i, textAt(params, "title"), textAt(params, "text"));
                 return done();
@@ -360,7 +413,14 @@ impl Server {
                 } else if (numberAt(params, "quiet") is Some(time)) {
                     what = Awaited.Quiet(time);
                 }
+                if (params.get("state").isSome()) {
+                    let doing = Doing.parse(textAt(params, "state")) ?? { return refused("no such state"); };
+                    let at = this.state.blockAt(block) ?? { return refused("no such block"); };
+                    if (this.state.blocks[at].report.doing == doing) { return done(); }
+                    what = Awaited.Report(doing);
+                }
                 if (this.runners[i].over) {
+                    if (what is Awaited.Report(_)) { return refused("its program ended"); }
                     // One that is kept, and ended long ago.
                     if (what is Awaited.Text(_)) { return refused("its program ended"); }
                     if (what is Awaited.Quiet(_)) { return done(); }

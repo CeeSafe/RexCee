@@ -128,6 +128,25 @@ is "much output comes whole" line19999 "$("$bin" -H far capture -b much --trim |
 pid=$("$bin" server status | sed 's/.*"process":\([0-9]*\).*/\1/')
 sleep 1; echo "     processor time after a second of rest: $(ps -o time= -p "$pid"), memory $(ps -o rss= -p "$pid") KB"
 "$bin" close work; is "nothing is left" "" "$("$bin" ls)"
+# What programs say of their state.
+"$bin" new -n tasks >/dev/null; busy=$("$bin" run -s tasks -n busy --no-focus -- sh -c 'printf "\033]7501;state=working:app=brew:progress=40:msg=SW5zdGFsbGluZyB1cGRhdGVz\033\\"; read x; printf "\033]7501;state=blocked:kind=auth\007"; read x; printf "\033]7501;state=done\007"; exec cat')
+says() { "$bin" activity | grep "^$1 " | sed 's/  */ /g'; }
+"$bin" wait -b "$busy" --state working --for 5s; is "a program tells that it works" "$busy working brew Installing updates 40%" "$(says "$busy")"
+"$bin" send -b "$busy" --enter go; "$bin" wait -b "$busy" --state blocked --for 5s; is "and that it waits" 0 $?
+is "for a login" 1 "$(says "$busy" | grep -c 'Waits for a login')"
+"$bin" wait -b "$busy" --state error --for 300ms; is "a state that does not come is late" 124 $?
+"$bin" mute "$busy"; is "a muted window is not in the list" "" "$(says "$busy")"
+"$bin" mute "$busy" --off
+"$bin" send -b "$busy" --enter go; "$bin" wait -b "$busy" --state done --for 5s; is "what is done" 0 $?
+"$bin" mark -b "$busy" --read; sleep 0.6; is "goes once it is read" "" "$(says "$busy")"
+"$bin" mark -b "$busy"; is "a block is marked as unread" 1 "$("$bin" ls | grep -c "$busy .*unread")"
+"$bin" report -b "$busy" working "By hand" --progress 7; "$bin" wait -b "$busy" --state working --for 5s
+is "the command line tells it too" "$busy working cat By hand 7%" "$(says "$busy")"
+"$bin" report -b "$busy" blocked --id a/b --app deploy; "$bin" wait -b "$busy" --state blocked --for 5s; is "one of several that waits comes first" "$busy blocked deploy Waits for you" "$(says "$busy")"
+"$bin" report -b "$busy" clear; sleep 0.6; is "all are cleared" "" "$(says "$busy")"
+"$bin" report -b "$busy" working "$(printf 'two\nlines')" 2>/dev/null; is "a message is one line" 1 $?
+asks=$("$bin" run -s tasks -n asks --no-focus --keep-open -- sh -c 'stty raw -echo; printf "\033]7501;?\033\\"; dd bs=1 count=20 2>/dev/null | od -c | head -2; stty sane'); "$bin" wait -b "$asks" --text "7   5   0   1   ;   ?" --for 5s; is "a program that asks is answered" 0 $?
+"$bin" close tasks
 "$bin" server stop >/dev/null; sleep 0.3
 kill -0 "$pid" 2>/dev/null; is "the server ended" 1 $?
 exit $failed

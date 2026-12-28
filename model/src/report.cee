@@ -1,0 +1,126 @@
+// What a program tells of what it is doing: the Program Status Protocol, OSC 7501, revision 0.4.
+
+import json;
+
+@derive(Equal)
+public enum Doing {
+    /// It told nothing.
+    Nothing,
+    Idle,
+    Working,
+    /// It cannot go on without the user.
+    Blocked,
+    Failed,
+    Done,
+}
+
+impl Doing {
+    /// By the protocol's word.
+    public fn parse(word: StringView) -> Doing? => match (word) {
+        "idle" => Some(Doing.Idle),
+        "working" => Some(Doing.Working),
+        "blocked" => Some(Doing.Blocked),
+        "error" => Some(Doing.Failed),
+        "done" => Some(Doing.Done),
+        _ => null,
+    };
+
+    public fn word(this) -> StringView<static> => match (this) {
+        Doing.Nothing => "",
+        Doing.Idle => "idle",
+        Doing.Working => "working",
+        Doing.Blocked => "blocked",
+        Doing.Failed => "error",
+        Doing.Done => "done",
+    };
+
+    /// The higher, the more it matters to the user.
+    public fn weight(this) -> u32 => match (this) {
+        Doing.Nothing => 0,
+        Doing.Idle => 1,
+        Doing.Done => 2,
+        Doing.Working => 3,
+        Doing.Failed => 4,
+        Doing.Blocked => 5,
+    };
+
+    /// The user has to know: it waits for them, or it is over.
+    public fn calls(this) -> bool => this == Doing.Blocked || this == Doing.Failed || this == Doing.Done;
+}
+
+@derive(Equal)
+public struct Report {
+    public doing: Doing;
+    /// What it waits for: permission, question or auth; else "".
+    public kind: String;
+    /// How far it is, from 0 to 100; -1 when it does not say.
+    public percent: i64;
+    /// The program's short name, and what this part of it is called.
+    public app: String;
+    public title: String;
+    public message: String;
+}
+
+impl Report {
+    public fn none() -> Report => Report {
+        doing: Doing.Nothing, kind: String.create(), percent: -1, app: String.create(),
+        title: String.create(), message: String.create(),
+    };
+
+    public fn copy(borrow this) -> Report => Report {
+        doing: this.doing, kind: this.kind.clone(), percent: this.percent, app: this.app.clone(),
+        title: this.title.clone(), message: this.message.clone(),
+    };
+
+    public fn toJson(borrow this) -> JsonValue {
+        var out = JsonValue.object();
+        out.insert("state", JsonValue.string(this.doing.word()));
+        if (this.kind.length > 0) { out.insert("kind", JsonValue.string(this.kind.view())); }
+        if (this.percent >= 0) { out.insert("progress", JsonValue.fromI64(this.percent)); }
+        if (this.app.length > 0) { out.insert("app", JsonValue.string(this.app.view())); }
+        if (this.title.length > 0) { out.insert("title", JsonValue.string(this.title.view())); }
+        if (this.message.length > 0) { out.insert("message", JsonValue.string(this.message.view())); }
+        return out;
+    }
+
+    /// Of a state that this version does not know nothing is known.
+    public fn fromJson(value: borrow JsonValue) -> Report {
+        var out = Report.none();
+        out.doing = Doing.parse(textAt(value, "state")) ?? { return out; };
+        out.kind = String.from(textAt(value, "kind"));
+        out.percent = match (value.get("progress")) { Some(v) => (v.asI64() ?? -1).max(-1).min(100), null => -1 };
+        out.app = String.from(textAt(value, "app"));
+        out.title = String.from(textAt(value, "title"));
+        out.message = String.from(textAt(value, "message"));
+        return out;
+    }
+
+    /// One line for the user: what it says, or else what it does.
+    public fn line(borrow this) -> String {
+        var out = String.create();
+        if (this.title.length > 0) {
+            out.append(this.title.view());
+            out.append(": ");
+        }
+        if (this.message.length > 0) {
+            out.append(this.message.view());
+        } else {
+            out.append(match (this.doing) {
+                Doing.Nothing => "",
+                Doing.Idle => "Idle",
+                Doing.Working => "Working",
+                Doing.Blocked =>
+                    if (this.kind.view() == "auth") "Waits for a login"
+                        else if (this.kind.view() == "permission") "Asks for permission"
+                        else "Waits for you",
+                Doing.Failed => "Failed",
+                Doing.Done => "Done",
+            });
+        }
+        if (this.percent >= 0) {
+            let percent = this.percent;
+            out.append(String.format($" {percent}%").view());
+        }
+        return out;
+    }
+}

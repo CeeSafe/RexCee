@@ -50,7 +50,7 @@ impl App {
         // Before a terminal draws, which would have the keys of this frame else.
         if (this.fieldFocus && this.asking == Asking.Reading) { ui.setFocus(hashId("reading")); }
         if (this.fieldFocus && this.asking == Asking.Following) { ui.setFocus(hashId("following")); }
-        if (this.sidebar) { this.drawSide(mut ui); }
+        if (this.sidebar) { this.drawSide(mut ui, metrics); }
         ui.open(Style.column().w(Size.grow()).h(Size.grow()));
         this.drawTabs(mut ui);
         this.drawBlocks(mut ui, metrics);
@@ -62,7 +62,7 @@ impl App {
             this.drawReading(mut ui);
         } else if (this.asking == Asking.Following) {
             this.drawFollowing(mut ui);
-        } else if (this.asking != Asking.Nothing) {
+        } else if (this.asking != Asking.Nothing && this.asking != Asking.Filter) {
             this.drawField(mut ui, metrics);
         }
         ui.close();
@@ -82,8 +82,9 @@ impl App {
             else "shell";
     }
 
-    fn drawSide(borrow mut this, ui: borrow mut Ui) {
+    fn drawSide(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         let c = this.colors;
+        var fold: u64 = 0;
         var to: u64 = 0;
         var toWindow: u64 = 0;
         ui.open(
@@ -93,20 +94,45 @@ impl App {
                 .clip(),
         );
         this.drawHosts(mut ui);
+        if (this.asking == Asking.Filter) { this.drawFilter(mut ui, metrics); }
+        let filters = this.asking == Asking.Filter && this.fieldLength > 0;
+        let lists = this.config.windowsIn != WindowsIn.Tabs || filters;
+        ui.open(Style.column().id("side-sessions").w(Size.grow()).h(Size.grow()).gap(2.0).clip());
         for (s in 0..this.state.sessions.length) {
             let session = borrow this.state.sessions[s];
+            var some = !filters;
+            for (w in 0..session.windows.length) { if (filters && this.passes(s, w)) { some = true; } }
+            if (!some) { continue; }
+            let folds = session.folded && !filters;
             let shown = session.id == this.session;
             let id = session.id;
             let name = String.format($"session-{id}");
             ui.open(
-                Style.row().id(name.view()).w(Size.grow()).h(Size.fixed(28.0)).px(8.0).rounded(Radius.Md)
+                Style.row().id(name.view()).w(Size.grow()).h(Size.fixed(28.0)).px(8.0).gap(4.0).rounded(Radius.Md)
                     .alignXY(AxisAlign.Start, AxisAlign.Center).hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
             );
+            let arrow = String.format($"session-fold-{id}");
+            if (lists) {
+                ui.open(
+                    Style.box().id(arrow.view()).w(Size.fixed(16.0)).h(Size.fixed(16.0)).center().rounded(Radius.Sm)
+                        .hover(Style.of().bg(c.edge)),
+                );
+                ui.label(if (folds) "▸" else "▾", look(11.0, c.quiet));
+                ui.close();
+                let _ = ui.access(
+                    hashId(arrow.view()),
+                    AccessRole.Button,
+                    if (folds) "Unfold".bytes() else "Fold".bytes(),
+                );
+            }
             ui.label(session.label.view(), look(13.0, if (shown) c.ink else c.quiet).bold());
+            if (folds || !lists) { this.drawFolded(mut ui, session); }
             ui.close();
             let _ = ui.access(hashId(name.view()), AccessRole.Button, session.label.view().bytes());
-            if (ui.clicked(name.view())) { to = id; }
+            if (lists && ui.clicked(arrow.view())) { fold = id; } else if (ui.clicked(name.view())) { to = id; }
+            if (folds || !lists) { continue; }
             for (w in 0..session.windows.length) {
+                if (!this.passes(s, w)) { continue; }
                 let window = borrow session.windows[w];
                 let active = shown && window.id == session.active;
                 let number = window.id;
@@ -134,6 +160,11 @@ impl App {
         }
         let new = this.known && plainButton(mut ui, this.colors, "side-new", "+ New Session");
         ui.close();
+        let active = if (this.activity) this.drawActivity(mut ui) else 0;
+        ui.close();
+        if (fold != 0) { this.line.ask("session.fold", sessionParams(fold)); }
+        if (active != 0) { this.showBlock(active); }
+        if ((to != 0 || active != 0) && this.asking == Asking.Filter) { this.closeField(); }
         if (to != 0) {
             this.session = to;
             this.keyed = 0;
@@ -153,7 +184,12 @@ impl App {
             ).bg(c.side).borderB(1.0, c.edge).px(6.0).gap(4.0)
                 .alignXY(AxisAlign.Start, AxisAlign.Center).clip(),
         );
-        if (this.shownSession() is Some(s)) {
+        let hidden = this.config.windowsIn == WindowsIn.Sidebar && this.sidebar;
+        if (hidden) {
+            if (this.shownWindow() is Some(at)) {
+                ui.label(this.windowTitle(this.state.sessions[at.session].windows[at.window]), look(13.0, c.quiet));
+            }
+        } else if (this.shownSession() is Some(s)) {
             for (w in 0..this.state.sessions[s].windows.length) {
                 let window = borrow this.state.sessions[s].windows[w];
                 let active = window.id == this.state.sessions[s].active;
@@ -492,7 +528,9 @@ impl App {
         if (now >= this.noticeUntil) { return; }
         ui.requestFrameAfter(round<f64>(this.noticeUntil - now) / 1000.0);
         ui.open(
-            Style.row().id("notice").absolute().left(16.0).top(ui.screenSize().h - 52.0).z(60).bg(c.raised)
+            Style.row().id("notice").absolute().left(
+                if (this.sidebar) SIDE_WIDTH + 16.0 else 16.0,
+            ).top(ui.screenSize().h - 52.0).z(60).bg(c.raised)
                 .border(1.0, c.alarm).rounded(Radius.Md).px(14.0).py(8.0),
         );
         ui.label(this.notice.view(), look(13.0, c.ink));

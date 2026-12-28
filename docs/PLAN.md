@@ -38,6 +38,7 @@ github.com/CeeSafe.
 | 16 | Copy mode; keys that follow one another; modes | done; not tried with a real keyboard |
 | 17 | More on the command line: place, inspect, clients, open, the log, steps in one call, captures with colours | done |
 | 18 | Sessions come back after a restart of the server | done; not tried: a restart of the computer |
+| 19 | Activity: what programs say they are doing | done; not tried: the sounds by ear, the number in a real Dock |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.

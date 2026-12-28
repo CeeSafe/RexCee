@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 83;
+public const COMMANDS: usize = 90;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -100,5 +100,12 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("copy", "Copy from Block", "", ""),
     command("paste", "Paste into Block", "", ""),
     command("full-screen", "Full Screen On or Off", "cmd-ctrl-f", ""),
+    command("activity", "Show or Hide Activity", "", ""),
+    command("activity-order", "Activity by Urgency or by Session", "", ""),
+    command("filter", "Filter Sidebar", "cmd-shift-f", "ctrl-shift-y"),
+    command("window-mute", "Mute Window or Hear It Again", "", ""),
+    command("block-unread", "Mark Block as Unread", "", ""),
+    command("session-fold", "Fold or Unfold Session", "", ""),
+    command("sessions-fold", "Fold or Unfold Other Sessions", "", ""),
     command("config-path", "Copy Configuration's Path", "", ""),
 ];

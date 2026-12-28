@@ -60,6 +60,7 @@ impl App {
                         block: 0,
                         title: String.from(if (title.length > 0) title else "This computer"),
                         text: String.from(textAt(message, "text")),
+                        doing: Doing.Nothing,
                     });
                 }
                 _ => {}

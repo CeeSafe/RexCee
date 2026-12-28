@@ -44,11 +44,13 @@ fn wordsAreQuotedForShells() -> Result<void, TestFailure> {
 fn told(notices: borrow mut Notices, text: StringView) -> String {
     var out = String.create();
     let all = notices.feed(text.bytes());
-    for (one in all[..]) {
+    for (each in all[..]) {
+        if (each is Told.Notice(one)) {
         out.append(one.title.view());
         out.append("|");
         out.append(one.text.view());
         out.append("\n");
+        }
     }
     return out;
 }
@@ -80,4 +82,45 @@ fn onlyASoundStateComesBack() -> Result<void, TestFailure> {
     Check.isTrue(back.newBlock("", "/") > second.max(session), "numbers go on")?;
     let _ = state.newSession("empty");
     return Check.isTrue(soundState(state.toJson()).isNull(), "a session without a window");
+}
+
+@test
+fn reportsReplaceEachOther() -> Result<void, TestFailure> {
+    var r = Records.create();
+    r.take("state=working:app=brew:msg=SW5zdGFsbGluZyB1cGRhdGVz:new=x");
+    Check.equalText(r.foremost().line().view(), "Installing updates")?;
+    r.take("state=blocked:id=a/b:kind=auth:progress=40");
+    let first = r.foremost();
+    Check.isTrue(first.doing == Doing.Blocked && first.app.view() == "brew" && first.percent == 40, "the child waits")?;
+    Check.equalText(first.line().view(), "Waits for a login 40%")?;
+    // Nothing of these is taken.
+    for (bad in ["state=flying", "msg=QQ==", "state=done:id=a//b", "state=done:id=a:msg=A", "state=done:msg=Cg==", "state=done:msg=QQQQQ"]) {
+        r.take(bad);
+    }
+    Check.isTrue(r.all.length == 2 && r.foremost() == first, "bad ones are dropped")?;
+    r.take("state=clear:id=a");
+    Check.isTrue(r.foremost().doing == Doing.Working, "clearing takes what is below")?;
+    r.take("state=done");
+    r.stopped();
+    Check.isTrue(r.foremost().doing == Doing.Done && r.foremost().app.length == 0, "done outlives a prompt")?;
+    r.takeProgress("1;50");
+    Check.isTrue(r.foremost().doing == Doing.Done, "a bar does not count after a report")?;
+    r.seen();
+    Check.isTrue(r.all.length == 0, "until it is seen")?;
+    for (i in 0..300) { r.take(String.format($"state=working:id=n{i}").view()); }
+    return Check.isTrue(r.all.length == MOST_RECORDS, "there is an end");
+}
+
+@test
+fn reportsAreFoundInWhatIsWritten() -> Result<void, TestFailure> {
+    var n = Notices.create();
+    var found = n.feed("a\u{1B}]7501;?\u{1B}\\b\u{1B}]7501;state=do".bytes());
+    Check.isTrue(found.length == 1 && found[0] is Told.Asks, "it asks")?;
+    found = n.feed("ne\u{7}\u{1B}]9;4;1;20\u{7}\u{1B}]133;A\u{7}\u{1B}c\u{1B}]9;hello\u{7}".bytes());
+    Check.equalU64(found.length as u64, 5)?;
+    return Check.isTrue(
+        found[0] is Told.Report(_) && found[1] is Told.Progress(_) && found[2] is Told.Prompt && found[3] is Told.Reset &&
+            found[4] is Told.Notice(_),
+        "in their order",
+    );
 }

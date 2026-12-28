@@ -27,6 +27,8 @@ public struct Tab {
     public focused: u64;
     /// The block that fills the window, or 0.
     public zoomed: u64;
+    /// The user wants to hear nothing of its programs.
+    public muted: bool;
 }
 
 impl Tab {
@@ -37,6 +39,7 @@ impl Tab {
         floats: Vector<Floating>.create(),
         focused: 0,
         zoomed: 0,
+        muted: false,
     };
 
     fn copy(borrow this) -> Tab {
@@ -44,6 +47,7 @@ impl Tab {
         for (i in 0..this.floats.length) { out.floats.push(this.floats[i]); }
         out.focused = this.focused;
         out.zoomed = this.zoomed;
+        out.muted = this.muted;
         return out;
     }
 
@@ -95,6 +99,8 @@ public struct Session {
     public windows: Vector<Tab>;
     /// The active window's number.
     public active: u64;
+    /// Lists show its name alone.
+    public folded: bool;
 }
 
 public struct Block {
@@ -110,6 +116,8 @@ public struct Block {
     public unread: bool;
     /// It asked for attention since then: with the bell, or with a notice.
     public alert: bool;
+    /// What its program says it is doing.
+    public report: Report;
 }
 
 const HELD: u64 = 0xFFFFFFFFFFFFFFFF;
@@ -200,6 +208,7 @@ public struct State {
             exit: 0,
             unread: false,
             alert: false,
+            report: Report.none(),
         });
         return id;
     }
@@ -209,7 +218,7 @@ public struct State {
         let id = this.number();
         var name = String.from(label);
         if (label.length == 0) { name = String.format($"session-{id}"); }
-        this.sessions.push(Session { id: id, label: name, windows: Vector<Tab>.create(), active: 0 });
+        this.sessions.push(Session { id: id, label: name, windows: Vector<Tab>.create(), active: 0, folded: false });
         this.touch();
         return id;
     }
@@ -403,6 +412,32 @@ public struct State {
         return true;
     }
 
+    /// Whether the user wants to hear nothing of a block.
+    public fn isMuted(borrow this, block: u64) -> bool {
+        let spot = this.spotOf(block) ?? { return false; };
+        return this.sessions[spot.session].windows[spot.window].muted;
+    }
+
+    /// The blocks whose programs say what they are doing, but for muted ones: the most urgent first, or as the sessions have them.
+    public fn activity(borrow this, byUrgency: bool) -> Vector<u64> {
+        var out = Vector<u64>.create();
+        var weights = Vector<u32>.create();
+        for (s in 0..this.sessions.length) {
+            for (w in 0..this.sessions[s].windows.length) {
+                if (this.sessions[s].windows[w].muted) { continue; }
+                for (id in this.sessions[s].windows[w].blocks()[..]) {
+                    let weight = this.blocks[this.blockAt(id) ?? { continue; }].report.doing.weight();
+                    if (weight == 0) { continue; }
+                    var at = out.length;
+                    if (byUrgency) { while (at > 0 && weights[at - 1] < weight) { at -= 1; } }
+                    out.insert(at, id);
+                    weights.insert(at, weight);
+                }
+            }
+        }
+        return out;
+    }
+
     public fn toJson(borrow this) -> JsonValue {
         var sessions = JsonValue.array();
         for (i in 0..this.sessions.length) { sessions.push(sessionJson(this.sessions[i])); }
@@ -427,6 +462,7 @@ public struct State {
                 label: String.from(textAt(from, "label")),
                 windows: Vector<Tab>.create(),
                 active: numberAt(from, "active") ?? 0,
+                folded: flagAt(from, "folded"),
             };
             let windows = (from.get("windows") ?? { return null; }).asArray() ?? { return null; };
             for (k in 0..windows.length) {
@@ -435,6 +471,7 @@ public struct State {
                 var tab = Tab.with(numberAt(one, "id") ?? { return null; }, textAt(one, "label"), layout);
                 tab.focused = numberAt(one, "focused") ?? 0;
                 tab.zoomed = numberAt(one, "zoomed") ?? 0;
+                tab.muted = flagAt(one, "muted");
                 if (one.get("floats") is Some(list)) {
                     let floats = list.asArray() ?? { return null; };
                     for (f in 0..floats.length) {
@@ -460,6 +497,7 @@ public struct State {
                 exit: match (from.get("exit")) { Some(v) => v.asI64() ?? 0, null => 0 },
                 unread: flagAt(from, "unread"),
                 alert: flagAt(from, "alert"),
+                report: match (from.get("report")) { Some(v) => Report.fromJson(v), null => Report.none() },
             });
         }
         return Some(state);
@@ -475,6 +513,7 @@ public fn sessionJson(session: borrow Session) -> JsonValue {
         one.insert("label", JsonValue.string(window.label.view()));
         one.insert("focused", JsonValue.fromU64(window.focused));
         one.insert("zoomed", JsonValue.fromU64(window.zoomed));
+        one.insert("muted", JsonValue.fromBool(window.muted));
         one.insert("layout", window.layout.toJson());
         var floats = JsonValue.array();
         for (f in 0..window.floats.length) {
@@ -489,6 +528,7 @@ public fn sessionJson(session: borrow Session) -> JsonValue {
     out.insert("id", JsonValue.fromU64(session.id));
     out.insert("label", JsonValue.string(session.label.view()));
     out.insert("active", JsonValue.fromU64(session.active));
+    out.insert("folded", JsonValue.fromBool(session.folded));
     out.insert("windows", windows);
     return out;
 }
@@ -503,6 +543,7 @@ public fn blockJson(block: borrow Block) -> JsonValue {
     out.insert("exit", JsonValue.fromI64(block.exit));
     out.insert("unread", JsonValue.fromBool(block.unread));
     out.insert("alert", JsonValue.fromBool(block.alert));
+    if (block.report.doing != Doing.Nothing) { out.insert("report", block.report.toJson()); }
     return out;
 }
 

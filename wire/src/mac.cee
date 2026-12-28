@@ -57,6 +57,13 @@ extern "C" {
     ) -> i16;
 }
 
+/// As CoreFoundation calls this kind of text.
+const UTF8: u32 = 0x08000100;
+
+@cfg("target.macos")
+@header("dlfcn.h")
+extern "C" { fn dlsym(library: *mut void, name: *CChar) -> *mut void; }
+
 @cfg("target.macos")
 @header("unistd.h")
 extern "C" {
@@ -213,4 +220,89 @@ public fn isFront() -> bool {
     let own = thisProgram() ?? { return true; };
     let front = frontProgram() ?? { return true; };
     return own[0] == front[0] && own[1] == front[1];
+}
+
+// AppKit has no C names for the number at the icon and for sounds: they are asked for by the runtime of its language, whose
+// functions are found by name. A program without AppKit, as the command line is, has none of the classes, and nothing happens.
+
+/// The address of a function that is loaded, or 0. The name ends with a zero byte.
+/// Safety: -2 is macOS's RTLD_DEFAULT, and the name is read during the call.
+fn functionOf(name: StringView) -> usize {
+    if (cfg("target.macos")) {
+        return unsafe { dlsym(0xFFFFFFFFFFFFFFFEusize as *mut void, name.ptr as *CChar) } as usize;
+    }
+    return 0;
+}
+
+/// A class, or a method's name, for the language's runtime: 0 when there is none. The name ends with a zero byte.
+/// Safety: both functions take a C string and give a pointer that stays.
+fn named(by: StringView, name: StringView) -> usize {
+    let call = functionOf(by);
+    if (call == 0) { return 0; }
+    unsafe {
+        let does = call as extern "C" fn(*CChar) -> usize;
+        return does(name.ptr as *CChar);
+    }
+}
+
+/// Sends an object a message; what comes back. Nothing is what an object that is not there answers.
+/// Safety: only this file calls it, with methods that take nothing, or one object, and give an object or nothing.
+fn tellObject(to: usize, method: StringView, one: usize) -> usize {
+    let call = functionOf("objc_msgSend\0");
+    let name = named("sel_registerName\0", method);
+    if (to == 0 || call == 0 || name == 0) { return 0; }
+    unsafe {
+        let does = call as extern "C" fn(usize, usize, usize) -> usize;
+        return does(to, name, one);
+    }
+}
+
+/// A text as the system's own; 0 when there is none. To be given to `letGo`.
+/// Safety: the bytes are read during the call, and end with a zero byte.
+fn systemText(text: StringView) -> usize {
+    let call = functionOf("CFStringCreateWithCString\0");
+    if (call == 0) { return 0; }
+    let ended = String.format($"{text}\0");
+    unsafe {
+        let does = call as extern "C" fn(usize, *CChar, u32) -> usize;
+        return does(0, ended.view().ptr as *CChar, UTF8);
+    }
+}
+
+/// Safety: it is a text of `systemText`, which is let go once.
+fn letGo(text: usize) {
+    let call = functionOf("CFRelease\0");
+    if (call != 0 && text != 0) {
+        unsafe {
+            let does = call as extern "C" fn(usize);
+            does(text);
+        }
+    }
+}
+
+/// The number at the program's icon in the Dock; 0 for none. To be called on the main thread.
+public fn setBadge(count: u64) {
+    let program = tellObject(named("objc_getClass\0", "NSApplication\0"), "sharedApplication\0", 0);
+    let tile = tellObject(program, "dockTile\0", 0);
+    if (tile == 0) { return; }
+    let label = if (count > 0) systemText(String.format($"{count}").view()) else 0;
+    let _ = tellObject(tile, "setBadgeLabel:\0", label);
+    letGo(label);
+}
+
+/// Plays one of the system's sounds, by its name there, with a volume from 0 to 1. To be called on the main thread.
+/// Safety: `setVolume:` takes a float, and gives nothing.
+public fn playMac(name: StringView, volume: f32) {
+    let text = systemText(name);
+    if (text == 0) { return; }
+    let sound = tellObject(named("objc_getClass\0", "NSSound\0"), "soundNamed:\0", text);
+    letGo(text);
+    if (sound == 0) { return; }
+    let call = functionOf("objc_msgSend\0");
+    let method = named("sel_registerName\0", "setVolume:\0");
+    unsafe {
+        let does = call as extern "C" fn(usize, usize, f32);
+        does(sound, method, volume);
+    }
+    let _ = tellObject(sound, "play\0", 0);
 }

@@ -66,6 +66,11 @@ $made = '[{"method":"session.create","params":{"name":"steps"}},{"method":"windo
 Is "steps are done in one call" 0 $LASTEXITCODE
 & $bin close steps
 Is "the log has what was started" $true ((& $bin server log) -join "`n").Contains("started")
+$tells = & $bin run -s work -n tells --no-focus --keep-open -- powershell -NoProfile -Command '[Console]::Write([string][char]27 + '']7501;state=blocked:kind=auth'' + [char]7); Start-Sleep 60'
+& $bin wait -b $tells --state blocked --for 20s; Is "a program tells that it waits" 0 $LASTEXITCODE
+& $bin report -b $tells working "By hand" --progress 7; & $bin wait -b $tells --state working --for 5s
+Is "and so does the command line" $true ((& $bin activity) -join "`n").Contains("By hand 7%")
+& $bin mute $tells; Is "a muted window is not in the list" "" "$(& $bin activity)"
 & $bin new -n lasting -c $env:TEMP -- powershell -NoProfile -NoExit -Command "Write-Output 'shown before'" | Out-Null
 & $bin wait -s lasting --text "shown before" --for 20s; Is "it is shown" 0 $LASTEXITCODE
 & $bin server stop | Out-Null

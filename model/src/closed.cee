@@ -75,7 +75,13 @@ impl State {
             let place = closed.place.min(this.sessions.length);
             this.sessions.insert(
                 place,
-                Session { id: closed.session, label: closed.label.clone(), windows: Vector<Tab>.create(), active: 0 },
+                Session {
+                    id: closed.session,
+                    label: closed.label.clone(),
+                    windows: Vector<Tab>.create(),
+                    active: 0,
+                    folded: false,
+                },
             );
         }
         let s = this.sessionAt(closed.session) ?? { return null; };
