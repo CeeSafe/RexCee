@@ -205,7 +205,7 @@ impl App {
             this.drawAway(mut ui);
         } else if (!this.line.isOpen()) {
             ui.label("The server is not running", look(15.0, c.ink));
-            if (plainButton(mut ui, this.colors, "empty-connect", "Start It")) { this.connect(); }
+            if (plainButton(mut ui, this.colors, "empty-connect", "Start It")) { this.connectNow(); }
         } else if (this.known && this.awaited == 0) {
             ui.label("No sessions", look(15.0, c.ink));
             if (plainButton(mut ui, this.colors, "empty-new", "New Session")) { this.newSession(); }

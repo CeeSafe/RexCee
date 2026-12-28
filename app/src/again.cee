@@ -1,0 +1,93 @@
+// Connections that end are made again. One to another computer only when it broke: a server that was stopped there would be started
+// by it. This computer's as soon as its server runs once more, which is only looked at, not started.
+
+import ceeui;
+import rex_model;
+import rex_wire;
+
+/// How long it waits before each try, in seconds. The last holds for all that follow.
+const DELAYS: [u64; 6] = [1, 2, 4, 8, 15, 30];
+/// A connection that held this long was a good one, and the delays begin anew.
+const HELD_MS: u64 = 30000;
+/// How often this computer's server is looked for.
+const LOOK_MS: u64 = 1000;
+
+/// The tries to have a connection again.
+struct Again {
+    /// Those since one held.
+    tries: usize;
+    /// When the next one is due; 0 for never.
+    due: u64;
+    /// When the last one began to work; 0 if none did since the user chose the computer.
+    since: u64;
+    /// Whether the connection that is made now is such a try.
+    returns: bool;
+}
+
+impl Again {
+    fn none() -> Again => Again { tries: 0, due: 0, since: 0, returns: false };
+
+    fn worked(borrow mut this, now: u64) { this.since = now; }
+
+    /// The connection ended. When it is tried again: never if it did not work once, as then something is wrong with it.
+    fn lost(borrow mut this, now: u64, may: bool) {
+        this.due = 0;
+        if (!may || (this.since == 0 && !this.returns)) { return; }
+        if (this.since != 0 && now - this.since >= HELD_MS) { this.tries = 0; }
+        this.since = 0;
+        this.due = now + DELAYS[this.tries.min(DELAYS.length - 1)] * 1000;
+        this.tries += 1;
+    }
+}
+
+impl App {
+    /// The user wants the connection, so it is made whatever was before.
+    fn connectNow(borrow mut this) {
+        this.again.returns = this.host.length > 0 && this.again.due != 0;
+        this.again.due = 0;
+        this.connect();
+    }
+
+    /// The connection ended. What it showed is not shown any longer, since nothing can be done with it.
+    fn loseLine(borrow mut this) {
+        let now = Timer.now();
+        let end = this.line.end();
+        this.lost = if (end.why.length > 0) end.why.clone() else String.from("The connection was ended there");
+        this.known = false;
+        this.awaited = 0;
+        this.state = State.create();
+        this.tiles.clear();
+        this.keyed = 0;
+        this.line.close();
+        if (this.host.length > 0) {
+            this.again.lost(now, end.broke && mayPass(end.why.view()));
+        } else {
+            this.again.due = now + LOOK_MS;
+        }
+        this.again.returns = false;
+    }
+
+    /// Makes the connections again whose time has come.
+    fn renew(borrow mut this, ui: borrow mut Ui) {
+        let now = Timer.now();
+        if (this.again.due != 0) {
+            if (now < this.again.due) {
+                // Each second, for the one that is counted on the screen.
+                ui.requestFrameAfter(truncate<u32>((this.again.due - now).min(1000)) as f64 / 1000.0);
+            } else if (this.host.length == 0 && !serverRuns()) {
+                this.again.due = now + LOOK_MS;
+                ui.requestFrameAfter(1.0);
+            } else {
+                this.again.due = 0;
+                this.again.returns = true;
+                this.connect();
+                ui.requestFrame();
+            }
+        }
+        if (this.host.length == 0 || this.home.isOpen()) { return; }
+        ui.requestFrameAfter(1.0);
+        if (now < this.homeDue) { return; }
+        this.homeDue = now + LOOK_MS;
+        if (serverRuns()) { this.watchHome(); }
+    }
+}

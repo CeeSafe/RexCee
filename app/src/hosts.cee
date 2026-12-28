@@ -16,9 +16,15 @@ impl App {
         this.session = 0;
         this.awaited = 0;
         this.follow = 0;
+        this.again = Again.none();
         this.connect();
         this.home.close();
         if (name.length == 0) { return; }
+        this.watchHome();
+    }
+
+    /// Has this computer's server heard while another's sessions show.
+    fn watchHome(borrow mut this) {
         let waker = this.waker ?? { return; };
         if (!this.home.open(waker, null)) { return; }
         // `rexcee do` here is for this window, whatever it shows.
@@ -34,18 +40,6 @@ impl App {
         let next = match (this.config.hostOf(this.host.view())) { Some(i) => i + 1, null => 0 };
         let name = if (next < hosts.length) hosts[next].name.clone() else String.create();
         this.showHost(name.view());
-    }
-
-    /// The connection ended. What another computer had is not shown any longer, since nothing can be done with it.
-    fn loseHost(borrow mut this) {
-        if (this.host.length == 0) { return; }
-        let why = this.line.why();
-        this.lost = if (why.length > 0) why else String.from("the connection ended");
-        this.known = false;
-        this.state = State.create();
-        this.tiles.clear();
-        this.keyed = 0;
-        this.line.close();
     }
 
     /// What this computer's server tells while another's sessions show.
@@ -113,11 +107,20 @@ impl App {
         let c = this.colors;
         let host = this.host.clone();
         if (this.lost.length == 0) {
-            ui.label(String.format($"Connecting to {host} …").view(), look(15.0, c.quiet));
+            let verb: StringView = if (this.again.returns) "Reconnecting" else "Connecting";
+            ui.label(String.format($"{verb} to {host} …").view(), look(15.0, c.quiet));
             return;
         }
         ui.label(String.format($"{host} cannot be reached").view(), look(15.0, c.ink));
         ui.label(this.lost.view(), look(13.0, c.quiet));
-        if (plainButton(mut ui, this.colors, "away-again", "Try Again")) { this.connect(); }
+        if (this.again.due != 0) {
+            let now = Timer.now();
+            let left = if (this.again.due > now) (this.again.due - now + 999) / 1000 else 1;
+            ui.label(String.format($"Trying again in {left} s").view(), look(13.0, c.quiet));
+        }
+        if (plainButton(mut ui, this.colors, "away-again", if (this.again.due != 0) "Try Now" else "Try Again")) {
+            this.connectNow();
+            ui.requestFrame();
+        }
     }
 }

@@ -43,6 +43,9 @@ struct App {
     onlyWatches: bool;
     /// Why its connection ended, or "".
     lost: String;
+    again: Again;
+    /// When this computer's server is looked for again, while another's sessions show.
+    homeDue: u64;
     /// This computer's server while another's sessions show: what it tells the window is still heard.
     home: Line;
     waker: WindowWaker?;
@@ -124,6 +127,8 @@ impl App {
         host: String.create(),
         onlyWatches: false,
         lost: String.create(),
+        again: Again.none(),
+        homeDue: 0,
         home: Line.none(),
         waker: null,
         config: Config.usual(),
@@ -217,7 +222,7 @@ impl App {
             let frame = this.line.task.poll(mut ui) ?? {
                 let was = this.line.isOpen();
                 this.line.check();
-                if (was && !this.line.isOpen()) { this.loseHost(); }
+                if (was && !this.line.isOpen()) { this.loseLine(); }
                 return;
             };
             match (frame.kind) {
@@ -286,8 +291,9 @@ impl App {
         this.state = state;
         let first = !this.known;
         this.known = true;
+        if (first) { this.again.worked(Timer.now()); }
         if (this.isQuick) { this.knowQuick(); }
-        if (first && !this.isQuick && this.state.sessions.length == 0) { this.newSession(); }
+        if (first && !this.again.returns && !this.isQuick && this.state.sessions.length == 0) { this.newSession(); }
         this.followBlock();
         // When the one that shows is gone, the one in its place.
         if (!this.isQuick && this.shownSession().isNull() && this.state.sessions.length > 0) {
@@ -508,7 +514,7 @@ impl App {
             }
             "host-next" => { this.stepHost(); }
             "quick" => { this.turnsQuick = true; }
-            "reconnect" => { this.connect(); }
+            "reconnect" => { this.connectNow(); }
             _ => {}
         }
     }
@@ -582,6 +588,7 @@ impl WindowApp for App {
     fn update(borrow mut this, ui: borrow mut Ui) {
         this.hear(mut ui);
         this.hearHome(mut ui);
+        this.renew(mut ui);
         if (this.rereads) {
             this.rereads = false;
             this.configure(mut ui, Config.load(), false);

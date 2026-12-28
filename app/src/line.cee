@@ -93,8 +93,8 @@ impl Line {
         if (this.away.take() is Some(gone)) { gone.fd.finish(); }
     }
 
-    /// Why the way to another computer ended, or "".
-    fn why(borrow this) -> String => match (borrow this.away) { Some(away) => away.why(), null => String.create() };
+    /// How the way to another computer ended.
+    fn end(borrow this) -> Ended => match (borrow this.away) { Some(away) => away.end(), null => Ended.plain() };
 
     fn isOpen(borrow this) -> bool => this.link.isSome();
 

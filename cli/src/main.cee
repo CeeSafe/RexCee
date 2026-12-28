@@ -316,7 +316,7 @@ impl Caller {
             }
             if (this.link.broken) {
                 if (borrow this.away is Some(away)) {
-                    let why = away.why();
+                    let why = away.end().why;
                     if (why.length > 0) { return Err(why); }
                 }
                 return Err(text("the server is gone"));

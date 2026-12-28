@@ -53,7 +53,10 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 - Hosts are reached by the system's `ssh`, since ceessh is a server only (CEESAFE_FINDINGS.md, 25). The window cannot be asked for a
   password: it needs a key, or an agent. The command line can.
 - The window shows one computer at a time. The others are not connected meanwhile, so their notices do not arrive; only this
-  computer's do. `rexcee do` on a host does not reach the window (docs/PAIRING.md). A connection that ends is not made again by itself.
+  computer's do. `rexcee do` on a host does not reach the window (docs/PAIRING.md).
+- A connection that broke is made again by the window, but not by a command: `rexcee -H laptop run` or `wait` ends with an error. The
+  window notices a silent end after 15 to 20 seconds, and shows nothing of the host meanwhile. A host that it never reached is not tried
+  again by itself. This was tried on macOS alone.
 - The quick terminal and addresses are this computer's only.
 - The way was tried from macOS to Windows 11 and to Ubuntu 24.04, not to another Mac, nor from Linux.
 - `rexcee pair` was tried on macOS and Linux with OpenSSH. On Windows it shows an administrator the line to add; for other users it was
@@ -96,4 +99,5 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 | `cd pack && ceesafec build && out/rexcee_pack` | that the bundle is made and its signature holds |
 | `ceesafec build --target linux --arch x86_64 --cc …` in cli | that Linux still compiles |
 | `cli/tests/pair.sh` | paired devices and those that only watch, with an sshd of its own |
+| `app/tests/again.sh`, on macOS | connections that end under the window and are made again |
 | `app/tests/linux.sh FOLDER`, on Linux | the window with real keys and clicks, on a display that nobody sees |

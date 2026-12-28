@@ -14,15 +14,65 @@ static HIDDEN: AtomicBool = AtomicBool.constant(false);
 public struct Remote {
     /// To be used as `connectTo`'s. It is there at once, and ends when the other computer cannot be reached.
     public fd: Fd;
-    trouble: Arc<Mutex<String>>;
+    trouble: Arc<Mutex<Ended>>;
+}
+
+/// How a connection ended.
+public struct Ended {
+    /// "" when the other side ended it.
+    public why: String;
+    /// Whether ssh failed, and not what it ran.
+    public broke: bool;
+    /// Whether ssh is gone.
+    over: bool;
+}
+
+/// How long ssh has to say why it ended.
+const SAY_MS: u64 = 600;
+
+impl Ended {
+    /// One of which nothing is known.
+    public fn plain() -> Ended => Ended { why: String.create(), broke: false, over: false };
+
+    fn copy(borrow this) -> Ended => Ended { why: this.why.clone(), broke: this.broke, over: this.over };
 }
 
 impl Remote {
-    /// Why it ended; "" while it has not, or when the other side ended it.
-    public fn why(borrow this) -> String {
-        var held = this.trouble.get().lock();
-        return held.data().clone();
+    /// How it ended, once it did.
+    public fn end(borrow this) -> Ended {
+        // Writing may fail before ssh is gone.
+        this.fd.finish();
+        let until = Timer.now() + SAY_MS;
+        loop {
+            {
+                var held = this.trouble.get().lock();
+                if (held.data().over) { return held.data().copy(); }
+            }
+            if (Timer.now() >= until) { break; }
+            Thread.sleep(10);
+        }
+        return Ended { why: String.from("the connection broke"), broke: true, over: false };
     }
+}
+
+/// Whether what ssh complains of may be gone at the next try. A key that is refused stays so, and too many tries get an address
+/// locked out.
+public fn mayPass(why: StringView) -> bool {
+    for (lasting in [
+        "Permission denied",
+        "verification failed",
+        "Too many authentication failures",
+        "no such identity",
+    ]) {
+        if (why.contains(lasting)) { return false; }
+    }
+    return true;
+}
+
+/// Whether this computer's server can be reached. It is not started.
+public fn serverRuns() -> bool {
+    let path = socketPath() ?? { return false; };
+    return connectTo(path.view()).isOk();
 }
 
 /// The program that is ssh: REXCEE_SSH, or the system's.
@@ -125,9 +175,17 @@ fn lastLine(said: Slice<u8>) -> String {
 /// ssh's arguments to reach `program pipe` at an address. One without a user before it must not ask for a password.
 public fn sshWords(address: StringView, program: StringView, asks: bool) -> Vector<String> {
     var out = Vector<String>.create();
-    for (one in ["-T", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]) {
-        out.push(String.from(one));
-    }
+    // The window makes a connection again, so it is to know soon that one is gone. A command cannot, and waits longer.
+    let alive: StringView = if (asks) "ServerAliveInterval=15" else "ServerAliveInterval=5";
+    for (one in [
+        "-T",
+        "-o",
+        "ConnectTimeout=15",
+        "-o",
+        alive,
+        "-o",
+        "ServerAliveCountMax=3",
+    ]) { out.push(String.from(one)); }
     if (!asks) {
         out.push(String.from("-o"));
         out.push(String.from("BatchMode=yes"));
@@ -158,7 +216,7 @@ public fn reachRemote(address: StringView, program: StringView, asks: bool) -> R
     var input = child.takeInput();
     var output = child.takeOutput();
     var said = child.takeErrors();
-    let trouble = Arc<Mutex<String>>.create(Mutex<String>.create(String.create()));
+    let trouble = Arc<Mutex<Ended>>.create(Mutex<Ended>.create(Ended.plain()));
 
     let going = theirs.twin();
     let sends = Thread.service("ssh-in", move () => {
@@ -186,14 +244,23 @@ public fn reachRemote(address: StringView, program: StringView, asks: bool) -> R
         if (held.take() is Some(var process)) {
             if (!greeted) { let _ = process.terminate(); }
             let status = match (process.wait()) { Ok(ChildExit.Status(n)) => n, _ => 1 };
-            if (!greeted || status == 255) {
-                // The errors are read by another thread.
-                Thread.sleep(50);
-                var complaints = heard.get().lock();
-                let last = lastLine(complaints.data()[..]);
+            if (greeted && status != 255) {
+                var end = told.get().lock();
+                end.data().over = true;
+            } else {
+                // The errors are read by another thread, which may not have come to them yet.
+                var last = String.create();
+                for (_ in 0..30) {
+                    Thread.sleep(10);
+                    var complaints = heard.get().lock();
+                    last = lastLine(complaints.data()[..]);
+                    if (last.length > 0) { break; }
+                }
                 var why = told.get().lock();
-                why.data().append(if (last.length > 0) last.view()
+                why.data().why = String.from(if (last.length > 0) last.view()
                     else if (greeted) "the connection broke" else "there is no `rexcee pipe` on the other side");
+                why.data().broke = status == 255;
+                why.data().over = true;
             }
         }
         theirs.finish();

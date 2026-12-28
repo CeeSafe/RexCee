@@ -85,7 +85,9 @@ The window's sidebar then has the computers, and every command takes one:
     rexcee hosts                                  # those of the configuration
 
 The system's `ssh` and `scp` do it, with your keys, your `~/.ssh/config` and your known hosts. Connect once with `ssh` before, so that the
-computer is known; the window cannot ask for a password. Sessions there go on when the connection ends.
+computer is known; the window cannot ask for a password. Sessions there go on when the connection ends. The window connects again by
+itself when the network failed, after a second at first and then every 30 at the most. It does not when the key is refused or the
+server there was stopped, since that would start it.
 
 A device can have a key that opens RexCee and nothing else. Make one there (`ssh-keygen -t ed25519 -f ~/.ssh/rexcee`, and name it with
 `IdentityFile` in its `~/.ssh/config`), bring `rexcee.pub` over, and on the computer that is to be reached:

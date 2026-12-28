@@ -1,6 +1,6 @@
 [package]
 name = "rexcee_app"
-version = "0.3.0"
+version = "0.3.1"
 kind = "executable"
 windowed = true
 out-of-memory = "panic"

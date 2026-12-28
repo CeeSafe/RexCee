@@ -1,0 +1,36 @@
+import rex_wire;
+
+@test
+fn theDelaysGrowAndBeginAnew() -> Result<void, TestFailure> {
+    var again = Again.none();
+    again.lost(1000, true);
+    Check.isTrue(again.due == 0, "one that never worked is not tried again")?;
+    again.worked(1000);
+    again.lost(2000, true);
+    Check.isTrue(again.due == 3000, "after a second")?;
+    again.returns = true;
+    for (wait in [2u64, 4, 8, 15, 30, 30]) {
+        again.lost(10000, true);
+        Check.isTrue(again.due == 10000 + wait * 1000, "longer each time")?;
+    }
+    again.worked(20000);
+    again.lost(21000, true);
+    Check.isTrue(again.due == 51000, "one that broke at once is no good one")?;
+    again.worked(60000);
+    again.lost(90000, true);
+    Check.isTrue(again.due == 91000, "one that held is")?;
+    again.worked(95000);
+    again.lost(96000, false);
+    return Check.isTrue(again.due == 0, "not when it was ended there");
+}
+
+@test
+fn whatLastsIsNotTriedAgain() -> Result<void, TestFailure> {
+    for (why in ["me@pc: Permission denied (publickey).", "Host key verification failed."]) {
+        Check.isTrue(!mayPass(why), why)?;
+    }
+    for (why in ["", "ssh: connect to host pc port 22: Operation timed out", "Timeout, server pc not responding."]) {
+        Check.isTrue(mayPass(why), why)?;
+    }
+    return Ok();
+}
