@@ -72,6 +72,8 @@ impl App {
         for (i in 0..this.tiles.length) { this.line.ask("block.hide", blockParams(this.tiles[i].block)); }
         this.tiles.clear();
         this.upload = null;
+        this.deeds.clear();
+        this.deedsFor = 0;
         // Its user has nothing of it before them.
         if (this.told.isSome()) { this.line.ask("client.show", shownParams(0, false)); }
         var one = Parked.of(this.host.view());
@@ -198,6 +200,8 @@ impl App {
                     doing: Doing.Nothing,
                 });
             }
+            // Of another computer nothing is said that does not show.
+            "say" => { if (isHome) { this.say(textAt(message, "text")); } }
             "limit" => { this.parked[p].onlyWatches = true; }
             // Only this computer operates the window.
             "config" => { if (isHome) { this.rereads = true; } }

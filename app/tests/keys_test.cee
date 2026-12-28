@@ -108,8 +108,8 @@ fn theAppsKeysDoNotReachThem() -> Result<void, TestFailure> {
 @test
 fn thePaletteFindsByLetters() -> Result<void, TestFailure> {
     Check.isTrue(fits("Split Right", "spr"), "in their order")?;
-    Check.equalText("undo-close", offered("undo")[0].name)?;
-    Check.isTrue(offered("").length == COMMANDS - 1, "all but the palette itself")?;
+    Check.equalText("undo-close", offered(Config.usual(), "undo")[0].name.view())?;
+    Check.isTrue(offered(Config.usual(), "").length == COMMANDS - 1, "all but the palette itself")?;
     Check.isTrue(fits("Split Right", ""), "nothing asked, all found")?;
     return Check.isTrue(!fits("Split Right", "rs"), "not in another");
 }

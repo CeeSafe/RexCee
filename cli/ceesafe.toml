@@ -11,6 +11,7 @@ encoding = { path = "../../../CeeSafeLibs/encoding" }
 args = { path = "../../../CeeSafeLibs/args" }
 json = { path = "../../../CeeSafeLibs/json" }
 rex_config = { path = "../config" }
+rex_script = { path = "../script" }
 rex_model = { path = "../model" }
 rex_server = { path = "../server" }
 rex_wire = { path = "../wire" }

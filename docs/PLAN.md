@@ -40,6 +40,7 @@ github.com/CeeSafe.
 | 18 | Sessions come back after a restart of the server | done; not tried: a restart of the computer |
 | 19 | Activity: what programs say they are doing | done; not tried: the sounds by ear, the number in a real Dock |
 | 20 | Other computers: all connected, ports and sockets both ways, the ssh agent, folders and files | done; not tried: with a second real computer |
+| 21 | Values, conditions, own commands and reactions in the configuration | done |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.
@@ -107,6 +108,7 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 | `python3 ../CeeUI/tools/window_png.py --step … app/out/rexcee_app out.png` | the window, with clicks and typing |
 | `cd pack && ceesafec build && out/rexcee_pack` | that the bundle is made and its signature holds |
 | `ceesafec build --target linux --arch x86_64 --cc …` in cli | that Linux still compiles |
+| `cli/tests/own.sh` | commands and reactions of the configuration |
 | `cli/tests/hosts.sh` | ports, sockets and the ssh agent, with an sshd of its own |
 | `cli/tests/pair.sh` | paired devices and those that only watch, with an sshd of its own |
 | `app/tests/again.sh`, on macOS | connections that end under the window and are made again |

@@ -19,9 +19,6 @@ fn isModeName(name: StringView) -> bool {
     return name.length > 0;
 }
 
-/// What a key may do.
-fn isDeed(name: StringView) -> bool => isCommand(name) || isMode(name);
-
 fn begins(keys: StringView) -> String => String.format($"{keys} begins other keys, and so does nothing by itself");
 
 impl Config {
@@ -64,7 +61,7 @@ impl Config {
             let given = parts.right.trim();
             return Some(String.format($"no key: {given}"));
         };
-        if (!isDeed(command)) { return Some(String.format($"no such command: {command}")); }
+        if (!this.isDeed(command)) { return Some(String.format($"no such command: {command}")); }
         return this.addStep(String.format($"{MODE}{name}").view(), keys.view(), command);
     }
 
@@ -117,8 +114,8 @@ impl Config {
     }
 }
 
-/// What a command is called in the lists; a mode by its name.
-public fn deedTitle(command: StringView) -> String {
+/// What a command of the window or a mode is called.
+fn deedTitle(command: StringView) -> String {
     if (command.length == 0) { return String.from("…"); }
     for (one in allCommands()) { if (one.name == command) { return String.from(one.title); } }
     if (isMode(command)) {

@@ -1,0 +1,126 @@
+// `rexcee do`: commands by their names, the user's own, or steps from a file. And `rexcee events --named`.
+
+import args;
+import json;
+import rex_model;
+import rex_script;
+
+/// A longer file has no steps.
+const MOST_TEXT: usize = 1024 * 1024;
+
+/// `name=value`: a number, true and false are what they look like, all else is a text.
+fn givenValue(text: StringView) -> JsonValue => match (text) {
+    "true" => JsonValue.fromBool(true),
+    "false" => JsonValue.fromBool(false),
+    "null" => JsonValue.Null,
+    _ => match (text.parseFloat<f64>()) { Some(n) => numberValue(n), null => JsonValue.string(text) },
+};
+
+fn stepsFrom(path: StringView) -> Result<String, String> {
+    var bytes = Vector<u8>.create();
+    var room = [0u8; 16384];
+    var file: File? = null;
+    if (path != "-") { file = Some(File.open(path).ok() ?? { return Err(String.format($"{path} cannot be read")); }); }
+    loop {
+        let n = match (borrow mut file) {
+            Some(f) => f.read(mut room[..]).ok() ?? { return Err(String.format($"{path} cannot be read")); },
+            null => Console.read(mut room[..]).ok() ?? 0,
+        };
+        if (n == 0) { break; }
+        bytes.extend(room[..n]);
+        if (bytes.length > MOST_TEXT) { return Err(String.format($"{path} is too long")); }
+    }
+    return Ok(String.from(StringView.fromUtf8(bytes[..]) ?? { return Err(String.format($"{path} is no text")); }));
+}
+
+fn doAll(m: borrow Matches, server: borrow mut Caller) -> Result<i32, String> {
+    let Ok(words) = m.values("commands") else { return Err(text("not enough memory")); };
+    var given = JsonValue.object();
+    var names = Vector<String>.create();
+    var steps = String.create();
+    for (word in words[..]) {
+        if (m.flag("eval")) {
+            steps.append(word);
+            steps.append("\n");
+        } else if (!word.contains("/") && !word.contains("\\") && word.contains("=")) {
+            let halves = word.splitOnce("=") ?? { continue; };
+            given.insert(halves.left, givenValue(halves.right));
+        } else {
+            names.push(String.from(word));
+        }
+    }
+    if (m.flag("eval")) { names.push(String.create()); }
+    if (names.length == 0) { return Err(text("do what? See `rexcee do --list` and `rexcee keys`")); }
+    var block: u64 = 0;
+    let state = server.state()?;
+    if (m.value("block").isSome() || state.blockAt(
+        (Environment.variable("REXCEE_BLOCK") ?? "").parseInt<u64>() ?? 0,
+    ).isSome()) {
+        block = blockFor(state, m.value("block"))?;
+    }
+    for (name in names[..]) {
+        var params = JsonValue.object();
+        params.insert("args", given.clone());
+        if (block != 0) { params.insert("block", JsonValue.fromU64(block)); }
+        var method: StringView = "client.do";
+        if (m.flag("eval") || name.view() == "-" || name.view().contains("/") || name.view().contains("\\")) {
+            method = "script.run";
+            if (!m.flag("eval")) { steps = stepsFrom(name.view())?; }
+            params.insert("text", JsonValue.string(steps.view()));
+        } else {
+            putClient(m, mut params)?;
+        }
+        params.insert("name", JsonValue.string(name.view()));
+        let answer = server.call(method, params)?;
+        if (m.flag("json")) {
+            printJson(answer);
+            continue;
+        }
+        if (answer.get("said") is Some(said)) {
+            for (i in 0..said.length()) {
+                Console.writeLine(shownPlain((said.at(i) ?? { continue; }).asStr() ?? "").view());
+            }
+        }
+        let result = answer.get("result") ?? { continue; };
+        if (!result.isNull()) { Console.writeLine(shownPlain(textFrom(result).view()).view()); }
+    }
+    return Ok(0);
+}
+
+/// What programs wrote may be in it, and is not to operate this terminal.
+fn shownPlain(given: StringView) -> String {
+    var out = String.create();
+    for (c in given.chars()) {
+        let bad =
+            (c.value < 0x20 && c.value != '\n' as u32 && c.value != '\t' as u32) || (c.value >= 0x7F && c.value < 0xA0);
+        if (!bad) { out.appendChar(c.value); }
+    }
+    return out;
+}
+
+fn printHappenings(m: borrow Matches, server: borrow mut Caller) -> Result<i32, String> {
+    server.call("event.watch", JsonValue.object())?;
+    loop {
+        let event = server.hear()?;
+        let what = event.get("what") ?? { continue; };
+        if (m.flag("json")) {
+            printJson(what);
+            let _ = Console.flush();
+            continue;
+        }
+        var line = String.from(textAt(what, "name"));
+        if (numberAt(what, "session") is Some(id)) { line.append(String.format($" s{id}").view()); }
+        if (numberAt(what, "window") is Some(id)) { line.append(String.format($" w{id}").view()); }
+        if (numberAt(what, "block") is Some(id)) { line.append(String.format($" b{id}").view()); }
+        if (what.get("exit") is Some(status)) {
+            line.append(" exit ");
+            line.append(textFrom(status).view());
+        }
+        for (key in ["title", "text"]) {
+            if (textAt(what, key).length > 0) { line.append(String.format(" {}", textAt(what, key)).view()); }
+        }
+        Console.writeLine(shownPlain(line.view()).view());
+        // Who reads it through a pipe is to have it now.
+        let _ = Console.flush();
+    }
+}

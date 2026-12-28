@@ -58,7 +58,7 @@ fn theSampleIsRight() -> Result<void, TestFailure> {
     var text = String.create();
     let whole = sample();
     for (line in whole.view().split("\n")) {
-        if (line.startsWith("# ") && line.contains(" = ") && !line.contains("shell")) {
+        if (line.startsWith("# ") && line.contains(" = ") && !line.contains("shell") && !line.contains("tests")) {
             text.append(line[2..]);
             text.append("\n");
         }
@@ -159,4 +159,67 @@ fn keysFollowOneAnother() -> Result<void, TestFailure> {
         Check.isTrue(Config.read(line).problems.length == 1, line)?;
     }
     return Check.isTrue(Config.read("key ctrl-b c = find\nkey ctrl-b = find").problems.length == 1, "not both");
+}
+
+@test
+fn partsCountUnderTheirCondition() -> Result<void, TestFailure> {
+    let c = Config.read(
+        """
+        let big = 20
+        if big > 10 and system is not "none"
+          font-size = 15
+          if false
+            font-size = 16
+            command never
+              say 1
+            end
+          else if big is 20
+            padding = 3
+          else
+            padding = 4
+          end
+        else
+          font-size = 17
+        end
+        key f6 = tests
+        key ctrl-b t = tests
+        command tests "Run the Tests"
+          if big is 20
+            say "font-size = 9"
+          end
+        end
+        on done
+          say last(block.folder)
+        end
+        """,
+    );
+    if (c.problems.length > 0) { return Check.equalText("", c.problems[0].what.view()); }
+    Check.equalText("15", c.valueOf("font-size").view())?;
+    Check.equalText("3", c.valueOf("padding").view())?;
+    Check.isTrue(c.commands.length == 1 && c.commands[0].line == 20 && c.reactions.length == 1, "one of each")?;
+    Check.equalText("Run the Tests", c.titleOf("tests").view())?;
+    return Check.equalText("f6", c.keyFor("tests", true).view());
+}
+
+@test
+fn wrongPartsAreTold() -> Result<void, TestFailure> {
+    for (text in [
+        "end", "else", "if true", "if nobody\nend", "command tests\nsay nobody\nend", "command Tests\nend", "command copy\nend",
+        "command a\nend\ncommand a\nend", "on never\nend", "for a in b\nend", "command a\nif true\nend", "let 1 = 2",
+        "if true\nelse\nelse\nend", "key f6 = tests",
+    ]) {
+        let c = Config.read(text);
+        if (c.problems.length != 1) { return Check.isTrue(false, String.format("{}: {}", text, c.problems.length).view()); }
+    }
+    Check.isTrue(Config.read("command tests\n\nsay nobody\nend").problems[0].line == 3, "at its line")?;
+    // A line that is wrong under a condition which does not hold is of no interest.
+    return Check.isTrue(Config.read("if false\nno such thing\nend").problems.length == 0, "not read");
+}
+
+@test
+fn whatIsKeptLeavesTheParts() -> Result<void, TestFailure> {
+    let text = "font-size = 12\nif true\n  font-size = 14\nend\n";
+    let made = withLine(text, "font-size", "13");
+    Check.equalText("font-size = 13\nif true\n  font-size = 14\nend\n", made.view())?;
+    return Check.equalText("if true\n  padding = 1\nend\npadding = 2\n", withLine("if true\n  padding = 1\nend\n", "padding", "2").view());
 }

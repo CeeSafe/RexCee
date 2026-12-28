@@ -13,14 +13,13 @@ actions, of which about 90 are single settings. RexCee's has 99 commands and 32 
 | 18 | **Sessions that outlive the server.** Layout, names, folders and past are kept in a file and come back after a restart; limits; logs of the server | done; no program is started again |
 | 19 | **Activity.** What programs say of their state (working, blocked, failed, done); a list of it in the sidebar; mute, mark as unread, sounds, a number in the Dock; filter the sidebar, fold sessions, choose where tabs stand | done; the number is in a Mac's Dock only, and the volume of sounds is a Mac's only |
 | 20 | **Other computers.** All connected at once; add and remove them in the window; forward the other way, Unix sockets, the ssh agent; a list of forwards; go to a folder, insert a path or a file | done; pictures from the clipboard and dropped files are not sent |
-| 21 | **A configuration that is a program**: conditions, keys with several steps, own commands, and reactions to events | needs a decision, see below |
-| 22 | **Systems.** Updates in the app; a move-in from another terminal's settings; services for Finder; start at login on Linux and Windows for the server | |
+| 21 | **A configuration that is a program**: conditions, keys with several steps, own commands, and reactions to events | done, in a small language of its own: docs/CONFIGURATION.md |
+| 22 | **Systems.** Updates in the app; a move-in from another terminal's settings; services for Finder; start at login on Linux and Windows for the server | next |
 
 ## What needs a decision
 
-- **The configuration's language.** Rex reads Lua. There is no Lua in CeeSafe's libraries, and RexCee has no C. A small language of
-  our own in pure CeeSafe is possible, and so is a Lua in pure CeeSafe, which is a project of its own. Until then the file stays a list
-  of lines.
+- **The configuration's language.** Decided: a small one of our own, in the same file. Rex reads Lua, so its scripts have to be written
+  anew. Rex describes the arguments of its actions; here a value is what it looks like.
 - **A telephone.** Rex pairs with its own app for the iPhone. RexCee has none, so `rexcee pair` lets in what speaks ssh.
 - **A private network in the server.** Rex can be a device of a Tailscale network itself. RexCee is reached over ssh, which works over such a
   network too, but does not join one by itself (docs/PAIRING.md).

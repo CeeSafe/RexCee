@@ -1,0 +1,399 @@
+// A command as a list of steps, and one that runs. It does nothing itself: it says what it wants, and whoever runs it does that
+// and goes on when it is done. So a command that waits holds nobody up.
+
+import json;
+
+/// How much a command may do before others have their turn, and in all.
+const TURN: u32 = 1000;
+const MOST_STEPS: u64 = 1000000;
+
+@derive(Equal)
+enum Op {
+    Let,
+    Call,
+    Do,
+    Wait,
+    Say,
+    Return,
+    /// Goes to `to` unless the condition holds.
+    Branch,
+    Jump,
+    /// Takes the list of a `for`, and then one of it after the other.
+    Each,
+    Next,
+}
+
+struct Step {
+    op: Op;
+    line: usize;
+    /// The name that gets a value, and what is called or done.
+    into: String;
+    method: String;
+    /// What is refused comes to null.
+    tries: bool;
+    words: Vector<Token>;
+    to: usize;
+}
+
+public struct Trouble {
+    public line: usize;
+    public what: String;
+}
+
+/// What is open until its `end`.
+struct Open {
+    word: String;
+    /// The step that goes on behind the part that is read now, and those that go behind the `end`.
+    from: usize?;
+    ends: Vector<usize>;
+    line: usize;
+}
+
+struct Turn {
+    list: JsonValue;
+    next: usize;
+}
+
+public struct Request {
+    public method: String;
+    public params: JsonValue;
+    public tries: bool;
+}
+
+public enum Want {
+    /// Its answer is to be given with `give`.
+    Call(Request),
+    /// One of the window's commands, or of the user's own.
+    Do(String),
+    /// So many milliseconds.
+    Wait(u64),
+    Say(String),
+    /// It goes on after the others' turn.
+    More,
+    Done(JsonValue),
+    Failed(Trouble),
+}
+
+public struct Run {
+    steps: Vector<Step>;
+    at: usize;
+    names: JsonValue;
+    turns: Vector<Turn>;
+    count: u64;
+}
+
+/// Whether a line begins something that has an `end`.
+public fn opens(line: StringView) -> bool {
+    for (word in ["if ", "for ", "while ", "command ", "on "]) { if (line.startsWith(word)) { return true; } }
+    return false;
+}
+
+/// Whether a text can be a name for a value.
+fn isName(text: StringView) -> bool {
+    if (text.length == 0 || !isLetter(text.bytes()[0])) { return false; }
+    for (b in text.bytes()) { if (!isLetter(b) && !isDigit(b)) { return false; } }
+    for (own in [
+        "true",
+        "false",
+        "null",
+        "and",
+        "or",
+        "not",
+        "is",
+        "in",
+        "call",
+        "try",
+    ]) { if (own == text) { return false; } }
+    return true;
+}
+
+/// What an expression in a line of the configuration comes to.
+public fn valueOfText(text: StringView, names: borrow JsonValue) -> Result<JsonValue, String> =>
+    valueOfAll(wordsOf(withoutComment(text))?[..], names, false);
+
+/// Takes `name = value`.
+public fn nameAndValue(text: StringView) -> Result<(String, String), String> {
+    let halves = text.splitOnce("=") ?? { return Err(String.from("a value's line is `let name = value`")); };
+    let name = halves.left.trim();
+    if (!isName(name)) { return Err(String.from("a value's name has letters, digits and _")); }
+    return Ok((String.from(name), String.from(halves.right.trim())));
+}
+
+impl Run {
+    /// Reads a command. `names` has what it can use from the beginning; `line` is where its first one is.
+    public fn begin(text: StringView, line: usize, names: JsonValue) -> Result<Run, Trouble> {
+        var steps = Vector<Step>.create();
+        var open = Vector<Open>.create();
+        // All that has a value somewhere before.
+        var known = copyOf(names);
+        var number = line;
+        for (whole in text.split("\n")) {
+            let bare = withoutComment(whole);
+            if (bare.length > 0) {
+                if (takeLine(mut steps, mut open, mut known, bare, number) is Err(what)) {
+                    return Err(Trouble { line: number, what: what });
+                }
+            }
+            number += 1;
+        }
+        if (open.length > 0) {
+            let last = borrow open[open.length - 1];
+            return Err(Trouble { line: last.line, what: String.format("this `{}` has no `end`", last.word.view()) });
+        }
+        return Ok(Run { steps: steps, at: 0, names: names, turns: Vector<Turn>.create(), count: 0 });
+    }
+
+    /// Goes on until it wants something.
+    public fn next(borrow mut this) -> Want {
+        for (_ in 0..TURN) {
+            if (this.at >= this.steps.length) { return Want.Done(JsonValue.Null); }
+            this.count += 1;
+            if (this.count > MOST_STEPS) { return this.failed("it does not come to an end"); }
+            match (this.step()) {
+                Ok(want) => { if (want is Some(one)) { return one; } }
+                Err(what) => { return this.failed(what.view()); }
+            }
+        }
+        return Want.More;
+    }
+
+    /// The answer to what was called last.
+    public fn give(borrow mut this, value: JsonValue) {
+        if (this.at == 0) { return; }
+        let into = this.steps[this.at - 1].into.clone();
+        if (into.length > 0) { this.names.insert(into.view(), value); }
+    }
+
+    /// What was called last was refused: null when the command goes on.
+    public fn refuse(borrow mut this, why: StringView) -> Trouble? {
+        if (this.at == 0) { return null; }
+        if (this.steps[this.at - 1].tries) {
+            this.give(JsonValue.Null);
+            return null;
+        }
+        return Some(Trouble { line: this.steps[this.at - 1].line, what: String.from(why) });
+    }
+
+    fn failed(borrow this, what: StringView) -> Want {
+        let at = this.at.min(this.steps.length - 1);
+        return Want.Failed(Trouble { line: this.steps[at].line, what: String.from(what) });
+    }
+
+    fn step(borrow mut this) -> Result<Want?, String> {
+        let one = borrow this.steps[this.at];
+        match (one.op) {
+            Op.Let => {
+                let value = valueOfAll(one.words[..], this.names, false)?;
+                this.names.insert(one.into.view(), value);
+            }
+            Op.Call => {
+                let params = paramsOf(one.words[..], this.names, false)?;
+                let request = Request { method: one.method.clone(), params: params, tries: one.tries };
+                this.at += 1;
+                return Ok(Some(Want.Call(request)));
+            }
+            Op.Do => {
+                let name = one.method.clone();
+                this.at += 1;
+                return Ok(Some(Want.Do(name)));
+            }
+            Op.Wait => {
+                let value = valueOfAll(one.words[..], this.names, false)?;
+                let time = value.asF64() ?? { return Err(String.from("a time is such as 500ms, 2s or 10m")); };
+                if (!(time >= 0.0 && time <= 1.0e12)) { return Err(String.from("that is no time")); }
+                this.at += 1;
+                return Ok(Some(Want.Wait(saturatingTruncate<u64>(time))));
+            }
+            Op.Say => {
+                let value = valueOfAll(one.words[..], this.names, false)?;
+                this.at += 1;
+                return Ok(Some(Want.Say(textFrom(value))));
+            }
+            Op.Return => {
+                let value = if (one.words.length == 0) JsonValue.Null else valueOfAll(
+                    one.words[..],
+                    this.names,
+                    false,
+                )?;
+                this.at = this.steps.length;
+                return Ok(Some(Want.Done(value)));
+            }
+            Op.Branch => {
+                if (!holds(valueOfAll(one.words[..], this.names, false)?)) {
+                    this.at = one.to;
+                    return Ok(null);
+                }
+            }
+            Op.Jump => {
+                this.at = one.to;
+                return Ok(null);
+            }
+            Op.Each => {
+                let list = valueOfAll(one.words[..], this.names, false)?;
+                if (!list.isArray() && !list.isNull()) { return Err(String.from("`for` goes through a list")); }
+                this.turns.push(Turn { list: list, next: 0 });
+            }
+            Op.Next => {
+                let last = this.turns.length - 1;
+                let next = match (this.turns[last].list.at(this.turns[last].next)) {
+                    Some(v) => copyOf(v),
+                    null => {
+                        let to = one.to;
+                        let _ = this.turns.remove(last);
+                        this.at = to;
+                        return Ok(null);
+                    }
+                };
+                this.turns[last].next += 1;
+                this.names.insert(one.into.view(), next);
+            }
+        }
+        this.at += 1;
+        return Ok(null);
+    }
+}
+
+/// `block: 3, text: "a"`
+fn paramsOf(all: Slice<Token>, names: borrow JsonValue, dry: bool) -> Result<JsonValue, String> {
+    var out = JsonValue.object();
+    var at: usize = 0;
+    while (at < all.length) {
+        if (all[at].kind != Kind.Word || !isSign(all, at + 1, ":")) {
+            return Err(String.from("what is handed on is written `name: value, name: value`"));
+        }
+        let name = all[at].text.view();
+        at += 2;
+        let value = orOf(all, mut at, names, dry)?;
+        out.insert(name, value);
+        if (at == all.length) { break; }
+        if (!isSign(all, at, ",")) { return Err(notHere(all, at)); }
+        at += 1;
+        if (at == all.length) { return Err(notHere(all, at)); }
+    }
+    return Ok(out);
+}
+
+fn stepOf(op: Op, line: usize, words: Vector<Token>) -> Step => Step {
+    op: op, line: line, into: String.create(), method: String.create(), tries: false, words: words, to: 0,
+};
+
+fn conditionOf(text: StringView, known: borrow JsonValue) -> Result<Vector<Token>, String> {
+    let words = wordsOf(text)?;
+    let _ = valueOfAll(words[..], known, true)?;
+    return Ok(words);
+}
+
+/// The word that a line begins with, and the rest.
+fn takeLine(
+    steps: borrow mut Vector<Step>,
+    open: borrow mut Vector<Open>,
+    known: borrow mut JsonValue,
+    line: StringView,
+    number: usize,
+) -> Result<void, String> {
+    let at = line.indexOf(" ") ?? line.length;
+    let word = line[..at];
+    let rest = line[at..].trim();
+    match (word) {
+        "let" => {
+            let (name, value) = nameAndValue(rest)?;
+            let calls = value.view().startsWith("call ") || value.view().startsWith("try ");
+            var made = if (calls) callOf(value.view(), known, number)? else stepOf(
+                Op.Let,
+                number,
+                conditionOf(value.view(), known)?,
+            );
+            made.into = name.clone();
+            steps.push(made);
+            known.insert(name.view(), JsonValue.Null);
+        }
+        "call" | "try" => { steps.push(callOf(line, known, number)?); }
+        "do" => {
+            if (rest.length == 0 || rest.contains(" ")) { return Err(String.from("`do` has the name of one command")); }
+            var made = stepOf(Op.Do, number, Vector<Token>.create());
+            made.method = String.from(rest);
+            steps.push(made);
+        }
+        "wait" => { steps.push(stepOf(Op.Wait, number, conditionOf(rest, known)?)); }
+        "say" => { steps.push(stepOf(Op.Say, number, conditionOf(rest, known)?)); }
+        "return" => {
+            steps.push(
+                stepOf(Op.Return, number, if (rest.length == 0) Vector<Token>.create() else conditionOf(rest, known)?),
+            );
+        }
+        "if" | "while" => {
+            let isIf = word == "if";
+            steps.push(stepOf(Op.Branch, number, conditionOf(rest, known)?));
+            open.push(Open {
+                word: String.from(if (isIf) "if" else "while"), from: Some(
+                    steps.length - 1,
+                ), ends: Vector<usize>.create(), line: number,
+            });
+        }
+        "for" => {
+            let halves = rest.splitOnce(" in ") ?? { return Err(String.from("it is `for name in list`")); };
+            let name = halves.left.trim();
+            if (!isName(name)) { return Err(String.from("it is `for name in list`")); }
+            steps.push(stepOf(Op.Each, number, conditionOf(halves.right, known)?));
+            var next = stepOf(Op.Next, number, Vector<Token>.create());
+            next.into = String.from(name);
+            steps.push(next);
+            known.insert(name, JsonValue.Null);
+            open.push(
+                Open {
+                    word: String.from("for"),
+                    from: Some(steps.length - 1),
+                    ends: Vector<usize>.create(),
+                    line: number,
+                },
+            );
+        }
+        "else" => {
+            if (open.length == 0) { return Err(String.from("this `else` has no `if`")); }
+            let last = open.length - 1;
+            if (open[last].word.view() != "if") { return Err(String.from("this `else` has no `if`")); }
+            let from = open[last].from ?? { return Err(String.from("nothing comes after `else` but its `end`")); };
+            open[last].ends.push(steps.length);
+            steps.push(stepOf(Op.Jump, number, Vector<Token>.create()));
+            steps[from].to = steps.length;
+            open[last].from = null;
+            if (rest.length > 0) {
+                if (!rest.startsWith("if ")) { return Err(String.from("it is `else`, or `else if` and a condition")); }
+                steps.push(stepOf(Op.Branch, number, conditionOf(rest[3..], known)?));
+                open[last].from = Some(steps.length - 1);
+            }
+        }
+        "end" => {
+            if (rest.length > 0) { return Err(String.from("`end` stands alone")); }
+            let last = open.pop() ?? { return Err(String.from("this `end` ends nothing")); };
+            if (last.word.view() != "if") {
+                var back = stepOf(Op.Jump, number, Vector<Token>.create());
+                back.to = last.from ?? 0;
+                steps.push(back);
+            }
+            if (last.from is Some(from)) { steps[from].to = steps.length; }
+            for (one in last.ends[..]) { steps[one].to = steps.length; }
+        }
+        _ => {
+            return Err(
+                String.format($"no such step: {word}; it is let, call, try, do, wait, say, return, if, for or while"),
+            );
+        }
+    }
+    return Ok();
+}
+
+/// `call method name: value`, or the same with `try` before it.
+fn callOf(line: StringView, known: borrow JsonValue, number: usize) -> Result<Step, String> {
+    let tries = line.startsWith("try ");
+    let whole = if (tries) line[4..].trim() else line;
+    if (!whole.startsWith("call ")) { return Err(String.from("it is `try call` and a method")); }
+    let rest = whole[5..].trim();
+    let at = rest.indexOf(" ") ?? rest.length;
+    let words = wordsOf(rest[at..])?;
+    let _ = paramsOf(words[..], known, true)?;
+    var made = stepOf(Op.Call, number, words);
+    made.method = String.from(rest[..at]);
+    made.tries = tries;
+    return Ok(made);
+}

@@ -1,0 +1,114 @@
+// The language of the configuration's own commands: a line's words, numbers, texts and signs.
+
+/// A longer line is refused, which also bounds how deep an expression can be.
+const MOST_WORDS: usize = 300;
+
+@derive(Equal)
+enum Kind {
+    Word,
+    Text,
+    Number,
+    Sign,
+}
+
+struct Token {
+    kind: Kind;
+    text: String;
+    number: f64;
+}
+
+fn isLetter(b: u8) -> bool => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_';
+fn isDigit(b: u8) -> bool => b >= '0' && b <= '9';
+
+/// Where a comment begins: at a # that is in no text.
+fn withoutComment(line: StringView) -> StringView {
+    var inText = false;
+    var passes = false;
+    let bytes = line.bytes();
+    for (i in 0..bytes.length) {
+        if (passes) {
+            passes = false;
+        } else if (bytes[i] == '\\') {
+            passes = inText;
+        } else if (bytes[i] == '"') {
+            inText = !inText;
+        } else if (bytes[i] == '#' && !inText) {
+            return line[..i].trim();
+        }
+    }
+    return line.trim();
+}
+
+fn wordsOf(text: StringView) -> Result<Vector<Token>, String> {
+    var out = Vector<Token>.create();
+    let bytes = text.bytes();
+    var i: usize = 0;
+    while (i < bytes.length) {
+        if (out.length == MOST_WORDS) { return Err(String.from("the line is too long")); }
+        let from = i;
+        if (bytes[i] == ' ' || bytes[i] == '\t') {
+            i += 1;
+        } else if (isLetter(bytes[i])) {
+            while (i < bytes.length && (isLetter(bytes[i]) || isDigit(bytes[i]))) { i += 1; }
+            out.push(Token { kind: Kind.Word, text: String.from(text[from..i]), number: 0.0 });
+        } else if (isDigit(bytes[i])) {
+            while (i < bytes.length && isDigit(bytes[i])) { i += 1; }
+            if (i + 1 < bytes.length && bytes[i] == '.' && isDigit(bytes[i + 1])) {
+                i += 1;
+                while (i < bytes.length && isDigit(bytes[i])) { i += 1; }
+            }
+            var number = text[from..i].parseFloat<f64>() ?? { return Err(String.from("that is no number")); };
+            // A time is a number of milliseconds.
+            let unit = i;
+            while (i < bytes.length && (isLetter(bytes[i]) || isDigit(bytes[i]))) { i += 1; }
+            match (text[unit..i]) {
+                "" | "ms" => {}
+                "s" => { number *= 1000.0; }
+                "m" => { number *= 60000.0; }
+                "h" => { number *= 3600000.0; }
+                _ => {
+                    let given = text[from..i];
+                    return Err(String.format($"no number and no time: {given}"));
+                }
+            }
+            out.push(Token { kind: Kind.Number, text: String.create(), number: number });
+        } else if (bytes[i] == '"') {
+            var made = String.create();
+            i += 1;
+            var plainFrom = i;
+            loop {
+                if (i >= bytes.length) { return Err(String.from("a text has no end")); }
+                if (bytes[i] == '"') { break; }
+                if (bytes[i] != '\\') {
+                    i += 1;
+                    continue;
+                }
+                made.append(text[plainFrom..i]);
+                let next: u8 = if (i + 1 < bytes.length) bytes[i + 1] else 0;
+                made.append(match (next) {
+                    'n' => "\n",
+                    'r' => "\r",
+                    't' => "\t",
+                    'e' => "\u{1B}",
+                    '"' => "\"",
+                    '\\' => "\\",
+                    _ => { return Err(String.from("after \\ comes one of n r t e \" \\")); }
+                });
+                i += 2;
+                plainFrom = i;
+            }
+            made.append(text[plainFrom..i]);
+            i += 1;
+            out.push(Token { kind: Kind.Text, text: made, number: 0.0 });
+        } else {
+            i += 1;
+            if ((bytes[from] == '<' || bytes[from] == '>') && i < bytes.length && bytes[i] == '=') { i += 1; }
+            if (bytes[from] == '=') { return Err(String.from("two values are compared with `is` and `is not`")); }
+            if (!"()[],.:+-*/%<>".contains(if (bytes[from] < 0x80) text[from..from + 1] else "none")) {
+                return Err(String.from("a sign that has no meaning here"));
+            }
+            out.push(Token { kind: Kind.Sign, text: String.from(text[from..i]), number: 0.0 });
+        }
+    }
+    return Ok(out);
+}

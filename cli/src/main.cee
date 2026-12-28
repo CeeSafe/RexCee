@@ -268,14 +268,23 @@ fn commandLine() -> Result<Command, ArgError> {
     mute.option(jsonOption())?;
     all.subcommand(mute)?;
 
-    var act = Command.create("do", "Have the open window do what its commands do")?;
+    var act = Command.create("do", "Have the window do what its commands do, or run your own or a file of steps")?;
     act.option(flagOf("list", "Print the names of the commands"))?;
     act.option(named("client", "NUMBER", "The window, as `clients` lists it").short('C'))?;
     act.option(jsonOption())?;
-    act.argument(Arg.named("commands").many().help("Their names, done in this order"))?;
+    act.option(named("block", "BLOCK", "What your own commands are for; yours if left out").short('b'))?;
+    act.option(flagOf("eval", "Take the words as the steps of a command, a line each").short('e'))?;
+    act.argument(Arg.named("commands").many().help(
+        "Their names, done in this order; or a file's path with a `/`, or `-`, and what they get as `name=value`",
+    ))?;
     all.subcommand(act)?;
 
-    var events = Command.create("events", "Print the state as JSON with every change")?;
+    var events = Command.create(
+        "events",
+        "Print the state as JSON with every change, or a line for each thing that happens",
+    )?;
+    events.option(flagOf("named", "What happens, by the names that `on` takes"))?;
+    events.option(jsonOption())?;
     all.subcommand(events)?;
 
     var api = Command.create("api", "Call a method of the server")?;
@@ -942,10 +951,14 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             return Ok(0);
         }
         "events" => {
+            if (m.flag("named")) { return printHappenings(m, mut server); }
             server.link.send(request(0, "state.watch", JsonValue.object()));
             loop {
                 let event = server.hear()?;
-                if (event.get("event").isSome()) { printJson(event); }
+                if (event.get("event").isSome()) {
+                    printJson(event);
+                    let _ = Console.flush();
+                }
             }
         }
         "api" => {
@@ -988,15 +1001,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
                 if (m.flag("json")) { printJson(clients); } else { printCommands(clients); }
                 return Ok(0);
             }
-            let Ok(names) = m.values("commands") else { return Err(text("not enough memory")); };
-            if (names.length == 0) { return Err(text("do what? See `rexcee do --list`")); }
-            for (one in names[..]) {
-                var params = JsonValue.object();
-                params.insert("name", JsonValue.string(one));
-                putClient(m, mut params)?;
-                tell(m, server.call("client.do", params)?);
-            }
-            return Ok(0);
+            return doAll(m, mut server);
         }
         _ => {}
     }
@@ -1400,6 +1405,20 @@ fn printThemes(config: borrow Config, json: bool) {
 fn printKeys(config: borrow Config, json: bool) {
     let all = config.bindings(onMac());
     var out = JsonValue.array();
+    for (i in 0..config.commands.length) {
+        let (command, title) = (config.commands[i].name.clone(), config.commands[i].title.clone());
+        let keys = config.keyFor(command.view(), onMac());
+        if (json) {
+            var each = JsonValue.object();
+            each.insert("command", JsonValue.string(command.view()));
+            each.insert("title", JsonValue.string(title.view()));
+            each.insert("keys", JsonValue.string(keys.view()));
+            each.insert("own", JsonValue.fromBool(true));
+            out.push(each);
+        } else {
+            Console.writeLine($"{command:<16} {keys:<24} {title}");
+        }
+    }
     for (one in allCommands()) {
         var keys = String.create();
         for (i in 0..all.length) {
@@ -1422,7 +1441,7 @@ fn printKeys(config: borrow Config, json: bool) {
         let step = borrow config.steps[i];
         if (step.command.length == 0) { continue; }
         let keys = String.format("{} {}", step.after.view(), step.keys.view());
-        let title = deedTitle(step.command.view());
+        let title = config.titleOf(step.command.view());
         if (json) {
             var each = JsonValue.object();
             each.insert("command", JsonValue.string(step.command.view()));

@@ -40,7 +40,7 @@ fn bindKeys(ui: borrow mut Ui, config: borrow Config) -> bool {
     well = bindSteps(mut ui, config) && bindReading(mut ui) && well;
     let all = config.bindings(ui.usesCommand());
     for (i in 0..all.length) {
-        well = ui.bind(all[i].keys.view(), all[i].command.view(), "") && well;
+        well = ui.bind(all[i].keys.view(), actionOf(config, all[i].command.view()).view(), "") && well;
         // Where the user wants it, a key is the app's in a terminal too.
         let _ = ui.unbind(all[i].keys.view(), "terminal");
     }
@@ -78,11 +78,19 @@ fn rankOf(title: StringView, query: StringView) -> usize? {
 }
 
 /// What the palette offers for a query: the best first, else in the usual order.
-fn offered(query: StringView) -> Vector<Act<static>> {
-    var out = Vector<Act<static>>.create();
+fn offered(config: borrow Config, query: StringView) -> Vector<Choice> {
+    var out = Vector<Choice>.create();
     for (rank in 0..3usize) {
+        for (i in 0..config.commands.length) {
+            let one = borrow config.commands[i];
+            if (rankOf(one.title.view(), query) == Some(rank)) {
+                out.push(Choice { name: one.name.clone(), title: one.title.clone() });
+            }
+        }
         for (one in allCommands()) {
-            if (one.name != "palette" && rankOf(one.title, query) == Some(rank)) { out.push(one); }
+            if (one.name != "palette" && rankOf(one.title, query) == Some(rank)) {
+                out.push(Choice { name: String.from(one.name), title: String.from(one.title) });
+            }
         }
     }
     return out;

@@ -1,6 +1,8 @@
 // The user's file: a line for each thing, `name = value`. What a line has wrong is told, and the line passed over, so that a
 // mistake never leaves the user without their terminals.
 
+import json;
+import rex_script;
 import rex_wire;
 
 @derive(Equal)
@@ -107,6 +109,12 @@ public struct Config {
     keys: Vector<Binding>;
     /// The keys that count after others or in a mode.
     public steps: Vector<Step>;
+    /// What `let` gave a name, and what the file can ask about.
+    public values: JsonValue;
+    public commands: Vector<Routine>;
+    /// What is to be done at events, by the events' names.
+    public reactions: Vector<Routine>;
+    ownNames: Vector<String>;
     public problems: Vector<Problem>;
 }
 
@@ -155,18 +163,27 @@ impl Config {
         agentFor: String.create(),
         keys: Vector<Binding>.create(),
         steps: Vector<Step>.create(),
+        values: usualNames(),
+        commands: Vector<Routine>.create(),
+        reactions: Vector<Routine>.create(),
+        ownNames: Vector<String>.create(),
         problems: Vector<Problem>.create(),
     };
 
     public fn read(text: StringView) -> Config {
         var config = Config.usual();
+        config.ownNames = namesIn(text);
+        var place = Place.start();
         var number: usize = 0;
         for (whole in text.split("\n")) {
             number += 1;
             let line = whole.trim();
-            if (line.length == 0 || line.startsWith("#")) { continue; }
+            // A command keeps its empty lines, by which its others have their numbers.
+            if (place.routine.isNull() && (line.length == 0 || line.startsWith("#"))) { continue; }
+            if (config.takePart(mut place, whole, line, number) || !place.counts()) { continue; }
             if (config.take(line) is Some(what)) { config.problems.push(Problem { line: number, what: what }); }
         }
+        for (p in 0..place.parts.length) { config.tell(place.parts[p].line, "this has no `end`"); }
         config.findEmptyModes();
         if (themeOf(config.named.view()) is Some(theme)) { config.useFor(theme); }
         if (themeOf(config.darkTheme.view()) is Some(theme)) { config.dark = config.colorsOf(theme); }
@@ -205,6 +222,7 @@ impl Config {
     fn take(borrow mut this, line: StringView) -> String? {
         if (line.startsWith("key ")) { return this.takeKey(line["key ".length..].trim()); }
         if (line.startsWith("mode ")) { return this.takeMode(line["mode ".length..].trim()); }
+        if (line.startsWith("let ")) { return this.takeValue(line["let ".length..]); }
         if (line.startsWith("host ")) { return this.takeHost(line["host ".length..]); }
         let halves = line.splitOnce("=") ?? { return Some(String.from("a line is `name = value`")); };
         let name = halves.left.trim();
@@ -311,7 +329,7 @@ impl Config {
         let halves = text.splitOnce(" = ") ?? { return Some(String.from("a key's line is `key cmd-x = command`")); };
         let given = halves.left.trim();
         let command = halves.right.trim();
-        if (command != "none" && !isDeed(command)) { return Some(String.format($"no such command: {command}")); }
+        if (command != "none" && !this.isDeed(command)) { return Some(String.format($"no such command: {command}")); }
         if (given.contains(" ")) { return this.takeSequence(given, command); }
         let keys = keysOf(given) ?? {
             return Some(String.format($"no key, or one without cmd, ctrl or alt: {given}"));
@@ -467,7 +485,11 @@ public fn keepTheme(theme: StringView, systemDark: bool) -> Result<String, Strin
     let isDark = (themeOf(theme) ?? { return Err(noTheme(theme)); }).isDark;
     let follows = Config.read(text.view()).look == Look.System && isDark == systemDark;
     let name: StringView = if (!follows) "theme" else if (isDark) "dark-theme" else "light-theme";
-    return writeWhole(path, withLine(text.view(), name, theme).view());
+    var made = withLine(text.view(), name, theme);
+    let now = Config.read(made.view());
+    let shows = if (follows) (if (isDark) now.darkTheme.view() else now.lightTheme.view()) else now.named.view();
+    if (shows != (themeOf(theme) ?? { return Err(noTheme(theme)); }).name) { addLast(mut made, name, theme); }
+    return writeWhole(path, made.view());
 }
 
 /// The text with `name = value` in it: in place of the last line that sets it, else below the comment that shows it, else at the end.
@@ -476,10 +498,16 @@ fn withLine(text: StringView, name: StringView, value: StringView) -> String {
     var set: usize? = null;
     var shown: usize? = null;
     var at: usize = 0;
+    // A line in a part of the file counts under its condition alone, and is left as it is.
+    var depth: usize = 0;
     for (line in text.split("\n")) {
         let bare = line.trim();
-        if (setsThis(bare, name)) { set = Some(at); }
-        if (shown.isNull() && bare.startsWith("#") && setsThis(bare[1..].trim(), name)) { shown = Some(at); }
+        depth = depthAfter(bare, depth);
+        if (depth == 0 && setsThis(bare, name)) { set = Some(at); }
+        if (depth == 0 && shown.isNull() && bare.startsWith("#") && setsThis(
+            bare[1..].trim(),
+            name,
+        )) { shown = Some(at); }
         at += 1;
     }
     var out = String.create();
@@ -500,6 +528,13 @@ fn withLine(text: StringView, name: StringView, value: StringView) -> String {
     }
     if (set.isNull() && shown.isNull()) { addLine(mut out, name, value, end); }
     return out;
+}
+
+/// Another line sets it later, under a condition: the last one counts.
+fn addLast(text: borrow mut String, name: StringView, value: StringView) {
+    let end: StringView = if (text.view().contains("\r\n")) "\r\n" else "\n";
+    if (!text.view().endsWith("\n")) { text.append(end); }
+    addLine(mut text, name, value, end);
 }
 
 /// Has the user's file name another computer. What is wrong, else null.
@@ -623,6 +658,20 @@ public fn sample() -> String {
         # mode size left = widen-left
         # mode size right = widen-right
         # key-hints = on
+
+        # This file can do more: values, conditions, commands of your own, and what is to be done when something happens.
+        # docs/CONFIGURATION.md has all of it.
+        # let work = "/Users/me/work"
+        # if system is "mac" and computer is not "studio"
+        #   font-size = 14
+        # end
+        # command tests "Run the Tests"
+        #   call block.split way: "down", command: ["make", "test"], keep: true
+        # end
+        # key f6 = tests
+        # on blocked
+        #   say last(block.folder) + " waits for you"
+        # end
 
         # Single colours, over those of the dark theme or the light one. Those of the terminal have the numbers 0 to 15.
 

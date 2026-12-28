@@ -66,6 +66,7 @@ extern "C" {
     fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
     fn kill(pid: i32, signal: i32) -> i32;
     fn chdir(path: *CChar) -> i32;
+    fn gethostname(name: *mut CChar, length: usize) -> i32;
     fn signal(number: i32, handler: extern "C" fn(i32)) -> extern "C" fn(i32);
     fn posix_openpt(flags: i32) -> i32;
     fn grantpt(fd: i32) -> i32;
@@ -336,6 +337,23 @@ public fn becomeServer() {
 }
 
 /// For a client: as `becomeServer`, but it stays where it is.
+/// As the configuration calls it.
+public fn systemName() -> StringView<static> => if (onWindows()) "windows" else if (onMac()) "mac" else "linux";
+
+/// What this computer is called, without its network; "" when the system does not tell.
+///
+/// Safety: the system writes at most 255 bytes into a room of 256, and the last one stays 0.
+public fn computerName() -> String {
+    if (cfg("target.windows")) { return String.from(Environment.variable("COMPUTERNAME") ?? ""); }
+    var room = [0u8; 256];
+    var well = false;
+    if (cfg("!target.windows")) { unsafe { well = gethostname(room[..].ptr as *mut CChar, 255) == 0; } }
+    if (!well) { return String.create(); }
+    var end: usize = 0;
+    while (end < room.length && room[end] != 0 && room[end] != '.') { end += 1; }
+    return String.from(StringView.fromUtf8(room[..end]) ?? "");
+}
+
 /// Safety: SIG_IGN is 1 on every Unix, and is no function that is called.
 public fn ignoreBrokenPipes() {
     if (cfg("!target.windows")) { unsafe { signal(SIGPIPE, 1usize as extern "C" fn(i32)); } }

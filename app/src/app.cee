@@ -72,6 +72,9 @@ struct App {
     parked: Vector<Parked>;
     /// All computers are to be connected, once the window can be woken by them.
     joins: bool;
+    /// What the server of another computer may have this window do, while a command of the user's own runs there, and its request.
+    deeds: Vector<String>;
+    deedsFor: u64;
     paths: Paths;
     upload: Upload?;
     waker: WindowWaker?;
@@ -185,6 +188,8 @@ impl App {
         hearsMore: false,
         parked: Vector<Parked>.create(),
         joins: false,
+        deeds: Vector<String>.create(),
+        deedsFor: 0,
         paths: Paths.none(),
         upload: null,
         waker: null,
@@ -343,13 +348,17 @@ impl App {
                 if (this.host.length == 0) { this.rereads = true; }
                 return;
             }
+            "say" => {
+                this.say(titleFrom(this.host.view(), textAt(message, "text")).view());
+                return;
+            }
             "limit" => {
                 this.onlyWatches = true;
                 return;
             }
             "do" => {
                 // Only this computer may operate the window. Another could have it show this one's shell while the user types.
-                if (this.host.length == 0) { this.perform(textAt(message, "name")); }
+                if (this.mayDo(textAt(message, "name"))) { this.perform(textAt(message, "name")); }
                 return;
             }
             "open" => {
@@ -358,6 +367,7 @@ impl App {
             }
             _ => {}
         }
+        this.endOwn(message);
         if (this.takePaths(message)) { return; }
         let why = textAt(message, "error");
         if (why.length > 0) { this.say(why); }
@@ -541,6 +551,10 @@ impl App {
     }
 
     fn perform(borrow mut this, name: StringView) {
+        if (this.config.commandAt(name) is Some(own)) {
+            this.runOwn(own);
+            return;
+        }
         let block = this.focusedBlock();
         match (name) {
             "palette" => {
@@ -634,6 +648,7 @@ impl App {
             this.perform(one.name);
         }
         this.takeFirst(ui);
+        this.takeOwnKeys(ui);
         for (i in 1u32..10) {
             let name = String.format($"window-{i}");
             if (ui.action(name.view())) { this.showWindow(i as usize - 1); }

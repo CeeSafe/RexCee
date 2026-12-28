@@ -310,7 +310,11 @@ public fn keepSetting(name: StringView, value: StringView) -> Result<String, Str
     let text = if (!isThere(path.view())) sample() else textOf(path.view()) ?? {
         return Err(String.format($"{path} cannot be read as text"));
     };
-    return writeWhole(path, withLine(text.view(), name, value.trim()).view());
+    var made = withLine(text.view(), name, value.trim());
+    if (Config.read(made.view()).valueOf(name).view() != trial.valueOf(name).view()) {
+        addLast(mut made, name, value.trim());
+    }
+    return writeWhole(path, made.view());
 }
 
 /// What the user's file holds, "" when there is none: to see whether it changed.

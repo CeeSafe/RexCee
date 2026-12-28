@@ -5,5 +5,9 @@ name = "json"
 source = "path+../../../CeeSafeLibs/json"
 
 [[package]]
+name = "rex_script"
+source = "path+../script"
+
+[[package]]
 name = "rex_wire"
 source = "path+../wire"

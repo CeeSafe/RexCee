@@ -1,0 +1,311 @@
+// What an expression comes to. Values are those of JSON, as the server's answers are.
+//
+// The same functions check a line before it ever runs: `dry`, names are looked for and the rest is only read.
+
+import json;
+
+fn wrong(what: StringView) -> Result<JsonValue, String> => Err(String.from(what));
+
+fn isSign(all: Slice<Token>, at: usize, sign: StringView) -> bool =>
+    at < all.length && all[at].kind == Kind.Sign && all[at].text.view() == sign;
+
+fn isWord(all: Slice<Token>, at: usize, word: StringView) -> bool =>
+    at < all.length && all[at].kind == Kind.Word && all[at].text.view() == word;
+
+/// Whether a condition holds: all but false and null does.
+public fn holds(value: borrow JsonValue) -> bool => !value.isNull() && value.asBool() != Some(false);
+
+public fn numberValue(n: f64) -> JsonValue =>
+    if (n == n.floor() && n.abs() < 9007199254740992.0) JsonValue.fromI64(
+        saturatingTruncate<i64>(n),
+    ) else JsonValue.fromF64(n);
+
+/// A value as a text: a text itself, all else as JSON writes it.
+public fn textFrom(value: borrow JsonValue) -> String {
+    if (value.asStr() is Some(own)) { return String.from(own); }
+    if (value.isNull()) { return String.create(); }
+    let Ok(bytes) = Json.encode(value) else { return String.create(); };
+    return String.from(StringView.fromUtf8(bytes[..]) ?? "");
+}
+
+fn copyOf(value: borrow JsonValue) -> JsonValue => value.clone();
+
+/// The value of a whole line's rest.
+fn valueOfAll(all: Slice<Token>, names: borrow JsonValue, dry: bool) -> Result<JsonValue, String> {
+    var at: usize = 0;
+    let value = orOf(all, mut at, names, dry)?;
+    if (at < all.length) { return Err(notHere(all, at)); }
+    return Ok(value);
+}
+
+fn notHere(all: Slice<Token>, at: usize) -> String {
+    if (at >= all.length) { return String.from("something is missing at the end"); }
+    let given = if (all[at].kind == Kind.Number) "a number" else all[at].text.view();
+    return String.format($"this does not belong here: {given}");
+}
+
+fn orOf(all: Slice<Token>, at: borrow mut usize, names: borrow JsonValue, dry: bool) -> Result<JsonValue, String> {
+    var left = andOf(all, mut *at, names, dry)?;
+    while (isWord(all, *at, "or")) {
+        *at += 1;
+        let decided = !dry && holds(left);
+        let right = andOf(all, mut *at, names, dry || decided)?;
+        if (!decided) { left = right; }
+    }
+    return Ok(left);
+}
+
+fn andOf(all: Slice<Token>, at: borrow mut usize, names: borrow JsonValue, dry: bool) -> Result<JsonValue, String> {
+    var left = notOf(all, mut *at, names, dry)?;
+    while (isWord(all, *at, "and")) {
+        *at += 1;
+        let decided = !dry && !holds(left);
+        let right = notOf(all, mut *at, names, dry || decided)?;
+        if (!decided) { left = right; }
+    }
+    return Ok(left);
+}
+
+fn notOf(all: Slice<Token>, at: borrow mut usize, names: borrow JsonValue, dry: bool) -> Result<JsonValue, String> {
+    if (!isWord(all, *at, "not")) { return comparedOf(all, mut *at, names, dry); }
+    *at += 1;
+    let value = notOf(all, mut *at, names, dry)?;
+    return Ok(JsonValue.fromBool(!holds(value)));
+}
+
+fn comparedOf(
+    all: Slice<Token>,
+    at: borrow mut usize,
+    names: borrow JsonValue,
+    dry: bool,
+) -> Result<JsonValue, String> {
+    let left = sumOf(all, mut *at, names, dry)?;
+    if (isWord(all, *at, "is")) {
+        *at += 1;
+        let other = isWord(all, *at, "not");
+        if (other) { *at += 1; }
+        let right = sumOf(all, mut *at, names, dry)?;
+        return Ok(JsonValue.fromBool(left.equals(right) != other));
+    }
+    if (*at >= all.length || all[*at].kind != Kind.Sign) { return Ok(left); }
+    let sign = all[*at].text.view();
+    if (sign != "<" && sign != ">" && sign != "<=" && sign != ">=") { return Ok(left); }
+    *at += 1;
+    let right = sumOf(all, mut *at, names, dry)?;
+    if (dry) { return Ok(JsonValue.Null); }
+    let (a, b) = (left.asF64() ?? { return wrong("only numbers are more or less"); }, right.asF64() ?? {
+        return wrong("only numbers are more or less");
+    });
+    return Ok(JsonValue.fromBool(match (sign) { "<" => a < b, ">" => a > b, "<=" => a <= b, _ => a >= b }));
+}
+
+fn sumOf(all: Slice<Token>, at: borrow mut usize, names: borrow JsonValue, dry: bool) -> Result<JsonValue, String> {
+    var left = productOf(all, mut *at, names, dry)?;
+    while (isSign(all, *at, "+") || isSign(all, *at, "-")) {
+        let adds = isSign(all, *at, "+");
+        *at += 1;
+        let right = productOf(all, mut *at, names, dry)?;
+        if (dry) { continue; }
+        if (left.isNumber() && right.isNumber()) {
+            let (a, b) = (left.asF64() ?? 0.0, right.asF64() ?? 0.0);
+            left = numberValue(if (adds) a + b else a - b);
+        } else if (adds && left.isArray() && right.isArray()) {
+            for (i in 0..right.length()) { if (right.at(i) is Some(one)) { left.push(copyOf(one)); } }
+        } else if (adds) {
+            var made = textFrom(left);
+            if (made.length > MOST_TEXT) { return wrong("the text is too long"); }
+            made.append(textFrom(right).view());
+            left = JsonValue.string(made.view());
+        } else {
+            return wrong("only numbers can be taken away");
+        }
+    }
+    return Ok(left);
+}
+
+const MOST_TEXT: usize = 4 * 1024 * 1024;
+
+fn productOf(all: Slice<Token>, at: borrow mut usize, names: borrow JsonValue, dry: bool) -> Result<JsonValue, String> {
+    var left = signedOf(all, mut *at, names, dry)?;
+    while (isSign(all, *at, "*") || isSign(all, *at, "/") || isSign(all, *at, "%")) {
+        let sign = all[*at].text.view();
+        *at += 1;
+        let right = signedOf(all, mut *at, names, dry)?;
+        if (dry) { continue; }
+        let (a, b) = (left.asF64() ?? { return wrong("only numbers can be multiplied or divided"); }, right.asF64() ?? {
+            return wrong("only numbers can be multiplied or divided");
+        });
+        if (sign != "*" && b == 0.0) { return wrong("nothing can be divided by 0"); }
+        left = numberValue(match (sign) { "*" => a * b, "/" => a / b, _ => a - (a / b).floor() * b });
+    }
+    return Ok(left);
+}
+
+fn signedOf(all: Slice<Token>, at: borrow mut usize, names: borrow JsonValue, dry: bool) -> Result<JsonValue, String> {
+    if (!isSign(all, *at, "-")) { return partOf(all, mut *at, names, dry); }
+    *at += 1;
+    let value = signedOf(all, mut *at, names, dry)?;
+    if (dry) { return Ok(JsonValue.Null); }
+    let n = value.asF64() ?? { return wrong("only a number can be less than 0"); };
+    return Ok(numberValue(-n));
+}
+
+/// A value with what is taken out of it: `block.folder`, `list[0]`. What is not there is null.
+fn partOf(all: Slice<Token>, at: borrow mut usize, names: borrow JsonValue, dry: bool) -> Result<JsonValue, String> {
+    var value = plainOf(all, mut *at, names, dry)?;
+    loop {
+        if (isSign(all, *at, ".")) {
+            *at += 1;
+            if (*at >= all.length || all[*at].kind != Kind.Word) { return Err(notHere(all, *at)); }
+            let next = match (value.get(all[*at].text.view())) { Some(v) => copyOf(v), null => JsonValue.Null };
+            value = next;
+            *at += 1;
+        } else if (isSign(all, *at, "[")) {
+            *at += 1;
+            let index = orOf(all, mut *at, names, dry)?;
+            if (!isSign(all, *at, "]")) { return Err(notHere(all, *at)); }
+            *at += 1;
+            if (dry) { continue; }
+            var next = JsonValue.Null;
+            if (index.asStr() is Some(key)) {
+                if (value.get(key) is Some(v)) { next = copyOf(v); }
+            } else {
+                let i = index.asU64() ?? { return wrong("a place in a list is a number from 0"); };
+                if (value.at(truncate<usize>(i)) is Some(v)) { next = copyOf(v); }
+            }
+            value = next;
+        } else {
+            return Ok(value);
+        }
+    }
+}
+
+fn plainOf(all: Slice<Token>, at: borrow mut usize, names: borrow JsonValue, dry: bool) -> Result<JsonValue, String> {
+    if (*at >= all.length) { return Err(notHere(all, *at)); }
+    let token = borrow all[*at];
+    *at += 1;
+    match (token.kind) {
+        Kind.Text => { return Ok(JsonValue.string(token.text.view())); }
+        Kind.Number => { return Ok(numberValue(token.number)); }
+        Kind.Word => {}
+        Kind.Sign => {
+            if (token.text.view() == "(") {
+                let value = orOf(all, mut *at, names, dry)?;
+                if (!isSign(all, *at, ")")) { return Err(notHere(all, *at)); }
+                *at += 1;
+                return Ok(value);
+            }
+            if (token.text.view() == "[") { return listOf(all, mut *at, names, dry, "]"); }
+            return Err(notHere(all, *at - 1));
+        }
+    }
+    let word = token.text.view();
+    match (word) {
+        "true" => { return Ok(JsonValue.fromBool(true)); }
+        "false" => { return Ok(JsonValue.fromBool(false)); }
+        "null" => { return Ok(JsonValue.Null); }
+        _ => {}
+    }
+    if (isSign(all, *at, "(")) {
+        *at += 1;
+        let given = listOf(all, mut *at, names, dry, ")")?;
+        let wanted = countFor(word) ?? { return Err(String.format($"nothing is called {word}()")); };
+        if (given.length() != wanted) { return Err(String.format($"{word}() takes {wanted} values")); }
+        return if (dry) Ok(JsonValue.Null) else madeBy(word, given);
+    }
+    let found = names.get(word) ?? { return Err(String.format($"nothing is called {word}")); };
+    return Ok(if (dry) JsonValue.Null else copyOf(found));
+}
+
+fn listOf(
+    all: Slice<Token>,
+    at: borrow mut usize,
+    names: borrow JsonValue,
+    dry: bool,
+    end: StringView,
+) -> Result<JsonValue, String> {
+    var out = JsonValue.array();
+    if (isSign(all, *at, end)) {
+        *at += 1;
+        return Ok(out);
+    }
+    loop {
+        out.push(orOf(all, mut *at, names, dry)?);
+        let more = isSign(all, *at, ",");
+        if (!more && !isSign(all, *at, end)) { return Err(notHere(all, *at)); }
+        *at += 1;
+        if (!more) { return Ok(out); }
+    }
+}
+
+/// How many values a function takes; null when there is none of that name.
+fn countFor(name: StringView) -> usize? => match (name) {
+    "length" | "text" | "number" | "lower" | "env" | "lines" | "words" | "last" | "round" => Some(1),
+    "has" | "begins" | "ends" => Some(2),
+    _ => null,
+};
+
+fn madeBy(name: StringView, given: borrow JsonValue) -> Result<JsonValue, String> {
+    let nothing = JsonValue.Null;
+    let first = given.at(0) ?? borrow nothing;
+    let own = textFrom(first);
+    let all = own.view();
+    if (countFor(name) == Some(2)) {
+        let second = given.at(1) ?? borrow nothing;
+        if (first.asArray() is Some(list)) {
+            if (name != "has") { return wrong("that is for texts"); }
+            for (i in 0..list.length) { if (list[i].equals(second)) { return Ok(JsonValue.fromBool(true)); } }
+            return Ok(JsonValue.fromBool(false));
+        }
+        let part = textFrom(second);
+        return Ok(JsonValue.fromBool(match (name) {
+            "has" => all.contains(part.view()),
+            "begins" => all.startsWith(part.view()),
+            _ => all.endsWith(part.view()),
+        }));
+    }
+    match (name) {
+        "length" => {
+            if (first.isArray() || first.isObject()) { return Ok(JsonValue.fromU64(first.length() as u64)); }
+            var count: u64 = 0;
+            for (_ in all.chars()) { count += 1; }
+            return Ok(JsonValue.fromU64(count));
+        }
+        "text" => { return Ok(JsonValue.string(all)); }
+        "number" => {
+            let n = all.trim().parseFloat<f64>() ?? { return Ok(JsonValue.Null); };
+            return Ok(numberValue(n));
+        }
+        "round" => {
+            let n = first.asF64() ?? { return wrong("round() takes a number"); };
+            return Ok(numberValue((n + 0.5).floor()));
+        }
+        "lower" => {
+            var out = String.create();
+            for (c in all.chars()) {
+                out.appendChar(if (c.value >= 'A' as u32 && c.value <= 'Z' as u32) c.value + 32 else c.value);
+            }
+            return Ok(JsonValue.string(out.view()));
+        }
+        "env" => {
+            let value = Environment.variable(all) ?? { return Ok(JsonValue.Null); };
+            return Ok(JsonValue.string(value));
+        }
+        "last" => {
+            var from: usize = 0;
+            let bytes = all.bytes();
+            for (i in 0..bytes.length) { if (bytes[i] == '/' || bytes[i] == '\\') { from = i + 1; } }
+            return Ok(JsonValue.string(all[from..]));
+        }
+        _ => {
+            var out = JsonValue.array();
+            let whole = if (name == "lines" && all.endsWith("\n")) all[..all.length - 1] else all;
+            if (whole.length == 0) { return Ok(out); }
+            for (one in whole.split(if (name == "lines") "\n" else " ")) {
+                if (name == "words" && one.length == 0) { continue; }
+                out.push(JsonValue.string(one));
+            }
+            return Ok(out);
+        }
+    }
+}

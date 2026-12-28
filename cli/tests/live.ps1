@@ -85,6 +85,35 @@ Is "also after a crash" $true ((& $bin ls) -join "`n").Contains("lasting")
 & $bin server stop --forget | Out-Null
 Until 'the server ended and forgot' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }
 Is "nothing is left of them" $false (Test-Path "$env:REXCEE_SOCKET.kept")
+@'
+if system is "windows"
+  let ends = 4
+else
+  let ends = 5
+end
+command tests "Run the Tests"
+  let made = call window.create name: "tests", focus: false, command: ["cmd", "/c", "exit " + args.code], keep: true
+  let over = call block.wait block: made.block
+  return over.exit + ends
+end
+on start
+  call session.create name: "from the start"
+end
+on block-ended
+  if event.exit is 9
+    call session.create name: "after nine"
+  end
+end
+'@ | Set-Content -Encoding utf8 $env:REXCEE_CONFIG
+& $bin config check | Out-Null; Is "a configuration with commands is right" 0 $LASTEXITCODE
+& $bin new -n own | Out-Null
+Until 'something is done as the server starts' { ((& $bin ls) -join "`n").Contains("from the start") }
+Is "a command waits for a program and answers" "7" ((& $bin do -b own tests code=3) -join "`n")
+& $bin run -s own -n nine --no-focus -- cmd /c "exit 9" | Out-Null
+Until 'a program that ended has something done' { ((& $bin ls) -join "`n").Contains("after nine") }
+Set-Content -Encoding ascii "$env:REXCEE_CONFIG.steps" "let n = 2`nreturn n * args.by"
+Is "a file has steps" "42" ((& $bin do "$env:REXCEE_CONFIG.steps" by=21) -join "`n")
+Remove-Item "$env:REXCEE_CONFIG.steps"
 & $bin ls | Out-Null
 & $bin server stop | Out-Null
 Until 'the server ended' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }

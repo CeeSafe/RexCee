@@ -1,0 +1,268 @@
+// What makes the configuration more than a list: values and conditions, the user's own commands, and what is to be done when
+// something happens. The steps themselves are read and run by rex_script.
+
+import json;
+import rex_script;
+import rex_wire;
+
+/// The user's own command, or what is to be done at an event.
+public struct Routine {
+    /// The command's name, or the event's.
+    public name: String;
+    public title: String;
+    /// Its first step's line in the file.
+    public line: usize;
+    public text: String;
+}
+
+public const EVENTS: usize = 19;
+
+/// What can happen, and what it is.
+public fn allEvents() -> [StringView<static>; EVENTS] => [
+    "start", "session-new", "session-closed", "window-new", "window-closed", "block-new", "block-ended", "block-closed", "folder",
+    "alert", "notice", "working", "blocked", "error", "done", "idle", "client-new", "client-closed", "config",
+];
+
+/// A part of the file up to its `end`.
+struct Part {
+    line: usize;
+    kind: PartKind;
+    /// Of an `if`: whether its lines count now, and whether some have.
+    counts: bool;
+    had: bool;
+    ended: bool;
+}
+
+@derive(Equal)
+enum PartKind {
+    If,
+    Command,
+    Event,
+    /// In lines that do not count: only its `end` matters.
+    Other,
+}
+
+/// What the file is at while it is read.
+struct Place {
+    parts: Vector<Part>;
+    /// The command that is read now, and how many of its own parts are open.
+    routine: Routine?;
+    inner: usize;
+}
+
+impl Place {
+    fn start() -> Place => Place { parts: Vector<Part>.create(), routine: null, inner: 0 };
+
+    fn counts(borrow this) -> bool {
+        for (i in 0..this.parts.length) { if (!this.parts[i].counts) { return false; } }
+        return true;
+    }
+}
+
+/// What a file can ask about before it has values of its own.
+public fn usualNames() -> JsonValue {
+    var names = JsonValue.object();
+    names.insert("system", JsonValue.string(systemName()));
+    names.insert("computer", JsonValue.string(computerName().view()));
+    return names;
+}
+
+/// What a command has by names beside the file's values.
+public fn withPlaces(names: borrow JsonValue) -> JsonValue {
+    var all = names.clone();
+    for (name in ["session", "window", "block", "event", "args"]) { all.insert(name, JsonValue.Null); }
+    return all;
+}
+
+fn isEvent(name: StringView) -> bool {
+    for (one in allEvents()) { if (one == name) { return true; } }
+    return false;
+}
+
+/// A command's name: small letters, digits and `-`, as those of the window have.
+fn isOwnName(name: StringView) -> bool {
+    if (name.length == 0 || name.length > 40 || name.bytes()[0] == '-') { return false; }
+    for (b in name.bytes()) { if (!((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-')) { return false; } }
+    return name != "none" && name != "mode";
+}
+
+/// The names of the commands that a file has anywhere, so that a key can come before its command.
+fn namesIn(text: StringView) -> Vector<String> {
+    var out = Vector<String>.create();
+    for (line in text.split("\n")) {
+        let bare = line.trim();
+        if (!bare.startsWith("command ")) { continue; }
+        let rest = bare["command ".length..].trim();
+        out.push(String.from(rest[..rest.indexOf(" ") ?? rest.length]));
+    }
+    return out;
+}
+
+impl Config {
+    /// Whether a key can do this.
+    fn isDeed(borrow this, name: StringView) -> bool {
+        if (isCommand(name) || isMode(name)) { return true; }
+        for (one in this.ownNames[..]) { if (one.view() == name) { return true; } }
+        return false;
+    }
+
+    /// The user's own command of this name.
+    public fn commandAt(borrow this, name: StringView) -> usize? {
+        for (i in 0..this.commands.length) { if (this.commands[i].name.view() == name) { return Some(i); } }
+        return null;
+    }
+
+    /// What a command is called in the lists; a mode by its name.
+    public fn titleOf(borrow this, command: StringView) -> String => match (this.commandAt(command)) {
+        Some(i) => this.commands[i].title.clone(),
+        null => deedTitle(command),
+    };
+
+    /// Takes a line that belongs to the file's parts. True when it was one; what is wrong is noted here.
+    fn takePart(borrow mut this, place: borrow mut Place, whole: StringView, line: StringView, number: usize) -> bool {
+        if (borrow mut place.routine is Some(routine)) {
+            if (line == "end" && place.inner == 0) {
+                let done = place.routine.take() ?? { return true; };
+                let part = place.parts.pop() ?? { return true; };
+                this.keepRoutine(done, part.kind == PartKind.Command);
+                return true;
+            }
+            if (opens(line)) { place.inner += 1; }
+            if (line == "end") { place.inner -= 1; }
+            routine.text.append(whole);
+            routine.text.append("\n");
+            return true;
+        }
+        if (line == "end") {
+            if (place.parts.pop().isNull()) { this.tell(number, "this `end` ends nothing"); }
+            return true;
+        }
+        if (line == "else" || line.startsWith("else ")) {
+            this.takeElse(mut place, line, number);
+            return true;
+        }
+        if (!opens(line)) { return false; }
+        var part = Part { line: number, kind: PartKind.Other, counts: true, had: true, ended: false };
+        if (!place.counts()) {
+            place.parts.push(part);
+            return true;
+        }
+        if (line.startsWith("if ")) {
+            part.kind = PartKind.If;
+            part.counts = this.isSo(line["if ".length..], number);
+            part.had = part.counts;
+        } else if (line.startsWith("on ")) {
+            part.kind = PartKind.Event;
+            let name = line["on ".length..].trim();
+            if (!isEvent(name)) {
+                var all = String.create();
+                for (one in allEvents()) {
+                    all.append(" ");
+                    all.append(one);
+                }
+                this.tell(number, String.format($"nothing that happens is called {name}; it is one of:{all}").view());
+            }
+            place.routine = Some(
+                Routine { name: String.from(name), title: String.create(), line: number + 1, text: String.create() },
+            );
+            place.inner = 0;
+        } else if (line.startsWith("command ")) {
+            part.kind = PartKind.Command;
+            let rest = line["command ".length..].trim();
+            let at = rest.indexOf(" ") ?? rest.length;
+            let name = rest[..at];
+            var title = rest[at..].trim();
+            if (title.length >= 2 && title.startsWith("\"") && title.endsWith("\"")) {
+                title = title[1..title.length - 1];
+            }
+            if (!isOwnName(name)) {
+                this.tell(number, "a command's name has small letters, digits and -");
+            } else if (isCommand(name)) {
+                this.tell(number, String.format($"the window has a command {name} already").view());
+            } else if (this.commandAt(name).isSome()) {
+                this.tell(number, String.format($"the command {name} is there already").view());
+            }
+            place.routine = Some(Routine {
+                name: String.from(name), title: String.from(if (title.length > 0) title else name), line: number + 1,
+                text: String.create(),
+            });
+            place.inner = 0;
+        } else {
+            this.tell(number, "`for` and `while` are for the steps of a command");
+        }
+        place.parts.push(part);
+        return true;
+    }
+
+    fn takeElse(borrow mut this, place: borrow mut Place, line: StringView, number: usize) {
+        if (place.parts.length == 0) {
+            this.tell(number, "this `else` has no `if`");
+            return;
+        }
+        let last = place.parts.length - 1;
+        if (place.parts[last].kind != PartKind.If) {
+            if (place.parts[last].kind != PartKind.Other) { this.tell(number, "this `else` has no `if`"); }
+            return;
+        }
+        if (place.parts[last].ended) {
+            this.tell(number, "nothing comes after `else` but its `end`");
+            return;
+        }
+        let had = place.parts[last].had;
+        if (line == "else") {
+            place.parts[last].ended = true;
+            place.parts[last].counts = !had;
+        } else if (line.startsWith("else if ")) {
+            place.parts[last].counts = !had && this.isSo(line["else if ".length..], number);
+        } else {
+            this.tell(number, "it is `else`, or `else if` and a condition");
+        }
+        if (place.parts[last].counts) { place.parts[last].had = true; }
+    }
+
+    fn isSo(borrow mut this, condition: StringView, number: usize) -> bool {
+        match (valueOfText(condition, this.values)) {
+            Ok(value) => { return holds(value); }
+            Err(what) => { this.tell(number, what.view()); }
+        }
+        return false;
+    }
+
+    /// `let name = value` outside of a command: all that comes after it can use it.
+    fn takeValue(borrow mut this, text: StringView) -> String? {
+        let (name, value) = match (nameAndValue(text)) { Ok(both) => both, Err(what) => { return Some(what); } };
+        match (valueOfText(value.view(), this.values)) {
+            Ok(made) => { this.values.insert(name.view(), made); }
+            Err(what) => { return Some(what); }
+        }
+        return null;
+    }
+
+    fn keepRoutine(borrow mut this, routine: Routine, isOwn: bool) {
+        // Read once now, so that what is wrong is told before it is needed. One with a mistake is not there at all.
+        if (Run.begin(routine.text.view(), routine.line, withPlaces(this.values)) is Err(trouble)) {
+            this.tell(trouble.line, trouble.what.view());
+            return;
+        }
+        if (isOwn) {
+            if (!isOwnName(
+                routine.name.view(),
+            ) || isCommand(routine.name.view()) || this.commandAt(routine.name.view()).isSome()) {
+                return;
+            }
+            this.commands.push(routine);
+        } else if (isEvent(routine.name.view())) {
+            this.reactions.push(routine);
+        }
+    }
+
+    fn tell(borrow mut this, line: usize, what: StringView) {
+        this.problems.push(Problem { line: line, what: String.from(what) });
+    }
+}
+
+/// How many parts are open after a line that `depth` were open before.
+fn depthAfter(line: StringView, depth: usize) -> usize {
+    if (opens(line)) { return depth + 1; }
+    return if (line == "end" && depth > 0) depth - 1 else depth;
+}

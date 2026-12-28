@@ -583,9 +583,9 @@ impl App {
         if (opened) { ui.setFocus(hashId("field")); }
         // What another computer asks for is not agreed to by what the user was typing just then.
         if (this.fieldLength != before && this.opening.length == 0) { this.chosen = 0; }
-        var act: StringView<static> = "";
+        var act = String.create();
         if (this.asking == Asking.Command) {
-            let all = offered(this.fieldText());
+            let all = offered(this.config, this.fieldText());
             let found = all.length;
             if (found > 0) {
                 if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found; }
@@ -595,11 +595,11 @@ impl App {
             let most: usize = 10;
             let from = if (this.chosen >= most) this.chosen + 1 - most else 0;
             for (own in from..found.min(from + most)) {
-                let one = all[own];
-                let keys = this.config.keyFor(one.name, ui.usesCommand());
-                let row = String.format("command-{}", one.name);
-                let clicked = choiceRow(mut ui, c, row.view(), one.title, keys.view(), own == this.chosen);
-                if (clicked || (entered && own == this.chosen)) { act = one.name; }
+                let one = borrow all[own];
+                let keys = this.config.keyFor(one.name.view(), ui.usesCommand());
+                let row = String.format("command-{}", one.name.view());
+                let clicked = choiceRow(mut ui, c, row.view(), one.title.view(), keys.view(), own == this.chosen);
+                if (clicked || (entered && own == this.chosen)) { act = one.name.clone(); }
             }
         }
         if (this.asking == Asking.Theme && this.listThemes(mut ui, entered)) { ui.requestFrame(); }
@@ -624,7 +624,7 @@ impl App {
         ui.close();
         if (act.length > 0) {
             this.closeField();
-            this.perform(act);
+            this.perform(act.view());
             ui.requestFrame();
         } else if (entered && !goes && !paths && !adds && !ports && !own &&
             this.asking != Asking.Command && this.asking != Asking.Theme) {

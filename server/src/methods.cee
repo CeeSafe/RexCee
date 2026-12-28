@@ -52,6 +52,8 @@ impl Server {
                 this.shell = config.shell.clone();
                 this.past = config.scrollback;
                 if (config.keeps != this.keeper.keeps) { this.setKeeping(config.keeps); }
+                this.takeRules(config);
+                this.happened.push(happening("config", 0));
                 var out = JsonValue.object();
                 out.insert("event", JsonValue.string("config"));
                 for (c in 0..this.clients.length) { if (this.clients[c].watches) { this.clients[c].link.send(out); } }
@@ -60,6 +62,11 @@ impl Server {
             "server.stop" => {
                 if (flagAt(params, "forget")) { this.setKeeping(Keeps.Nothing); }
                 this.stopping = true;
+                return done();
+            }
+            "script.run" => { return this.runFor(client, request, params, null); }
+            "event.watch" => {
+                this.clients[client].hears = true;
                 return done();
             }
             "state.get" => { return Answer.Now(this.state.toJson()); }
@@ -177,6 +184,7 @@ impl Server {
                 this.clients[client].session = numberAt(params, "session") ?? 0;
                 this.clients[client].used = Timer.now();
                 if (params.get("commands") is Some(given)) {
+                    if (this.clients[client].commands.length == 0) { this.happened.push(happening("client-new", 0)); }
                     this.clients[client].commands.clear();
                     if (given.asArray() is Some(names)) {
                         for (n in 0..names.length) {
@@ -208,7 +216,13 @@ impl Server {
                 }
                 return Answer.Now(out);
             }
-            "client.do" => { return this.haveDone(textAt(params, "name"), numberAt(params, "client")); }
+            "client.do" => {
+                // The user's own need no window.
+                if (this.rules.commandAt(textAt(params, "name")) is Some(own)) {
+                    return this.runFor(client, request, params, Some(own));
+                }
+                return this.haveDone(textAt(params, "name"), numberAt(params, "client"));
+            }
             "client.open" => { return this.haveOpened(textAt(params, "address"), numberAt(params, "client")); }
             "window.wait" => {
                 let window = numberAt(params, "window") ?? 0;
@@ -574,7 +588,8 @@ impl Server {
     ) -> Answer {
         let most = numberAt(params, "for") ?? 0;
         this.waiters.push(Waiter {
-            client: this.clients[client].id,
+            // A command of the configuration is no client, and its number is the request's.
+            client: if (client < this.clients.length) this.clients[client].id else 0,
             request: request,
             block: block,
             what: what,

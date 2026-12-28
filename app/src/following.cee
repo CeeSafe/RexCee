@@ -80,7 +80,7 @@ impl App {
                     else String.format("{} {}", step.after.view(), step.keys.view()));
             }
             if (!this.config.keyHints) { continue; }
-            let title = deedTitle(step.command.view());
+            let title = this.config.titleOf(step.command.view());
             if (choiceRow(
                 mut ui,
                 c,

@@ -1,0 +1,116 @@
+import json;
+
+fn names() -> JsonValue {
+    var block = JsonValue.object();
+    block.insert("id", JsonValue.fromU64(3));
+    block.insert("folder", JsonValue.string("/a/work"));
+    var out = JsonValue.object();
+    out.insert("block", block);
+    out.insert("system", JsonValue.string("mac"));
+    return out;
+}
+
+fn comesTo(text: StringView, wanted: StringView) -> Result<void, TestFailure> => match (valueOfText(text, names())) {
+    Ok(value) => Check.equalText(wanted, textFrom(value).view()),
+    Err(what) => Check.equalText(wanted, what.view()),
+};
+
+/// What a command does, a word for each.
+fn traced(text: StringView) -> String {
+    var run = match (Run.begin(text, 1, names())) {
+        Ok(r) => r,
+        Err(t) => { return String.format("{}! {}", t.line, t.what.view()); }
+    };
+    var out = String.create();
+    for (_ in 0..2000) {
+        match (run.next()) {
+            Want.Call(request) => {
+                let params = textFrom(request.params);
+                out.append(String.format("{}{} ", request.method.view(), params.view()).view());
+                if (request.method.view() == "no") {
+                    if (run.refuse("refused") is Some(t)) { return String.format("{}{}: {}", out.view(), t.line, t.what.view()); }
+                } else {
+                    run.give(JsonValue.fromU64(7));
+                }
+            }
+            Want.Do(name) => { out.append(String.format($"do {name} ").view()); }
+            Want.Wait(time) => { out.append(String.format($"wait {time} ").view()); }
+            Want.Say(what) => { out.append(String.format($"{what} ").view()); }
+            Want.More => {}
+            Want.Done(value) => {
+ let made = textFrom(value);
+ return String.format($"{out}= {made}"); }
+            Want.Failed(t) => { return String.format("{}{}: {}", out.view(), t.line, t.what.view()); }
+        }
+    }
+    return String.from("no end");
+}
+
+@test
+fn expressionsComeToValues() -> Result<void, TestFailure> {
+    comesTo("1 + 2 * 3 - 4 / 2", "5")?;
+    comesTo("(1 + 2) * -3", "-9")?;
+    comesTo("7 % 4 + 0.5", "3.5")?;
+    comesTo("2s + 500ms", "2500")?;
+    comesTo("\"a\\\"b\" + 1 + null + true", "a\"b1true")?;
+    comesTo("block.folder is \"/a/work\" and system is not \"linux\"", "true")?;
+    comesTo("block.none.deeper is null", "true")?;
+    comesTo("not (1 < 2) or 3 >= 3", "true")?;
+    // What does not matter any more is not worked out.
+    comesTo("true or 1 / 0", "true")?;
+    comesTo("false and 1 / 0", "false")?;
+    comesTo("[1, 2, \"x\"][2] + length([1, [2]]) + length(\"é\")", "x21")?;
+    comesTo("has([1, 2], 2) and has(\"abc\", \"bc\") and begins(\"abc\", \"a\") and ends(\"abc\", \"c\")", "true")?;
+    comesTo("last(block.folder) + lower(\"AbÉ\") + number(\" 12 \")", "workabÉ12")?;
+    comesTo("lines(\"a\\nb\\n\") + words(\" c  d \")", "[\"a\",\"b\",\"c\",\"d\"]")?;
+    comesTo("\"# no comment\" # but this", "# no comment")?;
+    return comesTo("env(\"NO_SUCH_THING\") is null", "true");
+}
+
+@test
+fn wrongExpressionsAreTold() -> Result<void, TestFailure> {
+    comesTo("1 +", "something is missing at the end")?;
+    comesTo("1 2", "this does not belong here: a number")?;
+    comesTo("(1", "something is missing at the end")?;
+    comesTo("nobody", "nothing is called nobody")?;
+    comesTo("nobody(1)", "nothing is called nobody()")?;
+    comesTo("has(1)", "has() takes 2 values")?;
+    comesTo("1 = 1", "two values are compared with `is` and `is not`")?;
+    comesTo("1 / 0", "nothing can be divided by 0")?;
+    comesTo("\"a\" < 1", "only numbers are more or less")?;
+    comesTo("\"a", "a text has no end")?;
+    comesTo("é", "a sign that has no meaning here")?;
+    var deep = String.create();
+    for (_ in 0..400) { deep.append("("); }
+    return comesTo(deep.view(), "the line is too long");
+}
+
+@test
+fn commandsGoTheirWay() -> Result<void, TestFailure> {
+    Check.equalText(
+        "window.create{\"name\":\"a, b\",\"command\":[\"sh\",\"-c\"]} do split-right wait 2000 7 = 8",
+        traced("let w = call window.create name: \"a, b\", command: [\"sh\", \"-c\"]\ndo split-right\nwait 2s\nsay w\nreturn w + 1").view(),
+    )?;
+    let branches = "for x in [1, 2, 3, 4]\n if x is 1\n  say \"one\"\n else if x is 2\n  say \"two\"\n else\n  say x\n end\nend\nsay \"over\"";
+    Check.equalText("one two 3 4 over = ", traced(branches).view())?;
+    Check.equalText("1 2 1 = ", traced("for a in [1, 2]\nfor b in [1]\nsay b\nend\nif a is 1\nsay a + 1\nend\nend").view())?;
+    Check.equalText("3 2 1 = ", traced("let n = 3\nwhile n > 0\nsay n\nlet n = n - 1\nend").view())?;
+    Check.equalText("first = found", traced("for a in [1, 2]\nfor b in [3, 4]\nsay \"first\"\nreturn \"found\"\nend\nend\nsay \"no\"").view())?;
+    Check.equalText("no{} 2: refused", traced("# a comment\ncall no\nsay 1").view())?;
+    return Check.equalText("no{} true = ", traced("let x = try call no\nsay x is null").view());
+}
+
+@test
+fn wrongCommandsAreToldBeforeTheyRun() -> Result<void, TestFailure> {
+    for (one in [
+        "say 1\nsay later\nlet later = 1", "if true\nsay 1", "end", "else", "if true\nelse\nelse\nend", "for x\nend", "jump",
+        "call", "call a b", "call a b: 1,", "let 1 = 2", "let is = 2", "do", "do a b", "while true\nelse\nend", "return )",
+    ]) {
+        if (Run.begin(one, 1, names()).isOk()) { return Check.isTrue(false, one); }
+    }
+    Check.equalText("2! nothing is called later", traced("say 1\nsay later").view())?;
+    Check.equalText("1! this `if` has no `end`", traced("if true\nsay 1").view())?;
+    Check.equalText("1: `for` goes through a list", traced("for a in 1\nend").view())?;
+    // One without an end does not stay for ever.
+    return Check.equalText("1: it does not come to an end", traced("while true\nend").view());
+}

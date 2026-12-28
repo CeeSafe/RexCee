@@ -75,6 +75,8 @@ struct Client {
     /// The file that it sends, once it began one, and how much of that came.
     file: String;
     sent: usize;
+    /// It is told what happens.
+    hears: bool;
 }
 
 enum Awaited {
@@ -144,6 +146,15 @@ public struct Server {
     log: Log;
     keeper: Keeper;
     signals: ProcessSignals?;
+    /// The configuration, for its commands and reactions, and how often those began.
+    rules: Config;
+    paces: Vector<Pace>;
+    going: Vector<Going>;
+    nextRun: u64;
+    happened: Vector<Happening>;
+    /// The state as it was when what happens was looked for last, and its revision.
+    before: State?;
+    compared: u64;
 }
 
 enum Answer {
@@ -182,11 +193,20 @@ impl Server {
         log: Log.none(),
         keeper: Keeper.none(),
         signals: null,
+        rules: Config.usual(),
+        paces: Vector<Pace>.create(),
+        going: Vector<Going>.create(),
+        nextRun: 0,
+        happened: Vector<Happening>.create(),
+        before: null,
+        compared: 0,
     };
 
     /// Runs until it is told to stop.
     public fn run(borrow mut this) {
         var waits = Waits.create();
+        this.happened.push(happening("start", 0));
+        this.react();
         while (!this.stopping) { this.step(mut waits); }
         // Before the programs are ended, which takes their blocks away.
         this.keep(true);
@@ -242,7 +262,7 @@ impl Server {
         } else if (this.signals.isNull()) {
             this.signals = ProcessSignals.subscribe().ok();
         }
-        waits.wait(if (timed) 20 else if (soon) truncate<i32>(LOOK_MS) else 60000);
+        waits.wait(this.restOf(if (timed) 20 else if (soon) truncate<i32>(LOOK_MS) else 60000));
 
         for (i in 0..this.runners.length) {
             let place = this.runners[i].place ?? { continue; };
@@ -275,6 +295,8 @@ impl Server {
         this.takeReports();
         // What a client closed just now, another may wait for.
         this.answerWaiters();
+        this.goOnRuns();
+        this.react();
         this.tellState();
         this.serveClients();
     }
@@ -288,7 +310,7 @@ impl Server {
             this.clients.push(Client {
                 id: id, link: Link.over(fd), onlyWatches: false,
                 watches: false, shows: Vector<u64>.create(), place: 0, stuck: 0,
-                session: 0, commands: Vector<String>.create(), used: 0, agent: String.create(), file: String.create(), sent: 0,
+                session: 0, commands: Vector<String>.create(), used: 0, agent: String.create(), file: String.create(), sent: 0, hears: false,
             });
         }
     }
@@ -310,6 +332,7 @@ impl Server {
             }
             if (this.clients[i].link.broken) {
                 let gone = this.clients.remove(i);
+                if (gone.commands.length > 0) { this.happened.push(happening("client-closed", 0)); }
                 if (gone.agent.length > 0) { this.leadToAgent(); }
                 var k: usize = 0;
                 while (k < this.waiters.length) {
@@ -432,6 +455,10 @@ impl Server {
             this.state.blocks[at].alert = true;
             this.state.touch();
         }
+        var told = happening("notice", block);
+        told.about.insert("title", JsonValue.string(title));
+        told.about.insert("text", JsonValue.string(text));
+        this.happened.push(told);
         var out = JsonValue.object();
         out.insert("event", JsonValue.string("notice"));
         out.insert("block", JsonValue.fromU64(block));
@@ -841,6 +868,10 @@ impl Server {
     }
 
     fn answer(borrow mut this, client: u64, request: u64, answer: Answer) {
+        if (client == 0) {
+            this.answerRun(request, answer);
+            return;
+        }
         let i = this.clientAt(client) ?? { return; };
         var out = JsonValue.object();
         out.insert("id", JsonValue.fromU64(request));

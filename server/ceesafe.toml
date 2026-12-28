@@ -10,5 +10,6 @@ tests = ["tests"]
 json = { path = "../../../CeeSafeLibs/json" }
 code_terminal = { path = "../../ceesafe-editor/terminal" }
 rex_config = { path = "../config" }
+rex_script = { path = "../script" }
 rex_model = { path = "../model" }
 rex_wire = { path = "../wire" }

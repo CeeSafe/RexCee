@@ -1,0 +1,72 @@
+// The user's own commands of the configuration. The server of the computer that shows runs them, as it does all else for the window.
+
+import ceeui;
+import json;
+import rex_config;
+import rex_model;
+
+/// A line of the list of commands.
+struct Choice {
+    name: String;
+    title: String;
+}
+
+/// The name of a key's action for a command: that of the user's own is none of the window's.
+fn actionOf(config: borrow Config, command: StringView) -> String =>
+    if (config.commandAt(command).isSome()) String.format($"own {command}") else String.from(command);
+
+/// The window's commands that a text has done, each `do name` of it.
+fn deedsIn(text: StringView) -> Vector<String> {
+    var out = Vector<String>.create();
+    for (line in text.split("\n")) {
+        let bare = line.trim();
+        if (!bare.startsWith("do ")) { continue; }
+        let rest = bare[3..].trim();
+        let name = rest[..rest.indexOf(" ") ?? rest.length];
+        if (isCommand(name)) { out.push(String.from(name)); }
+    }
+    return out;
+}
+
+impl App {
+    fn runOwn(borrow mut this, own: usize) {
+        let routine = borrow this.config.commands[own];
+        var params = JsonValue.object();
+        params.insert("name", JsonValue.string(routine.title.view()));
+        params.insert("text", JsonValue.string(routine.text.view()));
+        params.insert("line", JsonValue.fromU64(routine.line as u64));
+        params.insert("values", this.config.values.clone());
+        let deeds = deedsIn(routine.text.view());
+        let block = this.focusedBlock();
+        if (block != 0) { params.insert("block", JsonValue.fromU64(block)); }
+        let asked = this.line.ask("script.run", params);
+        // Another computer may operate this window with what the command has, until that ends, and with nothing else.
+        if (this.host.length > 0) {
+            this.deeds = deeds;
+            this.deedsFor = asked;
+        }
+    }
+
+    /// Whether the server that shows may have the window do this.
+    fn mayDo(borrow this, name: StringView) -> bool {
+        if (this.host.length == 0) { return true; }
+        for (one in this.deeds[..]) { if (one.view() == name) { return true; } }
+        return false;
+    }
+
+    /// The answer to the user's own command: it has ended.
+    fn endOwn(borrow mut this, message: borrow JsonValue) {
+        if (this.deedsFor == 0 || numberAt(message, "id") != Some(this.deedsFor)) { return; }
+        this.deeds.clear();
+        this.deedsFor = 0;
+    }
+
+    /// The keys of the user's own commands.
+    fn takeOwnKeys(borrow mut this, ui: borrow Ui) {
+        for (i in 0..this.config.commands.length) {
+            if (!ui.action(actionOf(this.config, this.config.commands[i].name.view()).view())) { continue; }
+            if (this.asking == Asking.Following && !isMode(this.after.view())) { this.closeField(); }
+            this.runOwn(i);
+        }
+    }
+}

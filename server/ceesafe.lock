@@ -21,5 +21,9 @@ name = "rex_model"
 source = "path+../model"
 
 [[package]]
+name = "rex_script"
+source = "path+../script"
+
+[[package]]
 name = "rex_wire"
 source = "path+../wire"

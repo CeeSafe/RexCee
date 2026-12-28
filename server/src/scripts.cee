@@ -1,0 +1,535 @@
+// The user's own commands, and what is to be done when something happens. They run here, so that they do without a window. Each does a
+// little at a time between the server's other work.
+
+import json;
+import rex_config;
+import rex_model;
+import rex_script;
+import rex_wire;
+
+const MOST_GOING: usize = 64;
+/// How deep commands may call one another.
+const MOST_DEEP: u32 = 8;
+/// A reaction that begins more often than this in such a time feeds itself: it is left out until the configuration is read again.
+const MOST_REACTIONS: u32 = 30;
+const REACTIONS_MS: u64 = 10000;
+const MOST_SAID: usize = 1000;
+
+/// One that runs.
+struct Going {
+    number: u64;
+    run: Run;
+    name: String;
+    /// Who asked for it and waits for its end; 0 for an event.
+    client: u64;
+    request: u64;
+    /// Where it began: what its calls are for when they do not say.
+    session: u64;
+    window: u64;
+    block: u64;
+    /// It waits for an answer, or for a time.
+    waits: bool;
+    due: u64;
+    deep: u32;
+    said: Vector<String>;
+}
+
+/// Something that happened.
+struct Happening {
+    name: String;
+    block: u64;
+    session: u64;
+    window: u64;
+    about: JsonValue;
+}
+
+/// How often a reaction began lately.
+struct Pace {
+    since: u64;
+    count: u32;
+    stopped: bool;
+}
+
+/// What a command begins with.
+struct Beginning {
+    name: String;
+    text: String;
+    line: usize;
+    values: JsonValue;
+    args: JsonValue;
+    event: JsonValue;
+    block: u64;
+    session: u64;
+    window: u64;
+    deep: u32;
+}
+
+/// What a command may call: all that needs no client.
+fn isForCommands(method: StringView) -> bool {
+    for (one in ["block.show", "block.hide", "block.size"]) { if (one == method) { return false; } }
+    for (one in ["session.", "window.", "block."]) { if (method.startsWith(one)) { return true; } }
+    for (one in [
+        "state.get",
+        "state.undo",
+        "client.do",
+        "client.open",
+        "client.list",
+        "folder.list",
+        "server.status",
+    ]) {
+        if (one == method) { return true; }
+    }
+    return false;
+}
+
+fn happening(name: StringView, block: u64) -> Happening =>
+    Happening { name: String.from(name), block: block, session: 0, window: 0, about: JsonValue.object() };
+
+impl Server {
+    /// Whether anybody wants to know what happens.
+    fn isHeard(borrow this) -> bool {
+        if (this.rules.reactions.length > 0) { return true; }
+        for (c in 0..this.clients.length) { if (this.clients[c].hears) { return true; } }
+        return false;
+    }
+
+    fn takeRules(borrow mut this, config: Config) {
+        this.rules = config;
+        this.paces.clear();
+        for (_ in 0..this.rules.reactions.length) { this.paces.push(Pace { since: 0, count: 0, stopped: false }); }
+    }
+
+    /// How long nothing is to be done, at most `usual`.
+    fn restOf(borrow this, usual: i32) -> i32 {
+        if (this.happened.length > 0) { return 0; }
+        let now = Timer.now();
+        var out = usual;
+        for (i in 0..this.going.length) {
+            if (this.going[i].waits) { continue; }
+            if (this.going[i].due <= now) { return 0; }
+            out = out.min(truncate<i32>((this.going[i].due - now).min(60000)));
+        }
+        return out;
+    }
+
+    // ---- what happens ----------------------------------------------------------------------------------------------
+
+    /// Finds what changed since the last time, tells it, and begins what is to be done then.
+    fn react(borrow mut this) {
+        if (!this.isHeard()) {
+            this.before = null;
+            this.happened.clear();
+            return;
+        }
+        if (this.compared != this.state.revision || this.before.isNull()) {
+            this.compared = this.state.revision;
+            let now = State.fromJson(this.state.toJson());
+            if (this.before.take() is Some(old)) {
+                let found = this.changesSince(old);
+                for (i in 0..found.length) { this.spread(found[i], old); }
+            }
+            this.before = now;
+        }
+        let nothing = State.create();
+        let given = replace(mut this.happened, Vector<Happening>.create());
+        for (i in 0..given.length) { this.spread(given[i], nothing); }
+    }
+
+    fn changesSince(borrow this, old: borrow State) -> Vector<Happening> {
+        var out = Vector<Happening>.create();
+        let now = borrow this.state;
+        for (s in 0..now.sessions.length) {
+            if (old.sessionAt(now.sessions[s].id).isNull()) {
+                var one = happening("session-new", 0);
+                one.session = now.sessions[s].id;
+                out.push(one);
+            }
+            for (w in 0..now.sessions[s].windows.length) {
+                if (old.windowAt(now.sessions[s].windows[w].id).isSome()) { continue; }
+                var one = happening("window-new", 0);
+                one.session = now.sessions[s].id;
+                one.window = now.sessions[s].windows[w].id;
+                out.push(one);
+            }
+        }
+        for (b in 0..now.blocks.length) {
+            let is = borrow now.blocks[b];
+            let at = old.blockAt(is.id) ?? {
+                out.push(happening("block-new", is.id));
+                continue;
+            };
+            let was = borrow old.blocks[at];
+            if (is.folder.view() != was.folder.view()) { out.push(happening("folder", is.id)); }
+            if (is.alert && !was.alert) { out.push(happening("alert", is.id)); }
+            if (is.report.doing != was.report.doing && is.report.doing != Doing.Nothing) {
+                out.push(happening(is.report.doing.word(), is.id));
+            }
+            if (was.running && !is.running) {
+                var one = happening("block-ended", is.id);
+                one.about.insert("exit", JsonValue.fromI64(is.exit));
+                out.push(one);
+            }
+        }
+        for (b in 0..old.blocks.length) {
+            let was = borrow old.blocks[b];
+            if (now.blockAt(was.id).isSome()) { continue; }
+            for (e in 0..this.exits.length) {
+                if (!was.running || this.exits[e].block != was.id) { continue; }
+                var one = happening("block-ended", was.id);
+                one.about.insert("exit", JsonValue.fromI64(this.exits[e].status));
+                out.push(one);
+            }
+            out.push(happening("block-closed", was.id));
+        }
+        for (s in 0..old.sessions.length) {
+            for (w in 0..old.sessions[s].windows.length) {
+                if (now.windowAt(old.sessions[s].windows[w].id).isSome()) { continue; }
+                var one = happening("window-closed", 0);
+                one.session = old.sessions[s].id;
+                one.window = old.sessions[s].windows[w].id;
+                out.push(one);
+            }
+            if (now.sessionAt(old.sessions[s].id).isSome()) { continue; }
+            var one = happening("session-closed", 0);
+            one.session = old.sessions[s].id;
+            out.push(one);
+        }
+        return out;
+    }
+
+    /// Tells one happening to those that hear, and begins what is to be done then. `old` knows what is gone.
+    fn spread(borrow mut this, one: borrow Happening, old: borrow State) {
+        var session = one.session;
+        var window = one.window;
+        if (one.block != 0) {
+            if (this.state.spotOf(one.block) is Some(spot)) {
+                session = this.state.sessions[spot.session].id;
+                window = this.state.sessions[spot.session].windows[spot.window].id;
+            } else if (old.spotOf(one.block) is Some(spot)) {
+                session = old.sessions[spot.session].id;
+                window = old.sessions[spot.session].windows[spot.window].id;
+            }
+        }
+        var event = one.about.clone();
+        event.insert("name", JsonValue.string(one.name.view()));
+        if (session != 0) { event.insert("session", JsonValue.fromU64(session)); }
+        if (window != 0) { event.insert("window", JsonValue.fromU64(window)); }
+        if (one.block != 0) { event.insert("block", JsonValue.fromU64(one.block)); }
+        var out = JsonValue.object();
+        out.insert("event", JsonValue.string("happened"));
+        out.insert("what", event.clone());
+        for (c in 0..this.clients.length) { if (this.clients[c].hears) { this.clients[c].link.send(out); } }
+
+        let now = Timer.now();
+        for (r in 0..this.rules.reactions.length) {
+            if (this.rules.reactions[r].name.view() != one.name.view() || this.paces[r].stopped) { continue; }
+            if (now >= this.paces[r].since + REACTIONS_MS) {
+                this.paces[r].since = now;
+                this.paces[r].count = 0;
+            }
+            this.paces[r].count += 1;
+            let line = this.rules.reactions[r].line;
+            if (this.paces[r].count > MOST_REACTIONS) {
+                this.paces[r].stopped = true;
+                this.complain(
+                    "on ",
+                    one.name.view(),
+                    line,
+                    "it begins again and again, and is left out until the configuration is read again",
+                );
+                continue;
+            }
+            let given = Beginning {
+                name: String.format("on {}", one.name.view()), text: this.rules.reactions[r].text.clone(), line: line,
+                values: this.rules.values.clone(), args: JsonValue.object(), event: event.clone(), block: one.block,
+                session: session, window: window, deep: 0,
+            };
+            if (this.beginRun(given, old, 0, 0) is Some(why)) { this.complain("", "a reaction", line, why.view()); }
+        }
+    }
+
+    /// Tells the user of a mistake that nobody waits for. The log gets the line alone: the rest may have what a program wrote.
+    fn complain(borrow mut this, before: StringView, name: StringView, line: usize, why: StringView) {
+        this.log.write(String.format($"the configuration's line {line} went wrong").view());
+        this.sayToWindows(String.format($"{before}{name}, line {line}: {why}").view(), 0);
+    }
+
+    /// Has the windows show a line: one of them, or with 0 all.
+    fn sayToWindows(borrow mut this, text: StringView, only: u64) {
+        var out = JsonValue.object();
+        out.insert("event", JsonValue.string("say"));
+        out.insert("text", JsonValue.string(text));
+        for (c in 0..this.clients.length) {
+            if (this.clients[c].commands.length == 0 || (only != 0 && this.clients[c].id != only)) { continue; }
+            this.clients[c].link.send(out);
+        }
+    }
+
+    // ---- commands --------------------------------------------------------------------------------------------------
+
+    /// `script.run`, or one of the configuration's commands by its name. It is answered at its end.
+    fn runFor(borrow mut this, client: usize, request: u64, params: borrow JsonValue, own: usize?) -> Answer {
+        var given = Beginning {
+            name: String.from(textAt(params, "name")), text: String.from(textAt(params, "text")),
+            line: truncate<usize>((numberAt(params, "line") ?? 1).min(10000000)), values: usualNames(),
+            args: match (params.get("args")) {
+                Some(v) => v.clone(),
+                null => JsonValue.object(),
+            }, event: JsonValue.Null,
+            block: numberAt(params, "block") ?? this.blockBefore(client), session: 0, window: 0, deep: 0,
+        };
+        if (given.block != 0 && this.state.spotOf(given.block).isNull()) { return refused("no such block"); }
+        if (own is Some(i)) {
+            given.text = this.rules.commands[i].text.clone();
+            given.line = this.rules.commands[i].line;
+            given.values = this.rules.values.clone();
+        } else if (params.get("values") is Some(values)) {
+            if (values.asObject().isNull()) { return refused("the values are an object"); }
+            given.values = values.clone();
+        }
+        let nothing = State.create();
+        let id = this.clients[client].id;
+        if (this.beginRun(given, nothing, id, request) is Some(why)) { return Answer.Refused(why); }
+        return Answer.Later;
+    }
+
+    /// The block that a user has before them: in the client's session, else in that of the window which was used last.
+    fn blockBefore(borrow this, client: usize) -> u64 {
+        var session = this.clients[client].session;
+        var used: u64 = 0;
+        for (c in 0..this.clients.length) {
+            if (this.clients[client].session != 0 || this.clients[c].session == 0 || this.clients[c].used < used) {
+                continue;
+            }
+            used = this.clients[c].used;
+            session = this.clients[c].session;
+        }
+        if (session == 0 && this.state.sessions.length == 1) { session = this.state.sessions[0].id; }
+        let at = this.state.sessionAt(session) ?? { return 0; };
+        let w = this.state.activeWindow(at) ?? { return 0; };
+        return this.state.sessions[at].windows[w].focused;
+    }
+
+    /// Begins one. Why it cannot.
+    fn beginRun(borrow mut this, given: Beginning, old: borrow State, client: u64, request: u64) -> String? {
+        if (this.going.length >= MOST_GOING) { return Some(String.from("too many commands run")); }
+        if (given.deep > MOST_DEEP) { return Some(String.from("commands call one another without an end")); }
+        var names = withPlaces(given.values);
+        names.insert("args", given.args);
+        names.insert("event", given.event);
+        var session = given.session;
+        var window = given.window;
+        if (given.block != 0) {
+            if (this.state.spotOf(given.block) is Some(spot)) {
+                session = this.state.sessions[spot.session].id;
+                window = this.state.sessions[spot.session].windows[spot.window].id;
+            }
+            if (this.state.blockAt(given.block) is Some(b)) {
+                names.insert("block", blockJson(this.state.blocks[b]));
+            } else if (old.blockAt(given.block) is Some(b)) {
+                names.insert("block", blockJson(old.blocks[b]));
+            }
+        }
+        addPlaces(mut names, old, session, window);
+        addPlaces(mut names, this.state, session, window);
+        let run = match (Run.begin(given.text.view(), given.line, names)) {
+            Ok(r) => r,
+            Err(t) => { return Some(String.format("line {}: {}", t.line, t.what.view())); }
+        };
+        this.nextRun += 1;
+        this.going.push(Going {
+            number: this.nextRun, run: run, name: given.name, client: client, request: request, session: session, window: window,
+            block: given.block, waits: false, due: 0, deep: given.deep, said: Vector<String>.create(),
+        });
+        return null;
+    }
+
+    /// Has all that need not wait go on.
+    fn goOnRuns(borrow mut this) {
+        let now = Timer.now();
+        var ready = Vector<u64>.create();
+        for (i in 0..this.going.length) {
+            if (!this.going[i].waits && this.going[i].due <= now) { ready.push(this.going[i].number); }
+        }
+        for (number in ready[..]) {
+            let i = this.runAt(number) ?? { continue; };
+            // Out of the list while it runs: what it does may begin others or end their waits.
+            var one = this.going.remove(i);
+            if (this.goOn(mut one)) { this.going.push(one); }
+        }
+    }
+
+    fn runAt(borrow this, number: u64) -> usize? {
+        for (i in 0..this.going.length) { if (this.going[i].number == number) { return Some(i); } }
+        return null;
+    }
+
+    /// False when it is at its end.
+    fn goOn(borrow mut this, one: borrow mut Going) -> bool {
+        // Those that call much are to let others have their turn too.
+        for (_ in 0..200) {
+            match (one.run.next()) {
+                Want.More => { return true; }
+                Want.Wait(time) => {
+                    one.due = Timer.now() + time;
+                    return true;
+                }
+                Want.Say(text) => { this.sayFor(mut one, text); }
+                Want.Do(name) => {
+                    let answer = this.doFor(one, name.view());
+                    if (answer is Answer.Refused(why)) {
+                        if (one.run.refuse(why.view()) is Some(trouble)) {
+                            this.endRun(one, Some(trouble), JsonValue.Null);
+                            return false;
+                        }
+                    }
+                }
+                Want.Call(request) => {
+                    let answer = this.callFor(one, request);
+                    match (answer) {
+                        Answer.Now(value) => { one.run.give(value); }
+                        Answer.Later => {
+                            one.waits = true;
+                            return true;
+                        }
+                        Answer.Refused(why) => {
+                            if (one.run.refuse(why.view()) is Some(trouble)) {
+                                this.endRun(one, Some(trouble), JsonValue.Null);
+                                return false;
+                            }
+                        }
+                    }
+                }
+                Want.Done(value) => {
+                    this.endRun(one, null, value);
+                    return false;
+                }
+                Want.Failed(trouble) => {
+                    this.endRun(one, Some(trouble), JsonValue.Null);
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// Who asked reads what is said: in the window, or with the answer.
+    fn sayFor(borrow mut this, one: borrow mut Going, text: String) {
+        if (one.client == 0) {
+            this.sayToWindows(text.view(), 0);
+            return;
+        }
+        let c = this.clientAt(one.client) ?? { return; };
+        if (this.clients[c].commands.length > 0) {
+            this.sayToWindows(text.view(), one.client);
+        } else if (one.said.length < MOST_SAID) {
+            one.said.push(text);
+        }
+    }
+
+    fn doFor(borrow mut this, one: borrow Going, name: StringView) -> Answer {
+        if (this.rules.commandAt(name) is Some(i)) {
+            let given = Beginning {
+                name: String.from(name), text: this.rules.commands[i].text.clone(), line: this.rules.commands[i].line,
+                values: this.rules.values.clone(), args: JsonValue.object(), event: JsonValue.Null, block: one.block,
+                session: one.session, window: one.window, deep: one.deep + 1,
+            };
+            let nothing = State.create();
+            return match (this.beginRun(given, nothing, 0, 0)) { Some(why) => Answer.Refused(why), null => done() };
+        }
+        return this.haveDone(name, this.windowOf(one));
+    }
+
+    /// The window that asked for a command, if it was one.
+    fn windowOf(borrow this, one: borrow Going) -> u64? {
+        let c = this.clientAt(one.client) ?? { return null; };
+        return if (this.clients[c].commands.length > 0) Some(one.client) else null;
+    }
+
+    fn callFor(borrow mut this, one: borrow Going, request: borrow Request) -> Answer {
+        let method = request.method.view();
+        if (!isForCommands(method)) { return Answer.Refused(String.format($"no method for a command: {method}")); }
+        var params = request.params.clone();
+        // A block is as good as its number.
+        for (key in ["block", "window", "session", "with", "beside"]) {
+            let given = params.get(key) ?? { continue; };
+            if (!given.isObject()) { continue; }
+            let id = numberAt(given, "id") ?? { continue; };
+            params.insert(key, JsonValue.fromU64(id));
+        }
+        // What is not said is where the command began.
+        let inBlock = method.startsWith("block.");
+        let inSession = method == "window.create" || method.startsWith("session.");
+        let key: StringView<static> = if (inBlock) "block" else if (inSession) "session" else "window";
+        let id = if (inBlock) one.block else if (inSession) one.session else one.window;
+        let isPlaced = inBlock || inSession || method.startsWith("window.");
+        if (isPlaced && method != "session.create" && params.get(key).isNull()) {
+            if (id == 0) {
+                return Answer.Refused(String.format($"which {key}? The command began in none, so it has to say"));
+            }
+            params.insert(key, JsonValue.fromU64(id));
+        }
+        if (method.startsWith("client.") && params.get("client").isNull()) {
+            if (this.windowOf(one) is Some(own)) { params.insert("client", JsonValue.fromU64(own)); }
+        }
+        if (method == "client.do" && this.rules.commandAt(textAt(params, "name")).isSome()) {
+            return this.doFor(one, textAt(params, "name"));
+        }
+        // It is no client: only what `isForCommands` has goes without one.
+        return this.perform(this.clients.length, one.number, method, params);
+    }
+
+    /// The answer to one that waits. True when there was such a one.
+    fn answerRun(borrow mut this, number: u64, answer: Answer) {
+        let i = this.runAt(number) ?? { return; };
+        this.going[i].waits = false;
+        match (answer) {
+            Answer.Now(value) => { this.going[i].run.give(value); }
+            Answer.Later => {}
+            Answer.Refused(why) => {
+                if (this.going[i].run.refuse(why.view()) is Some(trouble)) {
+                    let gone = this.going.remove(i);
+                    this.endRun(gone, Some(trouble), JsonValue.Null);
+                }
+            }
+        }
+    }
+
+    fn endRun(borrow mut this, one: borrow Going, trouble: Trouble?, value: JsonValue) {
+        if (trouble is Some(wrong)) {
+            if (one.client == 0) {
+                this.complain("", one.name.view(), wrong.line, wrong.what.view());
+            } else {
+                let what = String.format("line {}: {}", wrong.line, wrong.what.view());
+                let named = if (one.name.length > 0) String.format("{}, {}", one.name.view(), what.view()) else what;
+                this.answer(one.client, one.request, Answer.Refused(named));
+            }
+            return;
+        }
+        if (one.client == 0) { return; }
+        var out = JsonValue.object();
+        var said = JsonValue.array();
+        for (text in one.said[..]) { said.push(JsonValue.string(text.view())); }
+        out.insert("said", said);
+        out.insert("result", value);
+        this.answer(one.client, one.request, Answer.Now(out));
+    }
+}
+
+/// Gives a command the session and the window where it begins, as far as a state knows them.
+fn addPlaces(names: borrow mut JsonValue, state: borrow State, session: u64, window: u64) {
+    if (state.sessionAt(session) is Some(s)) {
+        var one = JsonValue.object();
+        one.insert("id", JsonValue.fromU64(session));
+        one.insert("label", JsonValue.string(state.sessions[s].label.view()));
+        names.insert("session", one);
+    }
+    if (state.windowAt(window) is Some(spot)) {
+        let is = borrow state.sessions[spot.session].windows[spot.window];
+        var one = JsonValue.object();
+        one.insert("id", JsonValue.fromU64(window));
+        one.insert("label", JsonValue.string(is.label.view()));
+        one.insert("focused", JsonValue.fromU64(is.focused));
+        names.insert("window", one);
+    }
+}

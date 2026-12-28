@@ -139,6 +139,23 @@ is. `tray = off` in the configuration does without it.
 `rexcee config check` tells what is wrong, with its line; `rexcee config reload` has the server and every window read it again. A
 wrong line is passed over, and the others count. `rexcee keys` lists the commands and their keys.
 
+### Commands of your own
+
+The configuration can have conditions, commands and what is to be done when something happens:
+
+```
+command tests "Run the Tests"
+  call block.split way: "down", command: ["make", "test"], keep: true
+end
+key f6 = tests
+
+on blocked
+  say last(block.folder) + " waits for you"
+end
+```
+
+`rexcee do tests` does it from a shell. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) has all of it.
+
 ### Several computers at once
 
 The window stays connected to every computer that you showed once, or to all from the start with `connect-hosts = on`: the sidebar has a

@@ -44,6 +44,8 @@ impl App {
         this.line.close();
         this.tiles.clear();
         this.upload = null;
+        this.deeds.clear();
+        this.deedsFor = 0;
         this.showOther("");
     }
 

@@ -153,6 +153,10 @@ fn offersFor(before: Slice<StringView>, current: StringView, state: borrow State
         return fitting(all, current);
     }
     if (command == "do") {
+        let config = Config.load();
+        for (i in 0..config.commands.length) {
+            all.push(offer(config.commands[i].name.view(), config.commands[i].title.view()));
+        }
         for (one in allCommands()) { all.push(offer(one.name, one.title)); }
         return fitting(all, current);
     }

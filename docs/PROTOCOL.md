@@ -20,7 +20,7 @@ refused, and `state.watch` first gives `{"event": "limit"}`.
 A request is `{"id", "method", "params"}`; its answer `{"id", "result"}` or `{"id", "error": "text"}`. Without being asked the
 server sends `{"event": "state", "state"}` to those who watch, and `{"event": "size", "block", "columns", "rows"}` to those who
 show the block. Those who watch also get `{"event": "notice", "block", "title", "text"}` for what a program tells its user (OSC 9
-and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A window may be told `{"event": "open", "address"}`. A size comes before the output that was written for it.
+and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A window may be told `{"event": "open", "address"}`, and `{"event": "say", "text"}` to show. A size comes before the output that was written for it.
 
 `way` is `left`, `right`, `up` or `down`. `ratio` is the first part's share, 0.5 if left out.
 
@@ -33,8 +33,11 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | client.show | session (that the user has before them, or 0), commands (a list of names) | |
 | client.list | all | the clients that gave commands, or all: client, session, commands, shows (blocks), idle (seconds since it was used), limited, asks (it is the one that asks) |
 | client.do | name, client | that client, else the one used last, is told to do it |
+| client.do, with the name of one of the user's own commands | args, block | as script.run; no window is needed |
 | client.open | address, client | that window, else the one used last, is told to open an address or a file's whole path. For another computer it opens addresses alone, `http`, `https` and `mailto`, and asks its user first |
 | client.limit | | from now on this connection may only watch, for as long as it lasts |
+| script.run | text (the steps, docs/CONFIGURATION.md), name, line (of the first step, for mistakes), values, args, block | at its end: said (a list), result |
+| event.watch | | from now on `{"event": "happened", "what"}` for each thing that happens |
 | agent.lend | path: the socket of an ssh agent, for blocks that start while the connection holds. They get `SSH_AUTH_SOCK=<socket>.agent`, which leads there | |
 | folder.list | path, `~` for the home folder | path, windows (true there), folders, files: names without control characters |
 | file.begin | name | path of an empty file in `<socket>.files`, windows |

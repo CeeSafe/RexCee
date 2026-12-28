@@ -8,3 +8,5 @@ tests = ["tests"]
 
 [dependencies]
 rex_wire = { path = "../wire" }
+rex_script = { path = "../script" }
+json = { path = "../../../CeeSafeLibs/json" }

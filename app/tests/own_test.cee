@@ -1,0 +1,20 @@
+import json;
+import rex_config;
+
+@test
+fn anotherComputerDoesNoMoreThanTheCommandHas() -> Result<void, TestFailure> {
+    var app = App.create();
+    app.config = Config.read("command pair \"Pair\"\n  do split-right\n  say \"do paste\"\nend\nkey f5 = pair");
+    Check.isTrue(app.mayDo("paste"), "this computer operates the window")?;
+    app.host = String.from("far");
+    Check.isTrue(!app.mayDo("split-right"), "another one does not")?;
+    app.deeds = deedsIn(app.config.commands[0].text.view());
+    app.deedsFor = 5;
+    Check.isTrue(app.mayDo("split-right") && !app.mayDo("paste"), "but for what the command has")?;
+    var answer = JsonValue.object();
+    answer.insert("id", JsonValue.fromU64(5));
+    app.endOwn(answer);
+    Check.isTrue(!app.mayDo("split-right"), "until it has ended")?;
+    Check.equalText("own pair", actionOf(app.config, "pair").view())?;
+    return Check.equalText("Pair", offered(app.config, "pa")[0].title.view());
+}
