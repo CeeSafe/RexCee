@@ -175,8 +175,10 @@ impl App {
         let new = plainButton(mut ui, this.colors, "tab-new", "+");
         ui.open(Style.box().w(Size.grow()).h(Size.fixed(1.0)));
         ui.close();
+        let themes = plainButton(mut ui, this.colors, "tab-theme", "Theme");
         let palette = plainButton(mut ui, this.colors, "tab-commands", "Commands");
         ui.close();
+        if (themes) { this.perform("themes"); }
         if (palette) { this.perform("palette"); }
         if (close != 0) { this.close("window.close", windowParams(close)); }
         if (show is Some(w)) { this.showWindow(w); }

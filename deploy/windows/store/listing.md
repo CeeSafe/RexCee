@@ -1,7 +1,6 @@
 # The listing in the Microsoft Store
 
-A draft for Partner Center, in its order. Nothing of it was entered yet. The limits are those known when it was written; the page counts
-along and is right.
+What was entered in Partner Center, in its order. Change it here and there alike.
 
 ## Properties
 
@@ -15,8 +14,7 @@ along and is right.
 
 ## Pricing and availability
 
-Free, in all markets, without a trial. The first release goes to a private audience: a group of known users, with the mail addresses of
-their Microsoft accounts, made in Partner Center. It becomes public once the last point below is done.
+Free, in all markets, without a trial, for the public. A submission that passed waits for "Publish now".
 
 ## Listing, English (United States)
 
@@ -74,7 +72,7 @@ their Microsoft accounts, made in Partner Center. It becomes public once the las
 | `2-commands.png` | Every command in one list, with its key |
 | `3-light.png` | The light theme |
 
-**Search terms** (up to 7): terminal, multiplexer, command line, powershell, ssh, split terminal, sessions
+**Search terms** (up to 7): terminal, multiplexer, command line, powershell, ssh terminal, split terminal, sessions
 
 **Copyright**: © 2026, and the name that you want to show. It is optional.
 
@@ -104,4 +102,4 @@ location; its users cannot meet or write to each other through it; it is no brow
 - [x] LICENSES.txt is pushed, and the package was built with it.
 - [x] The privacy policy is pushed, so that its address works.
 - [x] Price, markets, support contact and audience are decided.
-- [ ] Start at login, and an update while the server runs, are tried with a build from the Store, in a private audience first.
+- [ ] Start at login, and an update while the server runs, are tried with a build from the Store.

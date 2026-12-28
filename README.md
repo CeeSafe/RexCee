@@ -129,7 +129,7 @@ wrong line is passed over, and the others count. `rexcee keys` lists the command
 
 ### Themes
 
-"Choose Theme" among the window's commands lists them: the window shows each as Up and Down go through them, Return keeps one in the
+"Theme" at the window's upper right, or "Choose Theme" among its commands, lists them: the window shows each as Up and Down go through them, Return keeps one in the
 configuration file, Escape leaves all as it was. `rexcee themes` lists them too. `theme` names one that always shows; while it is
 `system`, `dark-theme` and `light-theme` are used by how the system looks. Single colours such as `dark.accent` go over any theme.
 
