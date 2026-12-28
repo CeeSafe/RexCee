@@ -1,5 +1,5 @@
-// RexCee's icon, drawn from distances: a dark plate with three blocks on it, the first with a prompt. It is drawn for each size,
-// so that the small ones are sharp too.
+// RexCee's icon, drawn from distances: an R out of what a terminal has. The edge between two blocks is its stem, the prompt its
+// bowl and the cursor its leg. It is drawn for each size, so that the small ones are sharp too. docs/logo.svg has the same shapes.
 
 struct Point {
     x: f64;
@@ -43,6 +43,40 @@ impl Paint {
     }
 }
 
+/// A colour (0xRRGGBB) on the way from one to another.
+fn between(from: u32, to: u32, part: f64) -> u32 {
+    var out: u32 = 0;
+    for (shift in [16u32, 8, 0]) {
+        let (a, b) = (round<f64>((from >> shift) & 0xFF), round<f64>((to >> shift) & 0xFF));
+        out = out << 8 | saturatingTruncate<u32>(a + (b - a) * part + 0.5);
+    }
+    return out;
+}
+
+/// Half as wide as the mark's strokes.
+const STROKE: f64 = 0.054;
+
+/// Lays the three strokes of the mark.
+fn layMark(paint: borrow mut Paint, p: Point, stem: u32, prompt: u32, cursor: u32, size: f64) {
+    paint.lay(stem, strokeAway(p, Point { x: 0.31, y: 0.28 }, Point { x: 0.31, y: 0.72 }, STROKE), size);
+    let tip = Point { x: 0.68, y: 0.42 };
+    let upper = strokeAway(p, Point { x: 0.455, y: 0.28 }, tip, STROKE);
+    let lower = strokeAway(p, tip, Point { x: 0.455, y: 0.56 }, STROKE);
+    paint.lay(prompt, upper.min(lower), size);
+    paint.lay(cursor, strokeAway(p, Point { x: 0.575, y: 0.72 }, Point { x: 0.69, y: 0.72 }, STROKE), size);
+}
+
+fn clear() -> Paint => Paint { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 };
+
+fn putPixel(out: borrow mut Vector<u8>, paint: Paint) {
+    for (part in [
+        paint.red,
+        paint.green,
+        paint.blue,
+        paint.alpha * 255.0,
+    ]) { out.push(saturatingTruncate<u8>(part + 0.5)); }
+}
+
 /// The icon as rows of RGBA, `side` pixels wide and high.
 public fn drawIcon(side: usize) -> Vector<u8> {
     var out = Vector<u8>.create();
@@ -50,21 +84,31 @@ public fn drawIcon(side: usize) -> Vector<u8> {
     for (row in 0..side) {
         for (column in 0..side) {
             let p = Point { x: (round<f64>(column) + 0.5) / size, y: (round<f64>(row) + 0.5) / size };
-            var paint = Paint { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 };
+            let down = ((p.y - 0.1) / 0.8).max(0.0).min(1.0);
+            var paint = clear();
             // The plate has the margin that a Mac's icons have.
-            paint.lay(0x2B3547, boxAway(p, 0.098, 0.098, 0.902, 0.902, 0.18), size);
-            paint.lay(0x141A25, boxAway(p, 0.106, 0.106, 0.894, 0.894, 0.172), size);
-            paint.lay(0x3CC9A7, boxAway(p, 0.2, 0.2, 0.55, 0.8, 0.055), size);
-            paint.lay(0x4D5D78, boxAway(p, 0.595, 0.2, 0.8, 0.475, 0.055), size);
-            paint.lay(0xF2A65A, boxAway(p, 0.595, 0.525, 0.8, 0.8, 0.055), size);
-            // The prompt.
-            let tip = Point { x: 0.385, y: 0.395 };
-            paint.lay(0x141A25, strokeAway(p, Point { x: 0.285, y: 0.295 }, tip, 0.026), size);
-            paint.lay(0x141A25, strokeAway(p, tip, Point { x: 0.285, y: 0.495 }, 0.026), size);
-            paint.lay(0x141A25, strokeAway(p, Point { x: 0.355, y: 0.62 }, Point { x: 0.465, y: 0.62 }, 0.026), size);
-            for (part in [paint.red, paint.green, paint.blue, paint.alpha * 255.0]) {
-                out.push(saturatingTruncate<u8>(part + 0.5));
-            }
+            paint.lay(between(0x3A4760, 0x1B2231, down), boxAway(p, 0.098, 0.098, 0.902, 0.902, 0.18), size);
+            paint.lay(between(0x222B3D, 0x10151F, down), boxAway(p, 0.106, 0.106, 0.894, 0.894, 0.172), size);
+            layMark(mut paint, p, 0x3CC9A7, 0xEAF0F7, 0xF2A65A, size);
+            putPixel(mut out, paint);
+        }
+    }
+    return out;
+}
+
+/// The mark alone in black, as large as fits, for a bar that gives it its own ink.
+public fn drawMark(side: usize) -> Vector<u8> {
+    var out = Vector<u8>.create();
+    let size = round<f64>(side);
+    // The part of the icon that shows.
+    let part = 0.6;
+    for (row in 0..side) {
+        for (column in 0..side) {
+            let (x, y) = ((round<f64>(column) + 0.5) / size, (round<f64>(row) + 0.5) / size);
+            let p = Point { x: 0.5 + (x - 0.5) * part, y: 0.5 + (y - 0.5) * part };
+            var paint = clear();
+            layMark(mut paint, p, 0, 0, 0, size / part);
+            putPixel(mut out, paint);
         }
     }
     return out;

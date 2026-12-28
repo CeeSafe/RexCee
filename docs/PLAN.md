@@ -63,7 +63,8 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   never tried there. A device that is removed keeps the connection that it has.
 - `rexcee forward` brings a host's port here, not the other way round.
 - RexCee.app is signed for the Mac it was made on. For others it needs a Developer ID (`rexcee_pack --identity`) and Apple's
-  notaries, which was not tried. It has no updates of its own.
+  notaries: `deploy/macos/release.sh` does that. It was tried up to the signed disk image, not with Apple. It is for Apple silicon
+  alone, and has no updates of its own.
 - The quick terminal's key is macOS's only; elsewhere the command `quick` shows it. It appears at once and does not slide, always at
   the top, 45 % of the screen high. The key is taken by its place on an American keyboard.
 - `rexcee server install` is macOS's only, and was tried up to the file that it writes, not with a login.

@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" alt="RexCee" width="360">
+
 # RexCee
 
 A terminal multiplexer in pure CeeSafe. A server keeps the shells; a window and a command line show and steer them, and may
@@ -7,6 +9,7 @@ come and go. It is modelled on the behaviour of the Rex app, without any of its 
     cd app && ceesafec build      # out/rexcee_app
 
 For a Mac, `cd pack && ceesafec build && out/rexcee_pack` makes `pack/out/RexCee.app` with both, signed for that Mac.
+`deploy` has the scripts that make it ready for other Macs (deploy/README.md).
 
 Either starts a server when none runs. The command line in short:
 
@@ -46,6 +49,7 @@ Session, window and block are numbers, shown as `s2`, `w3` and `b1`, or labels.
 | app | the window, with CeeUI |
 | pack | makes RexCee.app and RexCee-Setup.exe, their icon included |
 | tray | the icon in Windows' tray and macOS's menu bar |
+| deploy | no package: the scripts that make files for other people |
 | icon | RexCee's icon, which the packer and the tray draw |
 | setup | the installer for Windows, which is the uninstaller too |
 

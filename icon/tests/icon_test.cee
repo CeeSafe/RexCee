@@ -1,0 +1,12 @@
+fn alphaAt(pixels: borrow Vector<u8>, side: usize, x: usize, y: usize) -> u8 => pixels[(y * side + x) * 4 + 3];
+
+@test
+fn theMarkIsAlone() -> Result<void, TestFailure> {
+    let side: usize = 36;
+    let mark = drawMark(side);
+    Check.isTrue(mark.length == side * side * 4, "each pixel")?;
+    // The stem, the prompt's tip and the cursor.
+    Check.isTrue(alphaAt(mark, side, 6, 18) == 255 && alphaAt(mark, side, 28, 13) == 255, "the stem and the prompt")?;
+    Check.isTrue(alphaAt(mark, side, 26, 31) == 255, "the cursor")?;
+    return Check.isTrue(alphaAt(mark, side, 0, 0) == 0 && alphaAt(mark, side, 12, 31) == 0, "nothing between them");
+}

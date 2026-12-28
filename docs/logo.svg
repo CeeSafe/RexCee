@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 550 160" role="img" aria-label="RexCee">
+  <style>.ink { stroke: #1b2231 } @media (prefers-color-scheme: dark) { .ink { stroke: #eaf0f7 } }</style>
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#222b3d"/><stop offset="1" stop-color="#10151f"/></linearGradient>
+  </defs>
+  <rect x="8" y="8" width="144" height="144" rx="32" fill="url(#plate)"/>
+  <g transform="translate(-9.6 -9.6) scale(179.2)" fill="none" stroke-width=".108" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M.31 .28V.72" stroke="#3cc9a7"/>
+    <path d="M.455 .28L.68 .42L.455 .56" stroke="#eaf0f7"/>
+    <path d="M.575 .72H.69" stroke="#f2a65a"/>
+  </g>
+  <g class="ink" fill="none" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M190 112V48H212A19 19 0 0 1 212 86H190M212 86L231 112"/>
+    <path d="M253 90H295A21 21 0 1 0 288.900 105.800"/>
+    <path d="M315 70L347 112M347 70L315 112"/>
+    <path d="M420 57A32 32 0 1 0 420 103"/>
+    <path d="M437 90H479A21 21 0 1 0 472.900 105.800" transform="translate(-1)"/>
+    <path d="M437 90H479A21 21 0 1 0 472.900 105.800" transform="translate(57)"/>
+  </g>
+</svg>

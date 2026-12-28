@@ -99,7 +99,11 @@ fn show(item: borrow mut StatusItem, look: borrow Look, detail: StringView, atLo
         let line = stateLine(look);
         item.setTitle(String.format($"RexCee\n{line}").view());
     } else {
-        let _ = item.setSymbol(if (runs) "rectangle.split.2x1.fill" else "rectangle.split.2x1");
+        // Paler while no server runs, as the bar's own icons are when they are off.
+        let side: usize = 36;
+        var pixels = drawMark(side);
+        if (!runs) { for (i in 0..side * side) { pixels[i * 4 + 3] = truncate<u8>(pixels[i * 4 + 3] as u32 * 2 / 5); } }
+        let _ = item.setImage(pngOf(pixels[..], side)[..], true);
     }
     var menu = Menu.create();
     menu.addMenu("RexCee");
