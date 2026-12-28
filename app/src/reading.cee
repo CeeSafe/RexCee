@@ -1,0 +1,499 @@
+// Copy mode: a caret of its own in a block's text, past included, that moves, selects, finds and copies by the keys alone.
+
+import ceeui;
+import code_terminal;
+
+const READING_KEYS: [StringView<static>; 4] = ["ctrl-d", "ctrl-u", "ctrl-f", "ctrl-b"];
+
+fn bindReading(ui: borrow mut Ui) -> bool {
+    var well = true;
+    for (keys in READING_KEYS) { well = ui.bind(keys, String.format($"reading-{keys}").view(), "reading") && well; }
+    return well;
+}
+
+/// Where the caret goes.
+@derive(Equal)
+enum Move {
+    Left,
+    Right,
+    Up,
+    Down,
+    WordNext,
+    WordBefore,
+    WordEnd,
+    LineStart,
+    LineEnd,
+    First,
+    Last,
+}
+
+/// What a key leads to.
+@derive(Equal)
+enum After {
+    Stay,
+    Leave,
+    Copy,
+}
+
+/// Bytes of the text, up to `to`.
+struct Span {
+    from: usize;
+    to: usize;
+}
+
+/// The caret in a text, by bytes; it is always on the first byte of a character.
+struct Reader {
+    block: u64;
+    /// The terminal's version that the text is of.
+    version: u64;
+    part: TerminalPart;
+    caret: usize;
+    anchor: usize?;
+    /// The selection is of whole lines.
+    lines: bool;
+    /// The column that Up and Down keep to.
+    column: usize;
+    count: usize;
+    query: String;
+    /// The query is being typed.
+    asks: bool;
+    back: bool;
+}
+
+/// 0 for a space, 1 for a letter or a digit, 2 for any other sign.
+fn kindOf(b: u8) -> u32 =>
+    if (b <= ' ') 0
+        else if (b == '_' || b >= 0x80 || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')) 1
+        else 2;
+
+impl Reader {
+    fn bytes(borrow this) -> Slice<u8> => this.part.text.view().bytes();
+
+    /// The first byte of the line that `at` is in, and its line break's.
+    fn lineOf(borrow this, at: usize) -> Span {
+        let text = this.bytes();
+        var a = at.min(text.length);
+        while (a > 0 && text[a - 1] != '\n') { a -= 1; }
+        var b = at;
+        while (b < text.length && text[b] != '\n') { b += 1; }
+        return Span { from: a, to: b };
+    }
+
+    fn after(borrow this, at: usize) -> usize {
+        let text = this.bytes();
+        var to = at + 1;
+        while (to < text.length && (text[to] & 0xC0) == 0x80) { to += 1; }
+        return to.min(text.length);
+    }
+
+    fn before(borrow this, at: usize) -> usize {
+        let text = this.bytes();
+        var to = at - at.min(1);
+        while (to > 0 && (text[to] & 0xC0) == 0x80) { to -= 1; }
+        return to;
+    }
+
+    fn columnOf(borrow this, at: usize) -> usize {
+        let start = this.lineOf(at).from;
+        var k = start;
+        var count: usize = 0;
+        while (k < at) {
+            k = this.after(k);
+            count += 1;
+        }
+        return count;
+    }
+
+    /// The character at a column of the line that begins at `start`, or its last.
+    fn inLine(borrow this, start: usize, column: usize) -> usize {
+        let end = this.lineOf(start).to;
+        var k = start;
+        for (_ in 0..column) {
+            let next = this.after(k);
+            if (next >= end) { break; }
+            k = next;
+        }
+        return k;
+    }
+
+    fn go(borrow mut this, to: Move) {
+        let length = this.bytes().length;
+        if (length == 0) { return; }
+        let line = this.lineOf(this.caret);
+        let (start, end) = (line.from, line.to);
+        match (to) {
+            Move.Left => { if (this.caret > start) { this.caret = this.before(this.caret); } }
+            Move.Right => { if (this.after(this.caret) < end) { this.caret = this.after(this.caret); } }
+            Move.Up => { if (start > 0) { this.caret = this.inLine(this.lineOf(start - 1).from, this.column); } }
+            Move.Down => { if (end + 1 < length) { this.caret = this.inLine(end + 1, this.column); } }
+            Move.LineStart => { this.caret = start; }
+            Move.LineEnd => { if (end > start) { this.caret = this.before(end); } }
+            Move.First => { this.caret = 0; }
+            Move.Last => { this.caret = this.lastLine(); }
+            Move.WordNext => {
+                var k = this.caret;
+                let kind = kindOf(this.bytes()[k]);
+                while (k < length && kind != 0 && kindOf(this.bytes()[k]) == kind) { k += 1; }
+                while (k < length && kindOf(this.bytes()[k]) == 0) { k += 1; }
+                if (k < length) { this.caret = k; }
+            }
+            Move.WordEnd => {
+                var k = this.after(this.caret);
+                while (k < length && kindOf(this.bytes()[k]) == 0) { k += 1; }
+                if (k >= length) { return; }
+                let kind = kindOf(this.bytes()[k]);
+                while (k < length && kindOf(this.bytes()[k]) == kind) { k += 1; }
+                this.caret = this.before(k);
+            }
+            Move.WordBefore => {
+                var k = this.caret;
+                while (k > 0 && kindOf(this.bytes()[k - 1]) == 0) { k -= 1; }
+                if (k == 0) { return; }
+                let kind = kindOf(this.bytes()[k - 1]);
+                while (k > 0 && kindOf(this.bytes()[k - 1]) == kind) { k -= 1; }
+                this.caret = k;
+            }
+        }
+        if (to != Move.Up && to != Move.Down) { this.column = this.columnOf(this.caret); }
+    }
+
+    /// The beginning of the last line with something in it.
+    fn lastLine(borrow this) -> usize {
+        var k = this.bytes().length;
+        while (k > 0 && this.bytes()[k - 1] <= ' ') { k -= 1; }
+        return this.lineOf(k - k.min(1)).from;
+    }
+
+    /// The selected bytes, or null.
+    fn chosen(borrow this) -> Span? {
+        let anchor = this.anchor ?? { return null; };
+        let (a, b) = (anchor.min(this.caret), anchor.max(this.caret));
+        if (this.lines) { return Some(Span { from: this.lineOf(a).from, to: this.lineOf(b).to }); }
+        return Some(Span { from: a, to: this.after(b) });
+    }
+
+    fn text(borrow this) -> String {
+        let chosen = this.chosen() ?? { return String.create(); };
+        var out = String.from(this.part.text.view()[chosen.from..chosen.to]);
+        if (this.lines) { out.append("\n"); }
+        return out;
+    }
+
+    /// Goes to where the query is next; round at the ends. Whether it is anywhere.
+    fn seek(borrow mut this, back: bool) -> bool {
+        let all = placesOf(this.part.text.view(), this.query.view());
+        if (this.query.length == 0 || all.length == 0) { return false; }
+        var to = if (back) all[all.length - 1] else all[0];
+        if (back) {
+            for (one in all[..]) { if (one < this.caret) { to = one; } }
+            if (all[0] >= this.caret) { to = all[all.length - 1]; }
+        } else {
+            for (one in all[..]) {
+                if (one > this.caret) {
+                    to = one;
+                    break;
+                }
+            }
+        }
+        this.caret = to;
+        this.column = this.columnOf(to);
+        return true;
+    }
+}
+
+/// The first character of a text that is not before a place.
+fn byteAt(terminal: borrow Terminal, part: borrow TerminalPart, place: TerminalPlace) -> usize {
+    var low: usize = 0;
+    var high = part.text.length;
+    while (low < high) {
+        let middle = (low + high) / 2;
+        if (terminal.placeIn(part, middle, middle + 1).isBefore(place)) { low = middle + 1; } else { high = middle; }
+    }
+    let last = part.text.length - part.text.length.min(1);
+    return low.min(last);
+}
+
+impl App {
+    fn startReading(borrow mut this) {
+        let block = this.focusedBlock();
+        let i = this.tileOf(block) ?? { return; };
+        let from = this.tiles[i].view.selectedPlace();
+        this.closeField();
+        let terminal = borrow this.tiles[i].terminal;
+        let rows = terminal.rowsKept();
+        var reader = Reader {
+            block: block,
+            version: terminal.version,
+            part: terminal.partBefore(rows, rows),
+            caret: 0,
+            anchor: null,
+            lines: false,
+            column: 0,
+            count: 0,
+            query: String.create(),
+            asks: false,
+            back: false,
+        };
+        reader.caret = match (from) {
+            Some(place) => byteAt(terminal, reader.part, place),
+            null => reader.lastLine(),
+        };
+        reader.column = reader.columnOf(reader.caret);
+        this.reading = Some(reader);
+        this.openField(Asking.Reading);
+        this.showReading();
+    }
+
+    fn endReading(borrow mut this) {
+        let reader = this.reading.take() ?? { return; };
+        let i = this.tileOf(reader.block) ?? { return; };
+        this.tiles[i].view.showFound(Vector<TerminalPlace>.create(), null);
+        this.tiles[i].view.selectNone();
+        this.tiles[i].view.toLast();
+    }
+
+    /// Takes over what the program wrote since; the caret stays at its place.
+    fn renewReading(borrow mut this) {
+        let reader = borrow mut this.reading ?? { return; };
+        let i = tileIn(this.tiles[..], reader.block) ?? { return; };
+        let terminal = borrow this.tiles[i].terminal;
+        if (terminal.version == reader.version) { return; }
+        let caret = terminal.placeIn(reader.part, reader.caret, reader.caret + 1);
+        let anchor: TerminalPlace? = if (reader.anchor is Some(at)) Some(
+            terminal.placeIn(reader.part, at, at + 1),
+        ) else null;
+        let rows = terminal.rowsKept();
+        reader.part = terminal.partBefore(rows, rows);
+        reader.version = terminal.version;
+        reader.caret = byteAt(terminal, reader.part, caret);
+        reader.anchor = if (anchor is Some(place)) Some(byteAt(terminal, reader.part, place)) else null;
+    }
+
+    /// Shows the caret and what is selected.
+    fn showReading(borrow mut this) {
+        let reader = borrow this.reading ?? { return; };
+        let i = tileIn(this.tiles[..], reader.block) ?? { return; };
+        let tile = borrow mut this.tiles[i];
+        let place = tile.terminal.placeIn(reader.part, reader.caret, reader.caret + 1);
+        // The selection is shown as what was found is, around the caret: the view goes to the beginning of its own.
+        var shown = Vector<TerminalPlace>.create();
+        let caret = reader.caret;
+        let chosen = reader.chosen() ?? Span { from: caret, to: reader.after(caret) };
+        let (a, b) = (chosen.from, chosen.to);
+        if (a < caret) { shown.push(tile.terminal.placeIn(reader.part, a, caret)); }
+        let current = shown.length;
+        shown.push(place);
+        if (reader.after(caret) < b) { shown.push(tile.terminal.placeIn(reader.part, reader.after(caret), b)); }
+        tile.view.showFound(shown, Some(current));
+        tile.view.goToFound(tile.terminal, place);
+    }
+
+    /// Copies what is selected, or the line, and ends the mode.
+    fn copyReading(borrow mut this) {
+        let reader = borrow mut this.reading ?? { return; };
+        if (reader.anchor.isNull()) {
+            reader.anchor = Some(reader.caret);
+            reader.lines = true;
+        }
+        let text = reader.text();
+        this.copied = Some(text);
+        this.closeField();
+    }
+}
+
+fn tileIn(tiles: Slice<Tile>, block: u64) -> usize? {
+    for (i in 0..tiles.length) { if (tiles[i].block == block) { return Some(i); } }
+    return null;
+}
+
+impl Reader {
+    /// Takes a sign that was typed.
+    fn take(borrow mut this, sign: u32) -> After {
+        if (sign >= '0' && sign <= '9' && (sign != '0' || this.count > 0)) {
+            this.count = (this.count * 10 + truncate<usize>(sign - '0')).min(100000);
+            return After.Stay;
+        }
+        let to: Move? = match (sign) {
+            'h' => Move.Left,
+            'l' => Move.Right,
+            'k' => Move.Up,
+            'j' => Move.Down,
+            'w' => Move.WordNext,
+            'b' => Move.WordBefore,
+            'e' => Move.WordEnd,
+            '0' => Move.LineStart,
+            '^' => Move.LineStart,
+            '$' => Move.LineEnd,
+            'g' => Move.First,
+            'G' => Move.Last,
+            _ => null,
+        };
+        if (to is Some(way)) {
+            this.goTimes(way);
+            return After.Stay;
+        }
+        this.count = 0;
+        match (sign) {
+            'v' => { this.select(false); }
+            'V' => { this.select(true); }
+            'o' => {
+                if (this.anchor is Some(other)) {
+                    this.anchor = Some(this.caret);
+                    this.caret = other;
+                    this.column = this.columnOf(other);
+                }
+            }
+            '/' => { this.ask(false); }
+            '?' => { this.ask(true); }
+            'n' => { let _ = this.seek(this.back); }
+            'N' => { let _ = this.seek(!this.back); }
+            'y' => { return After.Copy; }
+            'q' => { return After.Leave; }
+            _ => {}
+        }
+        return After.Stay;
+    }
+
+    fn goTimes(borrow mut this, to: Move) {
+        for (_ in 0..this.count.max(1)) {
+            let from = this.caret;
+            this.go(to);
+            if (this.caret == from) { break; }
+        }
+        this.count = 0;
+    }
+
+    /// Begins to select at the caret, or leaves off; the other way of selecting takes over what is selected.
+    fn select(borrow mut this, lines: bool) {
+        if (this.anchor.isSome() && this.lines == lines) {
+            this.anchor = null;
+            return;
+        }
+        if (this.anchor.isNull()) { this.anchor = Some(this.caret); }
+        this.lines = lines;
+    }
+
+    fn ask(borrow mut this, back: bool) {
+        this.asks = true;
+        this.back = back;
+        this.query = String.create();
+    }
+
+    fn dropLast(borrow mut this) {
+        let all = this.query.view();
+        var k = all.length - all.length.min(1);
+        while (k > 0 && (all.bytes()[k] & 0xC0) == 0x80) { k -= 1; }
+        this.query = String.from(all[..k]);
+    }
+
+    /// The keys of a frame that are no signs.
+    fn takeKeys(borrow mut this, ui: borrow Ui, page: usize) -> After {
+        if (this.asks) {
+            if (ui.keyHit(Key.Backspace)) { this.dropLast(); }
+            if (ui.keyPressed(Key.Escape)) { this.asks = false; }
+            if (ui.keyPressed(Key.Enter)) {
+                this.asks = false;
+                let _ = this.seek(this.back);
+            }
+            return After.Stay;
+        }
+        if (ui.keyPressed(Key.Enter)) { return After.Copy; }
+        if (ui.keyPressed(Key.Escape)) {
+            // First what is selected goes, then the mode.
+            if (this.anchor.isNull()) { return After.Leave; }
+            this.anchor = null;
+        }
+        if (ui.keyHit(Key.Left)) { this.goTimes(Move.Left); }
+        if (ui.keyHit(Key.Right)) { this.goTimes(Move.Right); }
+        if (ui.keyHit(Key.Up)) { this.goTimes(Move.Up); }
+        if (ui.keyHit(Key.Down)) { this.goTimes(Move.Down); }
+        if (ui.keyHit(Key.Home)) { this.goTimes(Move.LineStart); }
+        if (ui.keyHit(Key.End)) { this.goTimes(Move.LineEnd); }
+        let half = (page / 2).max(1);
+        if (ui.action("reading-ctrl-d")) { this.leap(Move.Down, half); }
+        if (ui.action("reading-ctrl-u")) { this.leap(Move.Up, half); }
+        if (ui.keyHit(Key.PageDown) || ui.action("reading-ctrl-f")) { this.leap(Move.Down, page); }
+        if (ui.keyHit(Key.PageUp) || ui.action("reading-ctrl-b")) { this.leap(Move.Up, page); }
+        return After.Stay;
+    }
+
+    fn leap(borrow mut this, to: Move, rows: usize) {
+        this.count = rows;
+        this.goTimes(to);
+    }
+}
+
+impl App {
+    fn drawReading(borrow mut this, ui: borrow mut Ui) {
+        let c = this.colors;
+        let h = hashId("reading");
+        let opened = this.fieldFocus;
+        this.fieldFocus = false;
+        this.renewReading();
+        let before = this.caretOf();
+        var next = After.Stay;
+        var line = String.create();
+        if (borrow mut this.reading is Some(reader)) {
+            // The first frame has the key that led here.
+            if (!opened) {
+                let page = match (tileIn(this.tiles[..], reader.block)) {
+                    Some(i) => this.tiles[i].view.rows,
+                    null => 24,
+                };
+                loop {
+                    let sign = ui.nextChar();
+                    if (sign == 0 || next != After.Stay) { break; }
+                    if (reader.asks) {
+                        if (sign >= ' ') { reader.query.appendChar(sign); }
+                        continue;
+                    }
+                    next = reader.take(sign);
+                }
+                if (next == After.Stay) { next = reader.takeKeys(ui, page); }
+                if (ui.commanded(EditCommand.Copy)) { next = After.Copy; }
+            }
+            let query = reader.query.view();
+            let mark: StringView = if (reader.back) "?" else "/";
+            if (reader.asks) {
+                line = String.format($"{mark}{query}▏");
+            } else if (reader.anchor.isSome()) {
+                line = String.from(if (reader.lines) "Selecting lines" else "Selecting");
+            } else {
+                line = String.from("Copy mode");
+            }
+        }
+        let leaves = !opened && (!ui.hasFocus(h) || this.focusedBlock() != this.readingBlock());
+        if (next != After.Stay || leaves) {
+            if (next == After.Copy) { this.copyReading(); } else { this.closeField(); }
+            ui.requestFrame();
+            return;
+        }
+        let stirred = this.caretOf() != before;
+        this.showReading();
+        let screen = ui.screenSize();
+        ui.open(
+            Style.column().idHash(h).absolute().left(screen.w - FIND_WIDTH - 16.0).top(TABS_HEIGHT + 8.0).z(70)
+                .w(Size.fixed(FIND_WIDTH)).bg(c.side).border(1.0, c.accent).rounded(Radius.Lg).p(8.0).gap(2.0),
+        );
+        ui.keyContext("reading");
+        ui.registerFocusable(h);
+        ui.label(line.view(), look(13.0, c.ink));
+        if (this.config.keyHints) { ui.label("v V select   y copy   / find   Esc leave", look(12.0, c.quiet)); }
+        ui.close();
+        // The terminal has drawn already in this frame.
+        if (opened || stirred) { ui.requestFrame(); }
+    }
+
+    /// The caret and the other end of the selection.
+    fn caretOf(borrow this) -> usize? {
+        let reader = borrow this.reading ?? { return null; };
+        return Some(
+            reader.caret * 2 + (if (reader.anchor.isSome()) 1 else 0) + (if (reader.lines) 1usize << 40 else 0),
+        );
+    }
+
+    fn readingBlock(borrow this) -> u64 {
+        let reader = borrow this.reading ?? { return 0; };
+        return reader.block;
+    }
+}

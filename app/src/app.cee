@@ -37,6 +37,9 @@ enum Asking {
     Goal,
     /// The window that a block is to go to.
     Beside,
+    /// The caret of the copy mode has the keys; and the next of keys that follow one another is waited for.
+    Reading,
+    Following,
     /// A setting to change, and the text for one.
     Setting,
     Value,
@@ -119,6 +122,9 @@ struct App {
     pastes: bool;
     /// The window is to fill the screen, or no longer.
     turnsFull: bool;
+    reading: Reader?;
+    /// The keys that were pressed, or the mode.
+    after: String;
     /// The setting whose text is asked for.
     changing: String;
     /// What waits for the user to say whether it is to close.
@@ -200,6 +206,8 @@ impl App {
         trail: Trail.none(),
         pastes: false,
         turnsFull: false,
+        reading: null,
+        after: String.create(),
         changing: String.create(),
         closing: null,
         fileText: String.create(),
@@ -433,6 +441,7 @@ impl App {
     }
 
     fn openField(borrow mut this, asking: Asking) {
+        if (asking != Asking.Reading) { this.endReading(); }
         this.asking = asking;
         this.fieldLength = 0;
         this.fieldEdit = TextEdit.at(0);
@@ -442,6 +451,7 @@ impl App {
 
     fn closeField(borrow mut this) {
         if (this.asking == Asking.Find) { this.endFind(); }
+        this.endReading();
         if (this.asking == Asking.Theme) { this.looksAnew = true; }
         this.asking = Asking.Nothing;
         // The terminal gets the keys back.
@@ -538,6 +548,7 @@ impl App {
             }
             "undo-close" => { this.awaited = this.line.ask("state.undo", JsonValue.object()); }
             "find" => { this.openFind(); }
+            "copy-mode" => { if (this.asking == Asking.Reading) { this.closeField(); } else { this.startReading(); } }
             "find-before" => { if (this.asking == Asking.Find) { this.stepFound(true); } else { this.openFind(); } }
             "find-next" => { if (this.asking == Asking.Find) { this.stepFound(false); } else { this.openFind(); } }
             "prompt-before" => { this.toPrompt(true); }
@@ -589,7 +600,13 @@ impl App {
 
     /// The keys of this frame.
     fn keys(borrow mut this, ui: borrow mut Ui) {
-        for (one in allCommands()) { if (ui.action(one.name)) { this.perform(one.name); } }
+        for (one in allCommands()) {
+            if (!ui.action(one.name)) { continue; }
+            // Another command ends keys that follow one another, but no mode.
+            if (this.asking == Asking.Following && !isMode(this.after.view())) { this.closeField(); }
+            this.perform(one.name);
+        }
+        this.takeFirst(ui);
         for (i in 1u32..10) {
             let name = String.format($"window-{i}");
             if (ui.action(name.view())) { this.showWindow(i as usize - 1); }

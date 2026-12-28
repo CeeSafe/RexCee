@@ -253,3 +253,104 @@ fn closingIsAskedFor() -> Result<void, TestFailure> {
     Check.equalText("font-size", settingsFor("text size", true)[0].name)?;
     return Check.isTrue(settingsFor("", false).length == SETTINGS - 1, "no Option key elsewhere than on a Mac");
 }
+
+fn readerOf(app: borrow mut App, text: StringView) {
+    app.tiles[0].terminal.feed(text.bytes());
+    app.perform("copy-mode");
+}
+
+/// Types into the copy mode; what is selected then.
+fn typed(app: borrow mut App, signs: StringView) -> String {
+    let reader = borrow mut app.reading ?? { return String.from("no copy mode"); };
+    for (sign in signs.bytes()) { let _ = reader.take(sign as u32); }
+    return reader.text();
+}
+
+@test
+fn copyModeMovesAndSelects() -> Result<void, TestFailure> {
+    var app = appWithBlock();
+    readerOf(mut app, "one two-three\r\n\r\nvier fünf sechs\r\n$ ls");
+    Check.isTrue(app.asking == Asking.Reading, "it is on")?;
+    Check.equalText("$ ls\n", typed(mut app, "V").view())?;
+    Check.equalText("one", typed(mut app, "Vgve").view())?;
+    Check.equalText("one two", typed(mut app, "e").view())?;
+    Check.equalText("two-three", typed(mut app, "vgwv$").view())?;
+    Check.equalText("fünf", typed(mut app, "vgjjwve").view())?;
+    Check.equalText("vier fünf sechs\n$ ls\n", typed(mut app, "vgjjVj").view())?;
+    Check.equalText("e two", typed(mut app, "Vg2lv4l").view())?;
+    // The caret and the selection stay where they are when more is written.
+    app.tiles[0].terminal.feed("\r\nmore\r\n".bytes());
+    app.renewReading();
+    Check.equalText("e two", typed(mut app, "").view())?;
+    app.copyReading();
+    Check.equalText("e two", (app.copied.take() ?? String.create()).view())?;
+    return Check.isTrue(app.reading.isNull() && app.asking == Asking.Nothing, "it is over");
+}
+
+@test
+fn copyModeFinds() -> Result<void, TestFailure> {
+    var app = appWithBlock();
+    readerOf(mut app, "error a\r\nerror b\r\nend");
+    if (borrow mut app.reading is Some(reader)) {
+        reader.query = String.from("error");
+        reader.back = true;
+    }
+    Check.equalText("error b\n", typed(mut app, "nV").view())?;
+    Check.equalText("error a\n", typed(mut app, "VnV").view())?;
+    return Check.equalText("error b\n", typed(mut app, "VNV").view());
+}
+
+/// Presses keys one after another in a window that shows what may follow.
+fn pressAll(app: borrow mut App, strokes: Slice<Keystroke>) -> bool {
+    var storage = Vector<u8>.create();
+    storage.resize(16777216, 0);
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    var ui = Ui.create(memory, UiCapacity.of(4096))!;
+    ui.setSecondaryIsCommand(true);
+    if (!bindKeys(mut ui, app.config)) { return false; }
+    var hand = Hand { struck: null, pressed: null };
+    for (n in 0..strokes.length * 2) {
+        hand.pressed = null;
+        hand.struck = null;
+        if (n % 2 == 0) {
+            hand.pressed = strokes[n / 2].key;
+            hand.struck = Some(strokes[n / 2]);
+        }
+        ui.begin(mut hand);
+        app.keys(mut ui);
+        if (app.asking == Asking.Following) {
+            if (app.fieldFocus) { ui.setFocus(hashId("following")); }
+            app.drawFollowing(mut ui);
+        }
+        if (ui.endFrame(mut hand, Cells { unused: 0 }).isErr()) { return false; }
+    }
+    return true;
+}
+
+@test
+fn keysFollowInTheWindow() -> Result<void, TestFailure> {
+    var app = appWithBlock();
+    app.config = Config.read("key ctrl-b c = sidebar\nkey ctrl-b w x = sidebar\nkey cmd-r = mode size\nmode size l = font-larger");
+    let first = letter('b', true, false, false);
+    let shown = app.sidebar;
+    Check.isTrue(pressAll(mut app, [first, letter('c', false, false, false)][..]), "drawn")?;
+    Check.isTrue(app.sidebar != shown && app.asking == Asking.Nothing, "two keys")?;
+    Check.isTrue(pressAll(mut app, [first, letter('w', false, false, false), letter('x', false, false, false)][..]), "drawn")?;
+    Check.isTrue(app.sidebar == shown && app.asking == Asking.Nothing, "three keys")?;
+    Check.isTrue(pressAll(mut app, [first, named(Key.Up, false, false)][..]), "drawn")?;
+    Check.isTrue(app.sidebar == shown && app.asking == Asking.Nothing, "another key ends it")?;
+    let larger = letter('l', false, false, false);
+    Check.isTrue(pressAll(mut app, [letter('r', false, true, false), larger, larger][..]), "drawn")?;
+    Check.isTrue(app.font == USUAL_FONT + 2.0 && app.asking == Asking.Following, "a mode stays")?;
+    Check.isTrue(pressAll(mut app, [letter('r', false, true, false)][..]), "drawn")?;
+    return Check.isTrue(app.asking == Asking.Nothing, "its key leaves it");
+}
+
+@test
+fn functionKeysOfTheAppStayThere() -> Result<void, TestFailure> {
+    let config = Config.read("key f7 = paste\nkey f6 = mode size\nmode size c = find");
+    var out = Vector<u8>.create();
+    out.extend("\u{1B}[18~one\u{1B}[17~\u{1B}[15~".bytes());
+    keepFunctionKeys(mut out, config.bindings(true)[..]);
+    return Check.equalText("one\u{1B}[15~", StringView.fromUtf8(out[..]) ?? "?");
+}

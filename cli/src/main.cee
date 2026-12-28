@@ -1099,5 +1099,22 @@ fn printKeys(config: borrow Config, json: bool) {
             Console.writeLine($"{one.name:<16} {keys:<24} {one.title}");
         }
     }
+    // What follows other keys, and the keys of the modes.
+    for (i in 0..config.steps.length) {
+        let step = borrow config.steps[i];
+        if (step.command.length == 0) { continue; }
+        let keys = String.format("{} {}", step.after.view(), step.keys.view());
+        let title = deedTitle(step.command.view());
+        if (json) {
+            var each = JsonValue.object();
+            each.insert("command", JsonValue.string(step.command.view()));
+            each.insert("title", JsonValue.string(title.view()));
+            each.insert("keys", JsonValue.string(keys.view()));
+            out.push(each);
+        } else {
+            let command = step.command.view();
+            Console.writeLine($"{command:<16} {keys:<24} {title}");
+        }
+    }
     if (json) { printJson(out); }
 }

@@ -136,6 +136,33 @@ keys follow the pointer, copying what is selected at once, Option as Alt on a Ma
 closing is asked about, the folder of new sessions, and the shell. `font` is a name such as `JetBrains Mono`, or a font's file, and counts once
 the window is opened anew. The file may be changed by hand as well: the window sees that within a second while it is used.
 
+### Copy mode
+
+⇧⌘C, or Ctrl+Shift+X, gives a block's text a caret of its own, which the keys alone move, through the past too:
+
+| Keys | |
+|---|---|
+| arrows or `h j k l`, `w b e` | a character or a row; a word |
+| `0 $`, `g G` | the ends of the line, of the text |
+| Ctrl+D, Ctrl+U; Page Down, Page Up | half a page; a page |
+| `v`, `V`, `o` | select signs, or whole lines; go to the selection's other end |
+| `/`, `?`, then `n N` | find down or up; the next one, the one before |
+| `y` or Return | copy what is selected, else the line, and leave |
+| Escape or `q` | leave |
+
+A number before a key repeats it: `5j`.
+
+### Keys that follow one another
+
+    key ctrl-b c = window-new
+    key ctrl-b w x = window-close
+    key ctrl-b r = mode size
+    mode size left = widen-left
+    mode size right = widen-right
+
+After Ctrl+B the window lists what may follow; `key-hints = off` leaves the list out. A mode's keys count until Escape, or until the key
+that led to it. A key that begins others does nothing by itself.
+
 ### Themes
 
 "Theme" at the window's upper right, or "Choose Theme" among its commands, lists them: the window shows each as Up and Down go through them, Return keeps one in the

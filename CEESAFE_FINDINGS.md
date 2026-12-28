@@ -276,3 +276,11 @@ Instead: `settingOf`, `setSetting`, `makeShortcut` and `askUser` in wire/src/win
 
 Wanted: `StatusItem` over that protocol, and `Unsupported` only where no desktop listens.
 Instead: RexCee has no icon on Linux.
+
+## 32. The terminal shows no place on an empty line
+
+`TerminalView.showFound` marks the cells from a place's first to its last. `Terminal.placeIn` puts a line break behind the row's last cell, so
+that the caret of a copy mode on an empty line, or a selected empty line, shows nothing.
+
+Wanted: a caret that the view's owner may set, or a place's line break shown as one cell.
+Instead: the caret of RexCee's copy mode is out of sight on empty lines.

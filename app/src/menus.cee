@@ -4,7 +4,7 @@ import ceeui;
 import rex_config;
 
 /// A line of `appMenu`: a menu's title when it begins with a capital, else a command's name; "" parts the items.
-const MENU: [StringView<static>; 100] = [
+const MENU: [StringView<static>; 101] = [
     "Session", "session-new", "window-new", "quick", "", "session-rename", "window-rename", "", "window-left", "window-right",
     "window-to-before", "window-to-next", "session-up", "session-down", "", "undo-close", "windows-others", "window-close",
     "session-close",
@@ -12,7 +12,7 @@ const MENU: [StringView<static>; 100] = [
     "balance", "block-rename", "", "push-left", "push-right", "push-up", "push-down", "move-left", "move-right", "block-apart",
     "block-to", "", "widen-left", "widen-right", "widen-up", "widen-down", "", "copy", "paste", "select-all", "block-clear", "block-reset", "block-number",
     "block-folder", "", "blocks-others", "block-close",
-    "Go", "go-to", "go-back", "go-forward", "", "find", "find-before", "find-next", "", "prompt-before", "prompt-next", "page-up",
+    "Go", "go-to", "go-back", "go-forward", "", "find", "find-before", "find-next", "copy-mode", "", "prompt-before", "prompt-next", "page-up",
     "page-down", "to-first", "to-last", "news-next", "", "focus-next", "focus-before",
     "focus-left", "focus-right", "focus-up", "focus-down", "", "window-next", "window-before", "session-next", "session-before",
     "host-next",

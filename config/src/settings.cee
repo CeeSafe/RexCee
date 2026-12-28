@@ -25,7 +25,7 @@ public enum CaretLook {
     Underline,
 }
 
-public const SETTINGS: usize = 20;
+public const SETTINGS: usize = 21;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -46,6 +46,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("wheel-speed", "Speed of the Wheel", SettingKind.Number(0.25, 10.0, 0.25)),
     setting("scrollback", "Rows Kept of the Past", SettingKind.Number(100.0, 100000.0, 1000.0)),
     setting("ask-before-closing", "Ask Before Closing", SettingKind.Switch),
+    setting("key-hints", "Show Which Keys May Follow", SettingKind.Switch),
     setting("sidebar", "Sidebar at the Start", SettingKind.Switch),
     setting("notices", "Notifications of the System", SettingKind.Switch),
     setting("tray", "Icon in the Tray or Menu Bar", SettingKind.Switch),
@@ -94,6 +95,7 @@ impl Config {
         "wheel-speed" => numberText(this.wheelSpeed as f64),
         "scrollback" => numberText(round<f64>(this.scrollback)),
         "ask-before-closing" => wordOf(this.asksToClose),
+        "key-hints" => wordOf(this.keyHints),
         "sidebar" => wordOf(this.sidebar),
         "notices" => wordOf(this.notices),
         "tray" => wordOf(this.tray),
@@ -148,6 +150,7 @@ impl Config {
             "wheel-speed" => { this.wheelSpeed = round<f32>(number); }
             "scrollback" => { this.scrollback = truncate<usize>(number); }
             "ask-before-closing" => { this.asksToClose = on; }
+            "key-hints" => { this.keyHints = on; }
             "sidebar" => { this.sidebar = on; }
             "notices" => { this.notices = on; }
             "tray" => { this.tray = on; }

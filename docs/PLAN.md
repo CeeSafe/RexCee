@@ -35,6 +35,7 @@ github.com/CeeSafe.
 | 13 | An icon in Windows' tray and macOS's menu bar that shows, starts and stops the server | done as a program of its own (`tray`); see below |
 | 14 | Level with Rex in what the window does: go to anything, back and forward, moving and closing, clear, scroll | done; docs/PARITY.md has this and the phases after it |
 | 15 | Settings, listed in the window and written into the file | done; not tried: Option as Alt on a real keyboard |
+| 16 | Copy mode; keys that follow one another; modes | done; not tried with a real keyboard |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.

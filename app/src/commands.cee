@@ -37,6 +37,7 @@ fn bindKeys(ui: borrow mut Ui, config: borrow Config) -> bool {
             }
         }
     }
+    well = bindSteps(mut ui, config) && bindReading(mut ui) && well;
     let all = config.bindings(ui.usesCommand());
     for (i in 0..all.length) {
         well = ui.bind(all[i].keys.view(), all[i].command.view(), "") && well;
@@ -48,6 +49,7 @@ fn bindKeys(ui: borrow mut Ui, config: borrow Config) -> bool {
 
 /// Takes away what `bindKeys` bound for the app.
 fn freeKeys(ui: borrow mut Ui, config: borrow Config) {
+    freeSteps(mut ui, config);
     let all = config.bindings(ui.usesCommand());
     for (i in 0..all.length) { let _ = ui.unbind(all[i].keys.view(), ""); }
     if (!config.optionIsAlt || !ui.usesCommand()) { return; }
@@ -87,3 +89,35 @@ fn offered(query: StringView) -> Vector<Act<static>> {
 }
 
 fn small(b: u8) -> u8 => if (b >= 'A' && b <= 'Z') b + 32 else b;
+
+/// What programs get for F1 to F12.
+const FUNCTION_KEYS: [StringView<static>; 12] = [
+    "\u{1B}OP", "\u{1B}OQ", "\u{1B}OR", "\u{1B}OS", "\u{1B}[15~", "\u{1B}[17~", "\u{1B}[18~", "\u{1B}[19~", "\u{1B}[20~", "\u{1B}[21~",
+    "\u{1B}[23~", "\u{1B}[24~",
+];
+
+/// Takes the function keys that are the app's out of what a program is to get: CeeUI keeps only keys with Control, Command or
+/// Alt from the element that has the keys.
+fn keepFunctionKeys(out: borrow mut Vector<u8>, bound: Slice<Binding>) {
+    if (out.length == 0) { return; }
+    for (i in 0..FUNCTION_KEYS.length) {
+        let number = i + 1;
+        let name = String.format($"f{number}");
+        var own = false;
+        for (k in 0..bound.length) { if (bound[k].keys.view() == name.view()) { own = true; } }
+        if (!own) { continue; }
+        let sent = FUNCTION_KEYS[i].bytes();
+        var kept = Vector<u8>.create();
+        var at: usize = 0;
+        while (at < out.length) {
+            if (out[at..].startsWith(sent)) {
+                at += sent.length;
+                continue;
+            }
+            kept.push(out[at]);
+            at += 1;
+        }
+        out.clear();
+        out.extend(kept[..]);
+    }
+}

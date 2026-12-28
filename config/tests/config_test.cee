@@ -147,3 +147,16 @@ fn settingsStepAndAreRead() -> Result<void, TestFailure> {
     Check.equalText("contrast is a number from 1 to 21", wrong.problems[1].what.view())?;
     return Check.isTrue(wrong.problems.length == 4, "all four are wrong");
 }
+
+@test
+fn keysFollowOneAnother() -> Result<void, TestFailure> {
+    let c = Config.read("key ctrl-b c = window-new\nkey ctrl-b w x = window-close\nkey cmd-r = mode size\nmode size left = widen-left");
+    Check.isTrue(c.problems.length == 0, "nothing is wrong")?;
+    Check.isTrue(c.firstKeys().length == 1 && c.isFirst("ctrl-b") && c.isFirst("ctrl-b w"), "what begins others")?;
+    Check.equalText("ctrl-b w x", Config.read("key cmd-shift-w = none\nkey ctrl-b w x = window-close").keyFor("window-close", true).view())?;
+    Check.isTrue(Config.read("key cmd-k c = window-new").keyFor("block-clear", true).length == 0, "it begins others now")?;
+    for (line in ["key b c = window-new", "key ctrl-b c = nothing", "key ctrl-b = mode lost", "mode size left", "mode size x = no"]) {
+        Check.isTrue(Config.read(line).problems.length == 1, line)?;
+    }
+    return Check.isTrue(Config.read("key ctrl-b c = find\nkey ctrl-b = find").problems.length == 1, "not both");
+}

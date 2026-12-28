@@ -1,0 +1,133 @@
+// Keys that follow one another, `key cmd-e s = split-right`, and modes, `mode size left = widen-left`, whose keys count until
+// the user leaves them.
+
+/// A key that counts only after others, or in a mode.
+public struct Step {
+    /// The keys before it, "cmd-e", or the mode, "mode size".
+    public after: String;
+    public keys: String;
+    /// What it does; "" when more keys follow it.
+    public command: String;
+}
+
+const MODE: StringView<static> = "mode ";
+
+public fn isMode(name: StringView) -> bool => name.startsWith(MODE) && isModeName(name[MODE.length..]);
+
+fn isModeName(name: StringView) -> bool {
+    for (b in name.bytes()) { if (b <= ' ' || b == 0x7F) { return false; } }
+    return name.length > 0;
+}
+
+/// What a key may do.
+fn isDeed(name: StringView) -> bool => isCommand(name) || isMode(name);
+
+fn begins(keys: StringView) -> String => String.format($"{keys} begins other keys, and so does nothing by itself");
+
+impl Config {
+    /// Takes `cmd-e s` or `cmd-e w c`. What is wrong with it.
+    fn takeSequence(borrow mut this, given: StringView, command: StringView) -> String? {
+        var parts = Vector<String>.create();
+        for (part in given.split(" ")) {
+            if (part.length == 0) { continue; }
+            let keys = (if (parts.length == 0) keysOf(part) else nextKeysOf(part)) ?? {
+                return Some(String.format($"no key, or a first one without cmd, ctrl or alt: {part}"));
+            };
+            parts.push(keys);
+        }
+        if (parts.length < 2) { return Some(String.format($"no keys: {given}")); }
+        for (i in 0..this.keys.length) {
+            if (this.keys[i].keys.view() == parts[0].view()) { return Some(begins(parts[0].view())); }
+        }
+        var after = parts[0].clone();
+        for (i in 1..parts.length) {
+            let last = i + 1 == parts.length;
+            if (this.addStep(
+                after.view(),
+                parts[i].view(),
+                if (last) command else "",
+            ) is Some(wrong)) { return Some(wrong); }
+            after.append(" ");
+            after.append(parts[i].view());
+        }
+        return null;
+    }
+
+    /// Takes `mode size left = widen-left`, of which `text` is all after the first word.
+    fn takeMode(borrow mut this, text: StringView) -> String? {
+        let usage = "a mode's line is `mode name x = command`";
+        let halves = text.splitOnce(" = ") ?? { return Some(String.from(usage)); };
+        let command = halves.right.trim();
+        let parts = halves.left.trim().splitOnce(" ") ?? { return Some(String.from(usage)); };
+        let name = parts.left;
+        let keys = nextKeysOf(parts.right.trim()) ?? {
+            let given = parts.right.trim();
+            return Some(String.format($"no key: {given}"));
+        };
+        if (!isDeed(command)) { return Some(String.format($"no such command: {command}")); }
+        return this.addStep(String.format($"{MODE}{name}").view(), keys.view(), command);
+    }
+
+    fn addStep(borrow mut this, after: StringView, keys: StringView, command: StringView) -> String? {
+        for (i in 0..this.steps.length) {
+            if (this.steps[i].after.view() != after || this.steps[i].keys.view() != keys) { continue; }
+            let had = this.steps[i].command.length;
+            if (had == 0 && command.length == 0) { return null; }
+            if (had == 0 || command.length == 0) { return Some(begins(String.format($"{after} {keys}").view())); }
+            this.steps[i].command = String.from(command);
+            return Some(String.format($"{after} {keys} was given before; this one counts"));
+        }
+        this.steps.push(Step { after: String.from(after), keys: String.from(keys), command: String.from(command) });
+        return null;
+    }
+
+    /// Whether other keys follow this one.
+    public fn isFirst(borrow this, keys: StringView) -> bool {
+        for (i in 0..this.steps.length) { if (this.steps[i].after.view() == keys) { return true; } }
+        return false;
+    }
+
+    /// The keys that begin others, each once.
+    public fn firstKeys(borrow this) -> Vector<String> {
+        var out = Vector<String>.create();
+        for (i in 0..this.steps.length) {
+            let after = this.steps[i].after.view();
+            if (isMode(after) || after.contains(" ")) { continue; }
+            var known = false;
+            for (one in out[..]) { if (one.view() == after) { known = true; } }
+            if (!known) { out.push(String.from(after)); }
+        }
+        return out;
+    }
+
+    /// The modes that a key leads to and that have no keys.
+    fn findEmptyModes(borrow mut this) {
+        var empty = Vector<String>.create();
+        for (i in 0..this.keys.length) {
+            let to = this.keys[i].command.view();
+            if (isMode(to) && !this.isFirst(to)) { empty.push(String.from(to)); }
+        }
+        for (i in 0..this.steps.length) {
+            let to = this.steps[i].command.view();
+            if (isMode(to) && !this.isFirst(to)) { empty.push(String.from(to)); }
+        }
+        for (one in empty[..]) {
+            this.problems.push(Problem { line: 0, what: String.format($"no line gives this a key: {one}") });
+        }
+    }
+}
+
+/// What a command is called in the lists; a mode by its name.
+public fn deedTitle(command: StringView) -> String {
+    if (command.length == 0) { return String.from("…"); }
+    for (one in allCommands()) { if (one.name == command) { return String.from(one.title); } }
+    if (isMode(command)) {
+        let name = command[MODE.length..];
+        return String.format($"Mode: {name}");
+    }
+    if (command.startsWith("window-")) {
+        let number = command[7..];
+        return String.format($"Window {number}");
+    }
+    return String.from(command);
+}

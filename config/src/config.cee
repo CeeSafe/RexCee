@@ -76,6 +76,8 @@ public struct Config {
     /// How many rows of its past a terminal keeps.
     public scrollback: usize;
     public asksToClose: bool;
+    /// The keys that may follow are listed, and those of the copy mode.
+    public keyHints: bool;
     /// Where new sessions begin; "" for the home folder.
     public sessionFolder: String;
     public sidebar: bool;
@@ -90,6 +92,8 @@ public struct Config {
     public hosts: Vector<Host>;
     /// The user's keys, in the order of the file; the command is "none" for one that is to do nothing.
     keys: Vector<Binding>;
+    /// The keys that count after others or in a mode.
+    public steps: Vector<Step>;
     public problems: Vector<Problem>;
 }
 
@@ -117,6 +121,7 @@ impl Config {
         wheelSpeed: 1.0,
         scrollback: 10000,
         asksToClose: false,
+        keyHints: true,
         sessionFolder: String.create(),
         sidebar: true,
         notices: true,
@@ -125,6 +130,7 @@ impl Config {
         quickKey: String.create(),
         hosts: Vector<Host>.create(),
         keys: Vector<Binding>.create(),
+        steps: Vector<Step>.create(),
         problems: Vector<Problem>.create(),
     };
 
@@ -137,6 +143,7 @@ impl Config {
             if (line.length == 0 || line.startsWith("#")) { continue; }
             if (config.take(line) is Some(what)) { config.problems.push(Problem { line: number, what: what }); }
         }
+        config.findEmptyModes();
         if (themeOf(config.named.view()) is Some(theme)) { config.useFor(theme); }
         if (themeOf(config.darkTheme.view()) is Some(theme)) { config.dark = config.colorsOf(theme); }
         if (themeOf(config.lightTheme.view()) is Some(theme)) { config.light = config.colorsOf(theme); }
@@ -173,6 +180,7 @@ impl Config {
     /// Takes one line. What is wrong with it.
     fn take(borrow mut this, line: StringView) -> String? {
         if (line.startsWith("key ")) { return this.takeKey(line["key ".length..].trim()); }
+        if (line.startsWith("mode ")) { return this.takeMode(line["mode ".length..].trim()); }
         if (line.startsWith("host ")) { return this.takeHost(line["host ".length..]); }
         let halves = line.splitOnce("=") ?? { return Some(String.from("a line is `name = value`")); };
         let name = halves.left.trim();
@@ -273,10 +281,12 @@ impl Config {
         let halves = text.splitOnce(" = ") ?? { return Some(String.from("a key's line is `key cmd-x = command`")); };
         let given = halves.left.trim();
         let command = halves.right.trim();
+        if (command != "none" && !isDeed(command)) { return Some(String.format($"no such command: {command}")); }
+        if (given.contains(" ")) { return this.takeSequence(given, command); }
         let keys = keysOf(given) ?? {
             return Some(String.format($"no key, or one without cmd, ctrl or alt: {given}"));
         };
-        if (command != "none" && !isCommand(command)) { return Some(String.format($"no such command: {command}")); }
+        if (this.isFirst(keys.view())) { return Some(begins(keys.view())); }
         for (i in 0..this.keys.length) {
             if (this.keys[i].keys.view() != keys.view()) { continue; }
             this.keys[i].command = String.from(command);
@@ -305,6 +315,7 @@ impl Config {
     fn addUsual(borrow this, given: StringView, command: StringView, out: borrow mut Vector<Binding>) {
         let keys = keysOf(given) ?? { return; };
         for (i in 0..this.keys.length) { if (this.keys[i].keys.view() == keys.view()) { return; } }
+        if (this.isFirst(keys.view())) { return; }
         out.push(Binding { keys: keys, command: String.from(command) });
     }
 
@@ -312,6 +323,10 @@ impl Config {
     public fn keyFor(borrow this, command: StringView, mac: bool) -> String {
         let all = this.bindings(mac);
         for (i in 0..all.length) { if (all[i].command.view() == command) { return all[i].keys.clone(); } }
+        for (i in 0..this.steps.length) {
+            if (this.steps[i].command.view() != command || isMode(this.steps[i].after.view())) { continue; }
+            return String.format("{} {}", this.steps[i].after.view(), this.steps[i].keys.view());
+        }
         return String.create();
     }
 }
@@ -522,6 +537,13 @@ public fn sample() -> String {
         # key ctrl-shift-x = split-right
         # key f5 = config-reload
         # key cmd-w = none
+        # Keys that follow one another, and a mode, whose keys count until Escape. The window shows what may follow.
+        # key ctrl-alt-s r = split-right
+        # key ctrl-alt-s d = split-down
+        # key ctrl-alt-r = mode size
+        # mode size left = widen-left
+        # mode size right = widen-right
+        # key-hints = on
 
         # Single colours, over those of the dark theme or the light one. Those of the terminal have the numbers 0 to 15.
 

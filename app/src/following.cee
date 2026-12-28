@@ -1,0 +1,118 @@
+// Keys that follow one another, and modes: what the next key may be is shown until it comes.
+
+import ceeui;
+import rex_config;
+
+const AFTER: StringView<static> = "after ";
+
+fn stepName(step: borrow Step) -> String => String.format("step {} {}", step.after.view(), step.keys.view());
+
+/// Binds the first keys everywhere, and the others in a key context that has the name of what is before them.
+fn bindSteps(ui: borrow mut Ui, config: borrow Config) -> bool {
+    var well = true;
+    for (keys in config.firstKeys()[..]) {
+        well = ui.bind(keys.view(), String.format($"{AFTER}{keys}").view(), "") && well;
+        let _ = ui.unbind(keys.view(), "terminal");
+    }
+    for (i in 0..config.steps.length) {
+        let step = borrow config.steps[i];
+        well = ui.bind(step.keys.view(), stepName(step).view(), step.after.view()) && well;
+    }
+    return well;
+}
+
+fn freeSteps(ui: borrow mut Ui, config: borrow Config) {
+    for (keys in config.firstKeys()[..]) { let _ = ui.unbind(keys.view(), ""); }
+    for (i in 0..config.steps.length) {
+        let _ = ui.unbind(config.steps[i].keys.view(), config.steps[i].after.view());
+    }
+}
+
+impl App {
+    /// Waits for a key after `after`, which are keys or a mode. The same mode again leaves it.
+    fn waitAfter(borrow mut this, after: StringView) {
+        let again = this.asking == Asking.Following && this.after.view() == after;
+        this.closeField();
+        if (again) { return; }
+        this.after = String.from(after);
+        this.openField(Asking.Following);
+    }
+
+    /// The first keys of this frame, and the commands that have a key everywhere.
+    fn takeFirst(borrow mut this, ui: borrow Ui) {
+        for (keys in this.config.firstKeys()[..]) {
+            if (ui.action(String.format($"{AFTER}{keys}").view())) { this.waitAfter(keys.view()); }
+        }
+        let all = this.config.bindings(ui.usesCommand());
+        for (i in 0..all.length) {
+            let to = all[i].command.view();
+            if (isMode(to) && ui.action(to)) { this.waitAfter(to); }
+        }
+    }
+
+    fn drawFollowing(borrow mut this, ui: borrow mut Ui) {
+        let c = this.colors;
+        let h = hashId("following");
+        let opened = this.fieldFocus;
+        this.fieldFocus = false;
+        let stays = isMode(this.after.view());
+        var taken: String? = null;
+        let screen = ui.screenSize();
+        let width = (screen.w - 40.0).min(420.0);
+        ui.open(
+            Style.column().idHash(h).absolute().left(
+                screen.w - width - 16.0,
+            ).top(TABS_HEIGHT + 8.0).z(70).w(Size.fixed(width))
+                .bg(c.side).border(1.0, c.edge).rounded(Radius.Lg).p(8.0).gap(2.0),
+        );
+        ui.keyContext(this.after.view());
+        ui.registerFocusable(h);
+        ui.label(
+            if (stays) this.after.view()[5..] else this.after.view(),
+            look(13.0, c.accent).bold(),
+        );
+        for (i in 0..this.config.steps.length) {
+            let step = borrow this.config.steps[i];
+            if (step.after.view() != this.after.view()) { continue; }
+            let name = stepName(step);
+            if (ui.action(name.view()) && !opened) {
+                taken = Some(if (step.command.length > 0) step.command.clone()
+                    else String.format("{} {}", step.after.view(), step.keys.view()));
+            }
+            if (!this.config.keyHints) { continue; }
+            let title = deedTitle(step.command.view());
+            if (choiceRow(
+                mut ui,
+                c,
+                name.view(),
+                title.view(),
+                step.keys.view(),
+                false,
+            )) { taken = Some(step.command.clone()); }
+        }
+        if (stays) { ui.label("Escape leaves the mode.", look(12.0, c.quiet)); }
+        ui.close();
+        if (opened) { return; }
+        if (taken is Some(command)) {
+            ui.requestFrame();
+            if (isMode(command.view()) || this.config.isFirst(command.view())) {
+                this.waitAfter(command.view());
+                return;
+            }
+            // Only now, after all has drawn: neither a terminal nor a field that opens gets this key as well.
+            if (!stays) { this.closeField(); }
+            this.perform(command.view());
+            return;
+        }
+        // Another key ends keys that follow one another; a mode has it for nothing.
+        var other = false;
+        while (ui.nextChar() != 0) { other = true; }
+        for (key in [Key.Enter, Key.Tab, Key.Backspace, Key.Left, Key.Right, Key.Up, Key.Down]) {
+            if (ui.keyPressed(key)) { other = true; }
+        }
+        if (ui.keyPressed(Key.Escape) || (other && !stays) || !ui.hasFocus(h)) {
+            this.closeField();
+            ui.requestFrame();
+        }
+    }
+}

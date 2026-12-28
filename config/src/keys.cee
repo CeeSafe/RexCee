@@ -1,7 +1,12 @@
 // Keys as the file names them: `cmd-shift-p`, `ctrl-alt-left`, `f5`. The app's library reads the same names.
 
 /// A keystroke in one spelling: small letters, and the modifiers in one order. Null when it is none.
-public fn keysOf(text: StringView) -> String? {
+public fn keysOf(text: StringView) -> String? => spelled(text, false);
+
+/// As `keysOf`, for a key that counts only after others or in a mode, and so may be a plain one.
+public fn nextKeysOf(text: StringView) -> String? => spelled(text, true);
+
+fn spelled(text: StringView, plain: bool) -> String? {
     var command = false;
     var control = false;
     var alt = false;
@@ -28,7 +33,7 @@ public fn keysOf(text: StringView) -> String? {
     if (!isKey(key.view())) { return null; }
     // Without one of these, a key is what programs are typed with; the function keys are not.
     let held = command || control || alt;
-    if (!held && !isFunctionKey(key.view())) { return null; }
+    if (!plain && !held && !isFunctionKey(key.view())) { return null; }
     var out = String.create();
     if (command) { out.append("cmd-"); }
     if (control) { out.append("ctrl-"); }

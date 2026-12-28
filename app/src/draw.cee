@@ -47,6 +47,9 @@ impl App {
     fn draw(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         let c = this.colors;
         ui.open(Style.row().id("root").w(Size.grow()).h(Size.grow()).bg(c.paper));
+        // Before a terminal draws, which would have the keys of this frame else.
+        if (this.fieldFocus && this.asking == Asking.Reading) { ui.setFocus(hashId("reading")); }
+        if (this.fieldFocus && this.asking == Asking.Following) { ui.setFocus(hashId("following")); }
         if (this.sidebar) { this.drawSide(mut ui); }
         ui.open(Style.column().w(Size.grow()).h(Size.grow()));
         this.drawTabs(mut ui);
@@ -55,6 +58,10 @@ impl App {
         this.drawNotice(mut ui);
         if (this.asking == Asking.Find) {
             this.drawFind(mut ui, metrics);
+        } else if (this.asking == Asking.Reading) {
+            this.drawReading(mut ui);
+        } else if (this.asking == Asking.Following) {
+            this.drawFollowing(mut ui);
         } else if (this.asking != Asking.Nothing) {
             this.drawField(mut ui, metrics);
         }
@@ -425,6 +432,9 @@ impl App {
         ui.open(Style.column().w(Size.grow()).h(Size.grow()).p(this.config.padding));
         tile.view.shades = shades(this.colors, this.isDark);
         tile.view.draw(mut ui, metrics, name.view(), mut tile.terminal, mut tile.out);
+        if (tile.out.length > 0 && tile.out[0] == 0x1B) {
+            keepFunctionKeys(mut tile.out, this.config.bindings(ui.usesCommand())[..]);
+        }
         ui.close();
         if (tile.view.copied.take() is Some(text)) { this.copied = Some(text); }
         if (tile.out.length > 0) {
