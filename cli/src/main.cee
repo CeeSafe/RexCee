@@ -317,7 +317,7 @@ fn commandLine() -> Result<Command, ArgError> {
     completion.argument(Arg.named("shell").required().choices(["zsh", "bash", "fish", "powershell"][..]))?;
     all.subcommand(completion)?;
 
-    var server = Command.create("server", "Run or stop the server, print its log, or have it start at login (macOS)")?;
+    var server = Command.create("server", "Run or stop the server, print its log, or have it start at login")?;
     server.argument(
         Arg.named("what").required().choices(["run", "status", "stop", "log", "install", "uninstall"][..]),
     )?;
@@ -325,6 +325,17 @@ fn commandLine() -> Result<Command, ArgError> {
     server.option(flagOf("forget", "With stop: let no session come back"))?;
     server.option(flagOf("follow", "Go on with what the log gets"))?;
     all.subcommand(server)?;
+
+    var taking = Command.create("import", "Take over what another terminal's configuration has")?;
+    taking.argument(
+        Arg.named("terminal").required().choices(["ghostty", "kitty", "alacritty", "windows-terminal"][..]),
+    )?;
+    taking.argument(Arg.named("file").help("Its file, if not where that terminal has it"))?;
+    taking.option(flagOf("write", "Put the lines into RexCee's configuration, and do not print them"))?;
+    all.subcommand(taking)?;
+
+    var updates = Command.create("updates", "Ask GitHub whether there is a newer RexCee")?;
+    all.subcommand(updates)?;
 
     var hosts = Command.create("hosts", "List the other computers of the configuration")?;
     hosts.option(jsonOption())?;
@@ -808,6 +819,8 @@ fn isLocal(name: StringView) -> bool {
         "forward",
         "forwards",
         "pair",
+        "import",
+        "updates",
     ]) { if (one == name) { return true; } }
     return false;
 }
@@ -836,6 +849,16 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         return Ok(0);
     }
     match (name) {
+        "import" => { return importFrom(m); }
+        "updates" => {
+            let latest = latestVersion()?;
+            if (isNewer(latest.view(), VERSION)) {
+                Console.writeLine($"RexCee {latest} is there, this is {VERSION}: {RELEASES}");
+            } else {
+                Console.writeLine($"RexCee {VERSION} is the latest");
+            }
+            return Ok(0);
+        }
         "completion" => {
             Console.writeLine(completionOf(m.value("shell") ?? "") ?? "");
             return Ok(0);

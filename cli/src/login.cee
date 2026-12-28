@@ -1,44 +1,106 @@
-// Has macOS start the server when the user logs in: a file in their LaunchAgents, which launchd reads then. The server that
-// runs now is left alone both ways, since its sessions would end with it.
+// The server at each login: by launchd on macOS, by the user's systemd on Linux, and by the registry on Windows. All are the user's
+// own, and need no rights beyond those.
 
 import rex_config;
 import rex_wire;
 
 const AGENT: StringView<static> = "io.github.ceesafe.rexcee.server";
+const UNIT: StringView<static> = "rexcee.service";
+const RUN_KEY: StringView<static> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+/// The tray's own has another name, `RexCee`.
+const RUN_NAME: StringView<static> = "RexCee Server";
 
-fn agentFolder() -> Result<String, String> {
-    if (!onMac()) { return Err(String.from("only macOS can be asked this so far")); }
+fn homeFolder() -> Result<StringView<static>, String> {
     let home = Environment.variable("HOME") ?? "";
-    if (home.length == 0) { return Err(String.from("there is no home folder")); }
-    return Ok(String.format($"{home}/Library/LaunchAgents"));
+    return if (home.length > 0) Ok(home) else Err(String.from("there is no home folder"));
 }
 
-/// Has the server started at each login. The file's path.
-fn startAtLogin() -> Result<String, String> {
-    let folder = agentFolder()?;
-    let Ok(program) = Process.executable() else { return Err(String.from("this program's place is not known")); };
-    var settings = Vector<StringView>.create();
+/// The file that has it started, but on Windows.
+fn loginFile() -> Result<String, String> {
+    let home = homeFolder()?;
+    if (onMac()) { return Ok(String.format($"{home}/Library/LaunchAgents/{AGENT}.plist")); }
+    let given = Environment.variable("XDG_CONFIG_HOME") ?? "";
+    return Ok(if (given.length > 0) String.format($"{given}/systemd/user/{UNIT}") else String.format(
+        $"{home}/.config/systemd/user/{UNIT}",
+    ));
+}
+
+/// What the server is to know of here.
+fn ownSettings() -> Vector<StringView<static>> {
+    var out = Vector<StringView<static>>.create();
     for (name in ["SHELL", "REXCEE_SOCKET", "REXCEE_CONFIG"]) {
         let value = Environment.variable(name) ?? "";
         if (value.length == 0) { continue; }
-        settings.push(name);
-        settings.push(value);
+        out.push(name);
+        out.push(value);
     }
-    let _ = Directory.create(folder.view());
-    let path = String.format($"{folder}/{AGENT}.plist");
+    return out;
+}
+
+/// The line that Windows starts. The window's program has no console to show, where it is beside this one.
+fn windowsLogin(program: StringView) -> String {
+    let at = program.lastIndexOf("\\") ?? 0;
+    let app = String.format("{}\\rexcee_app.exe", program[..at]);
+    return if (isThere(
+        app.view(),
+    )) String.format($"\"{app}\" --server") else String.format($"\"{program}\" server run");
+}
+
+fn makeFolders(path: StringView) {
+    let bytes = path.bytes();
+    for (i in 1..bytes.length) { if (bytes[i] == '/') { let _ = Directory.create(path[..i]); } }
+}
+
+fn systemctl(words: Slice<StringView>) -> bool {
+    var all = Vector<StringView>.create();
+    all.push("--user");
+    all.push("--quiet");
+    for (word in words) { all.push(word); }
+    let Ok(done) = Process.capture("systemctl", all, null) else { return false; };
+    return done.status == 0;
+}
+
+/// Has the server started at each login. What was made for it.
+fn startAtLogin() -> Result<String, String> {
+    let Ok(program) = Process.executable() else { return Err(String.from("this program's place is not known")); };
+    if (onWindows()) {
+        if (isPackaged()) {
+            return Err(String.from("for the Store's RexCee, Windows' settings have it: Apps, Startup"));
+        }
+        let line = windowsLogin(program.view());
+        if (!setSetting(
+            RUN_KEY,
+            RUN_NAME,
+            line.view(),
+            false,
+        )) { return Err(String.from("the registry cannot be written")); }
+        return Ok(line);
+    }
+    let path = loginFile()?;
+    let settings = ownSettings();
+    let words = [program.view(), "server", "run"];
+    let made = if (onMac()) agentFile(AGENT, words[..], settings[..]) else unitFile(words[..], settings[..]);
+    makeFolders(path.view());
     let failed = String.format($"{path} cannot be written");
     var file = File.create(path.view()).ok() ?? { return Err(failed); };
-    if (file.write(
-        agentFile(AGENT, [program.view(), "server", "run"][..], settings[..]).view().bytes(),
-    ).isErr()) { return Err(failed); }
+    if (file.write(made.view().bytes()).isErr()) { return Err(failed); }
+    if (!onMac() && !(systemctl(["daemon-reload"][..]) && systemctl(["enable", UNIT][..]))) {
+        let _ = File.remove(path.view());
+        return Err(String.from("systemd did not take it: `systemctl --user status` may say why"));
+    }
     return Ok(path);
 }
 
 /// Has it no longer started. False when it was not.
 fn notAtLogin() -> Result<bool, String> {
-    let folder = agentFolder()?;
-    let path = String.format($"{folder}/{AGENT}.plist");
+    if (onWindows()) {
+        if (!(settingOf(RUN_KEY, RUN_NAME) is Setting.Text(_, _))) { return Ok(false); }
+        return if (removeSetting(RUN_KEY, RUN_NAME)) Ok(true) else Err(String.from("the registry cannot be written"));
+    }
+    let path = loginFile()?;
     if (!isThere(path.view())) { return Ok(false); }
+    if (!onMac()) { let _ = systemctl(["disable", UNIT][..]); }
     if (File.remove(path.view()).isErr()) { return Err(String.format($"{path} cannot be removed")); }
+    if (!onMac()) { let _ = systemctl(["daemon-reload"][..]); }
     return Ok(true);
 }

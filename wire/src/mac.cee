@@ -306,3 +306,81 @@ public fn playMac(name: StringView, volume: f32) {
     }
     let _ = tellObject(sound, "play\0", 0);
 }
+
+// Finder's service. AppKit wants an object with a method of a certain form for it: its class is made as the program runs.
+
+/// How many folders one call opens.
+const MOST_FOLDERS: usize = 8;
+const MOST_PATH: usize = 1024;
+
+/// `openFolder:userData:error:`, as Finder has it called on the main thread with the folders on a pasteboard.
+/// Safety: the pasteboard is the system's for the call; what it gives is asked by `tellObject` alone, and stays for the call.
+@callback
+fn foldersAsked(_own: *mut void, _method: *mut void, board: *mut void, _data: *mut void, _error: *mut void) {
+    let kind = systemText("NSFilenamesPboardType");
+    let list = tellObject(board as usize, "propertyListForType:\0", kind);
+    letGo(kind);
+    let count = tellObject(list, "count\0", 0);
+    for (i in 0..count.min(MOST_FOLDERS)) { tellFolder(tellObject(list, "objectAtIndex:\0", i)); }
+}
+
+/// Writes `folder <path>` for the reader. A path with a line's end in it is passed over.
+/// Safety: the function writes at most the length that it is given, with a zero byte at the end.
+fn tellFolder(path: usize) {
+    let call = functionOf("CFStringGetCString\0");
+    if (path == 0 || call == 0) { return; }
+    var room = [0u8; 1040];
+    let head = "folder ".bytes();
+    for (i in 0..head.length) { room[i] = head[i]; }
+    var well: u8 = 0;
+    unsafe {
+        let does = call as extern "C" fn(usize, *mut u8, isize, u32) -> u8;
+        well = does(path, borrow mut room[head.length] as *mut u8, truncate<isize>(MOST_PATH), UTF8);
+    }
+    if (well == 0) { return; }
+    var end = head.length;
+    while (end < room.length - 1 && room[end] != 0) {
+        if (room[end] < 0x20) { return; }
+        end += 1;
+    }
+    room[end] = '\n';
+    tell(room[..end + 1]);
+}
+
+/// Makes the object that answers Finder, once; 0 when that cannot be.
+/// Safety: the names end with zero bytes and stay, and the method has the form that its types tell.
+fn folderService() -> usize {
+    let above = named("objc_getClass\0", "NSObject\0");
+    let method = named("sel_registerName\0", "openFolder:userData:error:\0");
+    let make = functionOf("objc_allocateClassPair\0");
+    let add = functionOf("class_addMethod\0");
+    let register = functionOf("objc_registerClassPair\0");
+    if (above == 0 || method == 0 || make == 0 || add == 0 || register == 0) { return 0; }
+    unsafe {
+        let makes = make as extern "C" fn(usize, *CChar, usize) -> usize;
+        let made = makes(above, "RexCeeFolderService\0".ptr as *CChar, 0);
+        // There is one already.
+        if (made == 0) { return 0; }
+        let adds =
+            add as extern "C" fn(usize, usize, extern "C" fn(*mut void, *mut void, *mut void, *mut void, *mut void), *CChar) -> u8;
+        adds(made, method, foldersAsked, "v@:@@^@\0".ptr as *CChar);
+        let registers = register as extern "C" fn(usize);
+        registers(made);
+        return tellObject(made, "new\0", 0);
+    }
+}
+
+/// Answers Finder's service, for which the app's Info.plist has the name `RexCee`: `listenToSystem` then tells `folder <path>`. To be
+/// called once, on the main thread.
+/// Safety: the function takes two objects and gives nothing.
+public fn serveFinder() {
+    let call = functionOf("NSRegisterServicesProvider\0");
+    let object = if (call != 0) folderService() else 0;
+    if (object == 0) { return; }
+    let name = systemText("RexCee");
+    unsafe {
+        let does = call as extern "C" fn(usize, usize);
+        does(object, name);
+    }
+    letGo(name);
+}

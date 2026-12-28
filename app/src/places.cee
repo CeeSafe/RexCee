@@ -363,6 +363,7 @@ impl App {
             "copy" => { this.copyFrom(); }
             "paste" => { this.pastes = true; }
             "full-screen" => { this.turnsFull = true; }
+            "updates" => { this.lookForUpdate(); }
             "config-path" => {
                 match (configPath()) {
                     Some(path) => { this.copyText(path, "the configuration's path"); }

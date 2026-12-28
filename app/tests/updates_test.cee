@@ -1,0 +1,26 @@
+@test
+fn aNewVersionIsTold() -> Result<void, TestFailure> {
+    var app = App.create();
+    app.updates.due = 0;
+    app.hearUpdate();
+    Check.isTrue(!app.updates.asks, "nobody is asked unless the configuration wants it")?;
+    app.updates.asks = true;
+    {
+        let shared = app.updates.shared.clone();
+        var guard = shared.get().lock();
+        guard.data().found = Some(Ok(String.from("99.0.0")));
+    }
+    app.hearUpdate();
+    Check.equalText("99.0.0", app.updates.newer.view())?;
+    Check.equalText("RexCee 99.0.0 is there", app.notice.view())?;
+    app.updates.asks = true;
+    app.updates.newer.clear();
+    app.notice.clear();
+    {
+        let shared = app.updates.shared.clone();
+        var guard = shared.get().lock();
+        guard.data().found = Some(Err(String.from("GitHub cannot be reached")));
+    }
+    app.hearUpdate();
+    return Check.isTrue(app.notice.length == 0 && !app.updates.asks, "a look that nobody asked for fails without a word");
+}

@@ -2,7 +2,7 @@
 
 What Rex says that it does and RexCee does not yet, and in which order that is to come. The source is what Rex 1.0.2 tells of itself:
 the help of its commands, and the lists of actions, methods and kinds of blocks that its command line prints. Its window lists 239
-actions, of which about 90 are single settings. RexCee's has 99 commands and 32 settings; before phase 14 it had 47 commands.
+actions, of which about 90 are single settings. RexCee's has 100 commands and 33 settings; before phase 14 it had 47 commands.
 
 | Phase | What comes | State |
 |---|---|---|
@@ -14,7 +14,7 @@ actions, of which about 90 are single settings. RexCee's has 99 commands and 32 
 | 19 | **Activity.** What programs say of their state (working, blocked, failed, done); a list of it in the sidebar; mute, mark as unread, sounds, a number in the Dock; filter the sidebar, fold sessions, choose where tabs stand | done; the number is in a Mac's Dock only, and the volume of sounds is a Mac's only |
 | 20 | **Other computers.** All connected at once; add and remove them in the window; forward the other way, Unix sockets, the ssh agent; a list of forwards; go to a folder, insert a path or a file | done; pictures from the clipboard and dropped files are not sent |
 | 21 | **A configuration that is a program**: conditions, keys with several steps, own commands, and reactions to events | done, in a small language of its own: docs/CONFIGURATION.md |
-| 22 | **Systems.** Updates in the app; a move-in from another terminal's settings; services for Finder; start at login on Linux and Windows for the server | next |
+| 22 | **Systems.** Updates in the app; a move-in from another terminal's settings; services for Finder; start at login on Linux and Windows for the server | done; a new version is told and not installed, and iTerm2 is not among the terminals |
 
 ## What needs a decision
 
@@ -26,8 +26,8 @@ actions, of which about 90 are single settings. RexCee's has 99 commands and 32 
 
 ## What cannot be done now
 
-- AppleScript and Shortcuts need Objective-C classes, which CeeSafe cannot declare without C or Objective-C files. Finder's services
-  are to be looked at again in phase 22.
+- AppleScript and Shortcuts need more of Objective-C than the one class that Finder's service has, which is made as the program runs
+  (wire/src/mac.cee).
 - Cursor shaders, Display P3 and smooth resizing belong to a renderer on the graphics card. CeeUI's own is used.
 - Quick Look needs a class of the system's as well.
 

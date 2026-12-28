@@ -86,3 +86,18 @@ fn base64GoesBothWays() -> Result<void, TestFailure> {
     }
     return Check.equalText("YWI=", toBase64("ab".bytes()).view());
 }
+
+@test
+fn versionsAreCompared() -> Result<void, TestFailure> {
+    Check.isTrue(isNewer("1.2.0", "1.1.9") && isNewer("2.0.0", "1.9.9") && isNewer("1.10.0", "1.9.0"), "newer")?;
+    Check.isTrue(!isNewer("1.1.1", "1.1.1") && !isNewer("1.1.0", "1.1.1") && !isNewer("nonsense", "1.0.0"), "not newer")?;
+    Check.equalText("1.2.0", (versionIn("https://github.com/CeeSafe/RexCee/releases/tag/v1.2.0\n") ?? String.create()).view())?;
+    return Check.isTrue(versionIn("https://github.com/CeeSafe/RexCee/releases").isNull() && versionIn("/tag/v1.2.x").isNull(), "none");
+}
+
+@test
+fn aUnitKeepsItsWords() -> Result<void, TestFailure> {
+    let unit = unitFile(["/a b/rex$cee%", "server"][..], ["SHELL", "/bin/\"z$h"][..]);
+    Check.isTrue(unit.view().contains("\nExecStart=\"/a b/rex$$cee%%\" \"server\"\n"), unit.view())?;
+    return Check.isTrue(unit.view().contains("\nEnvironment=\"SHELL=/bin/\\\"z$h\"\n"), unit.view());
+}

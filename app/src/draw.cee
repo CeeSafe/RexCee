@@ -217,10 +217,13 @@ impl App {
         let new = plainButton(mut ui, this.colors, "tab-new", "+");
         ui.open(Style.box().w(Size.grow()).h(Size.fixed(1.0)));
         ui.close();
+        var update = false;
+        if (this.updates.newer.length > 0) { update = plainButton(mut ui, this.colors, "tab-update", "New Version"); }
         let settings = plainButton(mut ui, this.colors, "tab-settings", "Settings");
         let themes = plainButton(mut ui, this.colors, "tab-theme", "Theme");
         let palette = plainButton(mut ui, this.colors, "tab-commands", "Commands");
         ui.close();
+        if (update) { this.perform("updates"); }
         if (settings) { this.perform("settings"); }
         if (themes) { this.perform("themes"); }
         if (palette) { this.perform("palette"); }

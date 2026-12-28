@@ -45,3 +45,37 @@ public fn agentFile(label: StringView, words: Slice<StringView>, settings: Slice
     out.append("  </dict>\n</dict>\n</plist>\n");
     return out;
 }
+
+/// A service of the user's systemd: starts these words at login, with settings for its environment, a name and a value each.
+public fn unitFile(words: Slice<StringView>, settings: Slice<StringView>) -> String {
+    var out = String.from("[Unit]\nDescription=RexCee's server\n\n[Service]\n");
+    var i: usize = 0;
+    while (i + 1 < settings.length) {
+        out.append("Environment=\"");
+        appendUnit(mut out, settings[i], false);
+        out.append("=");
+        appendUnit(mut out, settings[i + 1], false);
+        out.append("\"\n");
+        i += 2;
+    }
+    out.append("ExecStart=");
+    for (w in 0..words.length) {
+        if (w > 0) { out.append(" "); }
+        out.append("\"");
+        appendUnit(mut out, words[w], true);
+        out.append("\"");
+    }
+    out.append("\n\n[Install]\nWantedBy=default.target\n");
+    return out;
+}
+
+/// systemd replaces what follows a `%`, and in a command what follows a `$`.
+fn appendUnit(out: borrow mut String, text: StringView, isCommand: bool) {
+    for (c in text.chars()) {
+        if (c.value < 0x20) { continue; }
+        if (c.value == '"' as u32 || c.value == '\\' as u32) { out.append("\\"); }
+        if (c.value == '%' as u32) { out.append("%"); }
+        if (c.value == '$' as u32 && isCommand) { out.append("$"); }
+        out.appendChar(c.value);
+    }
+}

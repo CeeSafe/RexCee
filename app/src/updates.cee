@@ -1,0 +1,113 @@
+// A newer RexCee: the user is told, and shown its page. Nothing is installed.
+
+import json;
+import rex_config;
+import rex_server;
+import rex_wire;
+
+const FIRST_LOOK_MS: u64 = 10000;
+const LOOK_EVERY_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// What the thread that asks found.
+struct Answered {
+    /// The version, or why there is none.
+    found: Result<String, String>?;
+}
+
+struct Updates {
+    shared: Arc<Mutex<Answered>>;
+    asks: bool;
+    /// The user asked, and is answered also when there is nothing new.
+    wanted: bool;
+    due: u64;
+    /// The newer version there is, or "".
+    newer: String;
+}
+
+impl Updates {
+    fn none() -> Updates => Updates {
+        shared: Arc<Mutex<Answered>>.create(
+            Mutex<Answered>.create(Answered { found: null }),
+        ), asks: false, wanted: false,
+        due: Timer.now() + FIRST_LOOK_MS, newer: String.create(),
+    };
+}
+
+impl App {
+    /// `updates`: shows the newer version's page, or looks for one.
+    fn lookForUpdate(borrow mut this) {
+        // The Store has its own.
+        if (isPackaged()) {
+            this.say("Microsoft's Store keeps this RexCee up to date");
+            return;
+        }
+        if (this.updates.newer.length > 0) {
+            if (!openOutside(RELEASES)) { this.say(RELEASES); }
+            return;
+        }
+        this.updates.wanted = true;
+        this.say("Asking GitHub for the latest version…");
+        this.askForUpdate();
+    }
+
+    fn askForUpdate(borrow mut this) {
+        if (this.updates.asks) { return; }
+        let waker = this.waker ?? { return; };
+        let shared = this.updates.shared.clone();
+        this.updates.asks = Thread.service("rexcee-updates", move () => {
+            let found = latestVersion();
+            {
+                var guard = shared.get().lock();
+                guard.data().found = Some(found);
+            }
+            waker.wake();
+        }).isOk();
+    }
+
+    /// In each frame: takes the answer, and asks once a day when the configuration wants that.
+    fn hearUpdate(borrow mut this) {
+        let now = Timer.now();
+        if (this.config.looksForUpdates && !this.isQuick && !isPackaged() && now >= this.updates.due) {
+            this.updates.due = now + LOOK_EVERY_MS;
+            this.askForUpdate();
+        }
+        if (!this.updates.asks) { return; }
+        var found: Result<String, String>? = null;
+        {
+            let shared = this.updates.shared.clone();
+            var guard = shared.get().lock();
+            found = guard.data().found.take();
+        }
+        let answer = found ?? { return; };
+        this.updates.asks = false;
+        let wanted = replace(mut this.updates.wanted, false);
+        match (answer) {
+            Ok(version) => {
+                if (isNewer(version.view(), VERSION)) {
+                    this.say(String.format($"RexCee {version} is there").view());
+                    this.updates.newer = version;
+                } else if (wanted) {
+                    this.say(String.format($"RexCee {VERSION} is the latest").view());
+                }
+            }
+            Err(why) => { if (wanted) { this.say(why.view()); } }
+        }
+    }
+
+    /// Makes a window in a folder of this computer, or a session when there is none: Finder asked for it.
+    fn openWantedFolder(borrow mut this) {
+        if (this.wantedFolders.length == 0) { return; }
+        if (this.host.length > 0) {
+            this.showHost("");
+            return;
+        }
+        if (!this.known) { return; }
+        while (this.wantedFolders.length > 0) {
+            let folder = this.wantedFolders.remove(0);
+            let has = this.shownSession().isSome();
+            var params = if (has) sessionParams(this.session) else JsonValue.object();
+            params.insert("folder", JsonValue.string(folder.view()));
+            this.line.ask(if (has) "window.create" else "session.create", params);
+        }
+    }
+}

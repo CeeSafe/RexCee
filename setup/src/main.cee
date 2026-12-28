@@ -202,6 +202,8 @@ fn uninstall(folder: StringView) -> Result<String, String> {
     let shortcut = shortcutPath()?;
     if (isThere(shortcut.view())) { let _ = File.remove(shortcut.view()); }
     removeSetting(RUN_KEY, "RexCee");
+    // What `rexcee server install` made.
+    removeSetting(RUN_KEY, "RexCee Server");
     if (!removeSettings(PROGRAM_KEY)) { told.append("The system's list of programs still has it.\n\n"); }
     leave(folder);
     // Only when nothing else is in it.

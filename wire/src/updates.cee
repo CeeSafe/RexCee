@@ -1,0 +1,67 @@
+// Whether there is a newer RexCee. The system's own curl asks where the page of the latest release leads; nothing else is sent.
+
+public const RELEASES: StringView<static> = "https://github.com/CeeSafe/RexCee/releases/latest";
+
+/// The three numbers of a version such as `v1.2.0`; null when it is none.
+fn versionNumbers(text: StringView) -> [u32; 3]? {
+    var out = [0u32; 3];
+    var at: usize = 0;
+    for (part in (if (text.startsWith("v")) text[1..] else text).split(".")) {
+        if (at == 3) { return null; }
+        out[at] = part.parseInt<u32>() ?? { return null; };
+        at += 1;
+    }
+    return if (at == 3) Some(out) else null;
+}
+
+/// Whether the first version comes after the second.
+public fn isNewer(one: StringView, other: StringView) -> bool {
+    let a = versionNumbers(one) ?? { return false; };
+    let b = versionNumbers(other) ?? { return false; };
+    for (i in 0..3usize) { if (a[i] != b[i]) { return a[i] > b[i]; } }
+    return false;
+}
+
+/// The version at the end of a release's address, without its `v`.
+fn versionIn(address: StringView) -> String? {
+    let at = address.trim().lastIndexOf("/tag/") ?? { return null; };
+    let tag = address.trim()[at + 5..];
+    if (versionNumbers(tag).isNull()) { return null; }
+    return Some(String.from(if (tag.startsWith("v")) tag[1..] else tag));
+}
+
+/// The latest version there is. It takes as long as the network does, at most 15 seconds: not for a window's thread.
+public fn latestVersion() -> Result<String, String> {
+    var program = String.from("curl");
+    if (onWindows()) {
+        let root = Environment.variable("SystemRoot") ?? "C:\\Windows";
+        program = String.format($"{root}\\System32\\curl.exe");
+        if (!HIDDEN.swap(true)) { windowsHideConsoles(); }
+    }
+    var words = Vector<StringView>.create();
+    // Not the user's own settings for curl, and no address but one of https.
+    for (word in [
+        "-q",
+        "-sS",
+        "-I",
+        "--proto",
+        "=https",
+        "-m",
+        "15",
+        "-o",
+        if (onWindows()) "NUL" else "/dev/null",
+        "-w",
+        "%{redirect_url}",
+    ]) {
+        words.push(word);
+    }
+    words.push(RELEASES);
+    let Ok(said) = Process.capture(program.view(), words, null) else {
+        return Err(String.from("curl cannot be started"));
+    };
+    if (said.status != 0) { return Err(String.from("GitHub cannot be reached")); }
+    let found = versionIn(
+        StringView.fromUtf8(said.stdout[..]) ?? "",
+    ) ?? { return Err(String.from("GitHub names no release")); };
+    return Ok(found);
+}

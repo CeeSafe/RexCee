@@ -41,6 +41,7 @@ github.com/CeeSafe.
 | 19 | Activity: what programs say they are doing | done; not tried: the sounds by ear, the number in a real Dock |
 | 20 | Other computers: all connected, ports and sockets both ways, the ssh agent, folders and files | done; not tried: with a second real computer |
 | 21 | Values, conditions, own commands and reactions in the configuration | done |
+| 22 | New versions, a move-in from other terminals, Finder's service, the server at login on all systems | done; not tried: Finder's menu itself, and login on Linux |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.

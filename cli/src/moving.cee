@@ -1,0 +1,575 @@
+// `rexcee import`: what another terminal's configuration has, as lines of RexCee's. The other file is only read.
+
+import args;
+import json;
+import rex_config;
+import rex_wire;
+
+/// Files that name one another end somewhere.
+const MOST_FILES: usize = 16;
+const MOST_FILE: usize = 4 * 1024 * 1024;
+
+/// `name = value` of the other terminal's file, as it stands there.
+struct OtherLine {
+    name: String;
+    value: String;
+}
+
+struct Moved {
+    lines: Vector<String>;
+    /// What has no counterpart, or none that this computer can take.
+    left: Vector<String>;
+    dark: bool;
+    keys: usize;
+}
+
+fn textOfFile(path: StringView) -> String? {
+    var file = File.openRegular(path).ok() ?? { return null; };
+    var bytes = Vector<u8>.create();
+    var room = [0u8; 16384];
+    loop {
+        let n = file.read(mut room[..]).ok() ?? { return null; };
+        if (n == 0) { break; }
+        bytes.extend(room[..n]);
+        if (bytes.length > MOST_FILE) { return null; }
+    }
+    return Some(String.from(StringView.fromUtf8(bytes[..]) ?? { return null; }));
+}
+
+/// Where a terminal has its file.
+fn usualFile(terminal: StringView) -> String? {
+    let home = Environment.variable(if (onWindows()) "USERPROFILE" else "HOME") ?? "";
+    let given = Environment.variable("XDG_CONFIG_HOME") ?? "";
+    let folder = if (given.length > 0) String.from(given) else String.format($"{home}/.config");
+    var places = Vector<String>.create();
+    match (terminal) {
+        "ghostty" => {
+            let support = String.format($"{home}/Library/Application Support/com.mitchellh.ghostty");
+            for (name in ["config.ghostty", "config"]) {
+                places.push(String.format($"{folder}/ghostty/{name}"));
+                places.push(String.format($"{support}/{name}"));
+            }
+        }
+        "kitty" => { places.push(String.format($"{folder}/kitty/kitty.conf")); }
+        "alacritty" => {
+            places.push(String.format("{}\\alacritty\\alacritty.toml", Environment.variable("APPDATA") ?? ""));
+            places.push(String.format($"{folder}/alacritty/alacritty.toml"));
+            places.push(String.format($"{home}/.alacritty.toml"));
+        }
+        _ => {
+            let local = Environment.variable("LOCALAPPDATA") ?? "";
+            places.push(
+                String.format($"{local}\\Packages\\Microsoft.WindowsTerminal_8wekyb3d8bbwe\\LocalState\\settings.json"),
+            );
+            places.push(String.format($"{local}\\Microsoft\\Windows Terminal\\settings.json"));
+        }
+    }
+    for (path in places[..]) { if ((File.kind(path.view()).ok() ?? null).isSome()) { return Some(path.clone()); } }
+    return null;
+}
+
+fn beside(path: StringView, other: StringView) -> String {
+    if (other.startsWith("/") || other.contains(":\\")) { return String.from(other); }
+    if (other.startsWith("~/")) { return wholePath(other); }
+    let at = path.lastIndexOf("/") ?? path.lastIndexOf("\\") ?? { return String.from(other); };
+    return String.format("{}/{}", path[..at], other);
+}
+
+fn unquoted(text: StringView) -> StringView {
+    let bare = text.trim();
+    for (mark in ["\"", "'"]) {
+        if (bare.length >= 2 && bare.startsWith(mark) && bare.endsWith(mark)) { return bare[1..bare.length - 1]; }
+    }
+    return bare;
+}
+
+// ---- the files -----------------------------------------------------------------------------------------------------
+
+/// Ghostty's `name = value` and kitty's `name value`, with the files that they name.
+fn readLines(path: StringView, isKitty: bool, out: borrow mut Vector<OtherLine>, files: borrow mut usize) -> bool {
+    if (*files >= MOST_FILES) { return true; }
+    *files += 1;
+    let whole = textOfFile(path) ?? { return false; };
+    for (line in whole.view().split("\n")) {
+        let bare = line.trim();
+        if (bare.length == 0 || bare.startsWith("#")) { continue; }
+        let halves = bare.splitOnce(if (isKitty) " " else "=") ?? { continue; };
+        let name = halves.left.trim();
+        let value = unquoted(halves.right);
+        if (name == (if (isKitty) "include" else "config-file")) {
+            let _ = readLines(
+                beside(path, if (value.startsWith("?")) unquoted(value[1..]) else value).view(),
+                isKitty,
+                mut out,
+                mut files,
+            );
+            continue;
+        }
+        out.push(OtherLine { name: String.from(name), value: String.from(value) });
+    }
+    return true;
+}
+
+/// Where a text ends at a sign that is in no quotes and in no brackets.
+fn endOf(text: StringView, sign: u8) -> usize {
+    var quote: u8 = 0;
+    var deep: usize = 0;
+    let bytes = text.bytes();
+    var i: usize = 0;
+    while (i < bytes.length) {
+        let b = bytes[i];
+        if (quote != 0) {
+            if (b == '\\' && quote == '"') { i += 1; } else if (b == quote) { quote = 0; }
+        } else if (b == '"' || b == '\'') {
+            quote = b;
+        } else if (b == sign && deep == 0) {
+            return i;
+        } else if (b == '{' || b == '[') {
+            deep += 1;
+        } else if ((b == '}' || b == ']') && deep > 0) {
+            deep -= 1;
+        }
+        i += 1;
+    }
+    return bytes.length;
+}
+
+/// `name = value` of TOML under a section: a table within becomes a line for each of its names.
+fn takeToml(above: StringView, line: StringView, out: borrow mut Vector<OtherLine>) {
+    let at = endOf(line, '=');
+    if (at >= line.length) { return; }
+    let own = unquoted(line[..at]);
+    let name = if (above.length > 0) String.format($"{above}.{own}") else String.from(own);
+    let value = line[at + 1..].trim();
+    if (!value.startsWith("{") || !value.endsWith("}")) {
+        out.push(OtherLine { name: name, value: String.from(unquoted(value)) });
+        return;
+    }
+    var rest = value[1..value.length - 1];
+    while (rest.length > 0) {
+        let end = endOf(rest, ',');
+        takeToml(name.view(), rest[..end].trim(), mut out);
+        rest = if (end < rest.length) rest[end + 1..] else "";
+    }
+}
+
+fn readToml(path: StringView, out: borrow mut Vector<OtherLine>, files: borrow mut usize) -> bool {
+    if (*files >= MOST_FILES) { return true; }
+    *files += 1;
+    let whole = textOfFile(path) ?? { return false; };
+    var section = String.create();
+    var kept = String.create();
+    var own = Vector<OtherLine>.create();
+    for (line in whole.view().split("\n")) {
+        let bare = line[..endOf(line, '#')].trim();
+        if (bare.length == 0) { continue; }
+        if (kept.length == 0 && bare.startsWith("[") && bare.endsWith("]")) {
+            section = String.from(bare[1..bare.length - 1].trim());
+            // A list of tables, as the keys are.
+            if (section.view().startsWith("[")) {
+                own.push(OtherLine { name: String.from("keys"), value: String.create() });
+            }
+            continue;
+        }
+        // A list may go over lines.
+        kept.append(bare);
+        kept.append(" ");
+        var opened: i32 = 0;
+        for (b in kept.view().bytes()) {
+            opened += if (b == '[' || b == '{') 1 else if (b == ']' || b == '}') -1 else 0;
+        }
+        if (opened > 0) { continue; }
+        takeToml(section.view(), kept.view().trim(), mut own);
+        kept = String.create();
+    }
+    // Those that it names come first: its own lines go over theirs.
+    for (i in 0..own.length) {
+        if (own[i].name.view() != "general.import" && own[i].name.view() != "import") { continue; }
+        let list = own[i].value.view().trim();
+        if (!list.startsWith("[") || !list.endsWith("]")) { continue; }
+        for (one in list[1..list.length - 1].split(",")) {
+            if (unquoted(one).length > 0) { let _ = readToml(beside(path, unquoted(one)).view(), mut out, mut files); }
+        }
+    }
+    while (own.length > 0) { out.push(own.remove(0)); }
+    return true;
+}
+
+/// JSON as Windows Terminal takes it: with comments, and commas at a list's end.
+fn plainJson(text: StringView) -> String {
+    var out = Vector<u8>.create();
+    let bytes = text.bytes();
+    var i: usize = if (text.startsWith("\u{FEFF}")) 3 else 0;
+    var inText = false;
+    while (i < bytes.length) {
+        let b = bytes[i];
+        let next: u8 = if (i + 1 < bytes.length) bytes[i + 1] else 0;
+        if (inText) {
+            out.push(b);
+            if (b == '\\' && next != 0) {
+                out.push(next);
+                i += 1;
+            } else if (b == '"') {
+                inText = false;
+            }
+        } else if (b == '/' && next == '/') {
+            while (i < bytes.length && bytes[i] != '\n') { i += 1; }
+            continue;
+        } else if (b == '/' && next == '*') {
+            i += 2;
+            while (i + 1 < bytes.length && !(bytes[i] == '*' && bytes[i + 1] == '/')) { i += 1; }
+            i += 1;
+        } else {
+            if (b == ']' || b == '}') {
+                while (out.length > 0 &&
+                    (out[out.length - 1] == ' ' ||
+                        out[out.length - 1] == '\n' || out[out.length - 1] == '\r' || out[out.length - 1] == '\t')) {
+                    let _ = out.pop();
+                }
+                if (out.length > 0 && out[out.length - 1] == ',') { let _ = out.pop(); }
+            }
+            if (b == '"') { inText = true; }
+            out.push(b);
+        }
+        i += 1;
+    }
+    return String.from(StringView.fromUtf8(out[..]) ?? "");
+}
+
+fn valueText(value: borrow JsonValue) -> String {
+    if (value.asStr() is Some(own)) { return String.from(own); }
+    let Ok(bytes) = Json.encode(value) else { return String.create(); };
+    return String.from(StringView.fromUtf8(bytes[..]) ?? "");
+}
+
+/// The names of all in an object, each with those above it, as TOML has them.
+fn flatten(above: StringView, value: borrow JsonValue, out: borrow mut Vector<OtherLine>) {
+    let all = value.asObject() ?? {
+        out.push(OtherLine { name: String.from(above), value: valueText(value) });
+        return;
+    };
+    for (i in 0..all.length()) {
+        let key = all.keyAt(i);
+        let name = if (above.length > 0) String.format($"{above}.{key}") else String.from(key);
+        flatten(name.view(), all.valueAt(i), mut out);
+    }
+}
+
+fn readWindowsTerminal(path: StringView, out: borrow mut Vector<OtherLine>) -> bool {
+    let whole = textOfFile(path) ?? { return false; };
+    let Ok(all) = Json.parse(plainJson(whole.view()).view().bytes()) else { return false; };
+    let nothing = JsonValue.object();
+    let profiles = all.get("profiles") ?? borrow nothing;
+    // What all profiles have, and over it what the usual one has.
+    if (profiles.get("defaults") is Some(usual)) { flatten("", usual, mut out); }
+    if ((profiles.get("list") ?? borrow nothing).asArray() is Some(list)) {
+        for (i in 0..list.length) {
+            let guid = (list[i].get("guid") ?? { continue; }).asStr() ?? { continue; };
+            let wanted = (all.get("defaultProfile") ?? { continue; }).asStr() ?? { continue; };
+            if (guid.equalsIgnoreAsciiCase(wanted)) { flatten("", list[i], mut out); }
+        }
+    }
+    for (name in ["copyOnSelect", "focusFollowMouse"]) {
+        if (all.get(name) is Some(value)) { out.push(OtherLine { name: String.from(name), value: valueText(value) }); }
+    }
+    var scheme = String.create();
+    for (i in 0..out.length) {
+        if (out[i].name.view() == "colorScheme" || out[i].name.view() == "colorScheme.dark") {
+            scheme = out[i].value.clone();
+        }
+    }
+    if ((all.get("schemes") ?? borrow nothing).asArray() is Some(schemes)) {
+        for (i in 0..schemes.length) {
+            let name = (schemes[i].get("name") ?? { continue; }).asStr() ?? { continue; };
+            if (name != scheme.view()) { continue; }
+            flatten("scheme", schemes[i], mut out);
+        }
+    }
+    return true;
+}
+
+// ---- their names, and ours -----------------------------------------------------------------------------------------
+
+/// The eight colours in their order, as most call them.
+const EIGHT: [StringView<static>; 8] = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+
+/// Which of our colours one is; null when it is none.
+fn colorName(terminal: StringView, name: StringView) -> String? {
+    let plain = match (name) {
+        "background" | "colors.primary.background" | "scheme.background" => "paper",
+        "foreground" | "colors.primary.foreground" | "scheme.foreground" => "ink",
+        "selection-background" | "selection_background" | "colors.selection.background" | "scheme.selectionBackground" =>
+            "selected",
+        _ => "",
+    };
+    if (plain.length > 0) { return Some(String.from(plain)); }
+    if (terminal == "kitty" && name.startsWith("color")) {
+        let n = name[5..].parseInt<u32>() ?? { return null; };
+        return if (n < 16) Some(String.format($"{n}")) else null;
+    }
+    for (i in 0..EIGHT.length) {
+        let color = EIGHT[i];
+        let bright = i + 8;
+        if (name == String.format($"colors.normal.{color}").view()) { return Some(String.format($"{i}")); }
+        if (name == String.format($"colors.bright.{color}").view()) { return Some(String.format($"{bright}")); }
+        if (terminal != "windows-terminal") { continue; }
+        let theirs = if (color == "magenta") "purple" else color;
+        if (name == String.format($"scheme.{theirs}").view()) { return Some(String.format($"{i}")); }
+        if (name.equalsIgnoreAsciiCase(String.format($"scheme.bright{theirs}").view())) {
+            return Some(String.format($"{bright}"));
+        }
+    }
+    return null;
+}
+
+/// `#rrggbb` of what terminals write: also `rrggbb`, `0xrrggbb` and `#rgb`.
+fn colorText(value: StringView) -> String? {
+    let bare = if (value.startsWith("#")) value[1..] else if (value.startsWith("0x")) value[2..] else value;
+    for (b in bare.bytes()) { if (!((b >= '0' && b <= '9') || (b | 0x20 >= 'a' && b | 0x20 <= 'f'))) { return null; } }
+    if (bare.length == 6) { return Some(String.format($"#{bare}")); }
+    if (bare.length != 3) { return null; }
+    var out = String.from("#");
+    for (i in 0..3usize) {
+        out.append(bare[i..i + 1]);
+        out.append(bare[i..i + 1]);
+    }
+    return Some(out);
+}
+
+fn isYes(value: StringView) -> bool =>
+    value == "true" || value == "yes" || value == "clipboard" || value == "clipboard-on-select" || value.startsWith(
+        "a",
+    );
+
+fn shapeOf(value: StringView) -> StringView<static>? {
+    for (word in ["block", "box"]) { if (value.equalsIgnoreAsciiCase(word)) { return Some("block"); } }
+    for (word in ["bar", "beam", "vintage"]) { if (value.equalsIgnoreAsciiCase(word)) { return Some("bar"); } }
+    for (word in ["underline", "underscore"]) { if (value.equalsIgnoreAsciiCase(word)) { return Some("underline"); } }
+    return if (value == "filledBox" || value == "emptyBox" || value == "block_hollow") Some("block") else null;
+}
+
+/// The first number of a text, such as of `8, 8` or `10px`.
+fn firstNumber(value: StringView) -> f64? {
+    var end: usize = 0;
+    let bytes = value.bytes();
+    while (end < bytes.length &&
+        ((bytes[end] >= '0' && bytes[end] <= '9') || bytes[end] == '.' || (end == 0 && bytes[end] == '-'))) {
+        end += 1;
+    }
+    return value[..end].parseFloat<f64>();
+}
+
+fn numberLine(name: StringView, n: f64) -> String {
+    let hundredths = (n * 100.0 + 0.5).floor() / 100.0;
+    return String.format($"{name} = {hundredths}");
+}
+
+/// Our line for one of theirs; "" for what is no loss, null for what is left behind.
+fn lineFor(terminal: StringView, name: StringView, value: StringView) -> String? {
+    let word: StringView = if (isYes(value)) "on" else "off";
+    match (name) {
+        "font-family" | "font_family" | "font.normal.family" | "font.face" => {
+            return Some(String.format($"font = {value}"));
+        }
+        "font-size" | "font_size" | "font.size" => {
+            return Some(numberLine("font-size", firstNumber(value) ?? { return null; }));
+        }
+        "adjust-cell-height" => {
+            if (!value.endsWith("%")) { return null; }
+            return Some(numberLine("line-height", 1.0 + (firstNumber(value) ?? { return null; }) / 100.0));
+        }
+        "modify_font" => {
+            if (!value.startsWith("cell_height ") || !value.endsWith("%")) { return null; }
+            return Some(
+                numberLine(
+                    "line-height",
+                    (firstNumber(value["cell_height ".length..].trim()) ?? { return null; }) / 100.0,
+                ),
+            );
+        }
+        "font.cellHeight" => { return Some(numberLine("line-height", (firstNumber(value) ?? { return null; }) / 1.2)); }
+        "minimum-contrast" => { return Some(numberLine("contrast", firstNumber(value) ?? { return null; })); }
+        "cursor-style" | "cursor_shape" | "cursor.style" | "cursor.style.shape" | "cursorShape" => {
+            return Some(String.format("cursor = {}", shapeOf(value) ?? { return null; }));
+        }
+        "cursor-style-blink" => { return Some(String.format($"cursor-blink = {word}")); }
+        "cursor.style.blinking" => {
+            return Some(
+                String.from(if (value == "On" || value == "Always") "cursor-blink = on" else "cursor-blink = off"),
+            );
+        }
+        "cursor_blink_interval" => {
+            return Some(
+                String.from(if (firstNumber(value) == Some(0.0)) "cursor-blink = off" else "cursor-blink = on"),
+            );
+        }
+        "window-padding-x" | "window_padding_width" | "window.padding.x" | "padding" => {
+            return Some(numberLine("padding", firstNumber(value) ?? { return null; }));
+        }
+        "window-padding-y" | "window.padding.y" => { return Some(String.create()); }
+        "copy-on-select" | "copy_on_select" | "selection.save_to_clipboard" | "copyOnSelect" => {
+            return Some(String.format($"copy-on-select = {word}"));
+        }
+        "focus-follows-mouse" | "focus_follows_mouse" | "focusFollowMouse" => {
+            return Some(String.format($"focus-follows-mouse = {word}"));
+        }
+        "macos-option-as-alt" | "macos_option_as_alt" | "window.option_as_alt" => {
+            let isText = value == "false" || value == "no" || value == "None";
+            return Some(String.from(if (isText) "option-key = text" else "option-key = alt"));
+        }
+        "scrollback_lines" | "scrolling.history" | "historySize" => {
+            return Some(numberLine("scrollback", (firstNumber(value) ?? { return null; }).max(100.0).min(100000.0)));
+        }
+        "scrolling.multiplier" => {
+            return Some(numberLine("wheel-speed", (firstNumber(value) ?? { return null; }) / 3.0));
+        }
+        "mouse-scroll-multiplier" => { return Some(numberLine("wheel-speed", firstNumber(value) ?? { return null; })); }
+        "unfocused-split-opacity" => {
+            return Some(numberLine("dim-others", (100.0 - (firstNumber(value) ?? { return null; }) * 100.0).max(0.0)));
+        }
+        "confirm-close-surface" => { return Some(String.format($"ask-before-closing = {word}")); }
+        "command" | "shell" | "terminal.shell" | "terminal.shell.program" | "shell.program" | "commandline" => {
+            if (value == ".") { return Some(String.create()); }
+            return if (value.contains(" -") || value.contains(" /")) null else Some(String.format($"shell = {value}"));
+        }
+        "theme" | "colorScheme" | "colorScheme.dark" | "colorScheme.light" => {
+            var out = String.create();
+            for (part in value.split(",")) {
+                var own = part.trim();
+                for (mark in ["light:", "dark:"]) { if (own.startsWith(mark)) { own = own[mark.length..].trim(); } }
+                let theme = themeOf(own) ?? { return null; };
+                if (out.length > 0) { out.append("\n"); }
+                let isPair = value.contains(",") || name.startsWith("colorScheme.");
+                let to: StringView = if (!isPair) "theme" else if (theme.isDark) "dark-theme" else "light-theme";
+                out.append(String.format("{} = {}", to, theme.name).view());
+            }
+            return Some(out);
+        }
+        "name" | "guid" | "source" | "hidden" | "scheme.name" | "general.import" | "import" => {
+            return Some(String.create());
+        }
+        _ => { return null; }
+    }
+}
+
+fn isDarkColor(color: StringView) -> bool {
+    let n = color[1..].parseIntRadix<u32>(16) ?? { return true; };
+    let (r, g, b) = ((n >> 16) & 0xFF, (n >> 8) & 0xFF, n & 0xFF);
+    return r * 3 + g * 6 + b < 1280;
+}
+
+fn moveAll(terminal: StringView, all: borrow Vector<OtherLine>) -> Moved {
+    var out = Moved { lines: Vector<String>.create(), left: Vector<String>.create(), dark: true, keys: 0 };
+    var colors = Vector<OtherLine>.create();
+    var given = Vector<OtherLine>.create();
+    for (i in 0..all.length) {
+        let (name, value) = (all[i].name.view(), all[i].value.view());
+        if (name == "keybind" || name == "map" || name == "keys" || name == "mouse_map") {
+            out.keys += 1;
+            continue;
+        }
+        // What a key does was counted with its table; and a scheme of the file's own comes with its colours.
+        if (name.startsWith("[")) { continue; }
+        if (name.startsWith("colorScheme") && isOwnScheme(all, value)) { continue; }
+        var own = colorName(terminal, name);
+        var color = String.from(value);
+        if (name == "palette") {
+            let halves = value.splitOnce("=") ?? { continue; };
+            own = match (halves.left.trim().parseInt<u32>()) {
+                Some(n) => if (n < 16) Some(String.format($"{n}")) else null,
+                null => null,
+            };
+            color = String.from(halves.right.trim());
+        }
+        if (own is Some(called)) {
+            let made = colorText(color.view()) ?? {
+                out.left.push(String.format($"{name} = {value}"));
+                continue;
+            };
+            if (called.view() == "paper") { out.dark = isDarkColor(made.view()); }
+            setFound(mut colors, called.view(), made.view());
+            continue;
+        }
+        let made = lineFor(terminal, name, value) ?? {
+            out.left.push(String.format($"{name} = {value}"));
+            continue;
+        };
+        for (line in made.view().split("\n")) {
+            if (line.length == 0) { continue; }
+            if (Config.read(line).problems.length > 0) {
+                out.left.push(String.format($"{name} = {value}"));
+                continue;
+            }
+            let halves = line.splitOnce(" = ") ?? { continue; };
+            setFound(mut given, halves.left, halves.right);
+        }
+    }
+    let kind: StringView = if (out.dark) "dark" else "light";
+    var hasPaper = false;
+    for (i in 0..colors.length) { if (colors[i].name.view() == "paper") { hasPaper = true; } }
+    if (hasPaper && !hasFound(given, "theme")) { setFound(mut given, "theme", kind); }
+    for (i in 0..given.length) {
+        out.lines.push(String.format("{} = {}", given[i].name.view(), given[i].value.view()));
+    }
+    for (i in 0..colors.length) {
+        out.lines.push(String.format("{}.{} = {}", kind, colors[i].name.view(), colors[i].value.view()));
+    }
+    return out;
+}
+
+fn isOwnScheme(all: borrow Vector<OtherLine>, name: StringView) -> bool {
+    for (i in 0..all.length) {
+        if (all[i].name.view() == "scheme.name" && all[i].value.view() == name) { return true; }
+    }
+    return false;
+}
+
+fn hasFound(all: borrow Vector<OtherLine>, name: StringView) -> bool {
+    for (i in 0..all.length) { if (all[i].name.view() == name) { return true; } }
+    return false;
+}
+
+/// The last one counts, as in their files.
+fn setFound(all: borrow mut Vector<OtherLine>, name: StringView, value: StringView) {
+    for (i in 0..all.length) {
+        if (all[i].name.view() != name) { continue; }
+        all[i].value = String.from(value);
+        return;
+    }
+    all.push(OtherLine { name: String.from(name), value: String.from(value) });
+}
+
+fn readTerminal(terminal: StringView, path: StringView) -> Vector<OtherLine>? {
+    var all = Vector<OtherLine>.create();
+    var files: usize = 0;
+    let well = match (terminal) {
+        "ghostty" => readLines(path, false, mut all, mut files),
+        "kitty" => readLines(path, true, mut all, mut files),
+        "alacritty" => readToml(path, mut all, mut files),
+        _ => readWindowsTerminal(path, mut all),
+    };
+    return if (well) Some(all) else null;
+}
+
+fn importFrom(m: borrow Matches) -> Result<i32, String> {
+    let terminal = m.value("terminal") ?? "";
+    let path = if (m.value("file") is Some(given)) String.from(given) else usualFile(terminal) ?? {
+        return Err(String.format($"no file of {terminal} was found: give its path"));
+    };
+    let all = readTerminal(terminal, path.view()) ?? { return Err(String.format($"{path} cannot be read")); };
+    let moved = moveAll(terminal, all);
+    let writes = m.flag("write");
+    if (!writes) {
+        Console.writeLine($"# From {path}. `--write` puts these into RexCee's configuration.");
+        for (line in moved.lines[..]) { Console.writeLine(line.view()); }
+    } else if (moved.lines.length > 0) {
+        let to = keepLines(moved.lines[..])?;
+        let count = moved.lines.length;
+        Console.writeLine($"{count} lines are in {to}");
+    }
+    // Not among the lines, which may go into a file.
+    for (line in moved.left[..]) { Console.writeErrorLine($"left: {line}"); }
+    let keys = moved.keys;
+    if (keys > 0) { Console.writeErrorLine($"left: {keys} keys, which `rexcee keys` helps to set anew"); }
+    return Ok(0);
+}

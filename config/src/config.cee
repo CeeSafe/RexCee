@@ -103,6 +103,8 @@ public struct Config {
     public quickKey: String;
     public hosts: Vector<Host>;
     public connectsHosts: bool;
+    /// GitHub is asked once a day whether there is a newer version.
+    public looksForUpdates: bool;
     /// The names of the hosts, between spaces, whose programs may use the keys of the ssh agent here.
     public agentFor: String;
     /// The user's keys, in the order of the file; the command is "none" for one that is to do nothing.
@@ -160,6 +162,7 @@ impl Config {
         quickKey: String.create(),
         hosts: Vector<Host>.create(),
         connectsHosts: false,
+        looksForUpdates: false,
         agentFor: String.create(),
         keys: Vector<Binding>.create(),
         steps: Vector<Step>.create(),
@@ -537,6 +540,19 @@ fn addLast(text: borrow mut String, name: StringView, value: StringView) {
     addLine(mut text, name, value, end);
 }
 
+/// Puts lines `name = value` into the user's file, each in place of the one that sets the same. The file's path.
+public fn keepLines(lines: Slice<String>) -> Result<String, String> {
+    let path = configPath() ?? { return Err(String.from("there is no folder for it")); };
+    var text = if (!isThere(path.view())) sample() else textOf(path.view()) ?? {
+        return Err(String.format($"{path} cannot be read as text"));
+    };
+    for (line in lines) {
+        let halves = line.view().splitOnce(" = ") ?? { continue; };
+        text = withLine(text.view(), halves.left, halves.right);
+    }
+    return writeWhole(path, text.view());
+}
+
 /// Has the user's file name another computer. What is wrong, else null.
 public fn keepHost(name: StringView, address: StringView) -> String? {
     if (name.contains("\n") || address.contains("\n") || name.contains("=")) {
@@ -631,6 +647,8 @@ public fn sample() -> String {
         # windows-in = both
         # the icon in the tray, on a Mac in the menu bar
         # tray = on
+        # Whether the window asks GitHub once a day if there is a newer RexCee. It tells you, and installs nothing.
+        # look-for-updates = off
         # What a new block runs, by its whole path. The user's own shell if left out.
         # shell = /bin/zsh
 

@@ -138,6 +138,9 @@ struct App {
     keysChanged: bool;
     /// What an address asked for, until the state is known.
     wanted: Place?;
+    /// The folders of this computer that Finder wants opened.
+    wantedFolders: Vector<String>;
+    updates: Updates;
     trail: Trail;
     /// The clipboard is to go to the block that has the keys.
     pastes: bool;
@@ -234,6 +237,8 @@ impl App {
         isOver: false,
         keysChanged: true,
         wanted: null,
+        wantedFolders: Vector<String>.create(),
+        updates: Updates.none(),
         trail: Trail.none(),
         pastes: false,
         turnsFull: false,
@@ -737,6 +742,8 @@ impl WindowApp for App {
         }
         this.dress(mut ui);
         if (this.known) { if (this.wanted.take() is Some(place)) { this.goTo(place); } }
+        this.openWantedFolder();
+        this.hearUpdate();
     }
 
     /// Asked once, so always: what the user set wins in `dress`.

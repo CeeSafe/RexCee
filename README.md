@@ -156,6 +156,25 @@ end
 
 `rexcee do tests` does it from a shell. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) has all of it.
 
+### Coming from another terminal
+
+```
+rexcee import ghostty            # prints what its configuration comes to here; also kitty, alacritty and windows-terminal
+rexcee import ghostty --write    # puts that into RexCee's configuration
+```
+
+It takes the font, sizes, colours, the cursor, the shell and how the mouse and the past behave. What it leaves out it lists, keys among them.
+
+### At login, and new versions
+
+`rexcee server install` has the server started at each login, and `rexcee server uninstall` no longer: with launchd on macOS, your own systemd on
+Linux, and your part of the registry on Windows. On Linux `loginctl enable-linger` has it run from the computer's start on.
+
+"Look for a New Version" in the window, or `rexcee updates`, asks GitHub for the latest version. With `look-for-updates = on` the window does it once a day. It is off
+unless you want it, tells you and opens the page, and installs nothing. The Store's RexCee is kept up to date by the Store.
+
+On a Mac, Finder's menu for a folder has "New RexCee Window Here" under Services, once RexCee.app is in Applications.
+
 ### Several computers at once
 
 The window stays connected to every computer that you showed once, or to all from the start with `connect-hosts = on`: the sidebar has a

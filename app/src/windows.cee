@@ -151,6 +151,7 @@ fn runWindows() -> i32 {
             if (held.take() is Some(own)) { hearSystem(own, out); }
         }));
     }
+    if (mac) { serveFinder(); }
     app.start(mut pane.ui, mut window, mut raster);
     if (wrongFont is Some(why)) { app.say(why.view()); }
     if (app.config.tray) { startTray(); }
@@ -210,7 +211,9 @@ fn runWindows() -> i32 {
                 app.turnsQuick = true;
                 continue;
             }
-            if (line.view() != "show") {
+            if (line.view().startsWith("folder ")) {
+                app.wantedFolders.push(String.from(line.view()["folder ".length..]));
+            } else if (line.view() != "show") {
                 app.wanted = placeOf(line.view()["open ".length..]);
                 if (app.wanted.isNull()) { app.say("The address is none that RexCee knows"); }
                 if (app.wanted is Some(Place.Quick)) { continue; }

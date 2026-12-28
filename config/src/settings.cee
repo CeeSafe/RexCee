@@ -65,7 +65,7 @@ public enum CaretLook {
     Underline,
 }
 
-public const SETTINGS: usize = 32;
+public const SETTINGS: usize = 33;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -101,6 +101,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("connect-hosts", "Connect to All Computers at the Start", SettingKind.Switch),
     setting("ssh-agent-for", "Computers That May Use Your SSH Agent", SettingKind.Text),
     setting("tray", "Icon in the Tray or Menu Bar", SettingKind.Switch),
+    setting("look-for-updates", "Look for a New Version Once a Day", SettingKind.Switch),
     setting("session-folder", "Folder of New Sessions", SettingKind.Text),
     setting("shell", "Shell", SettingKind.Text),
 ];
@@ -167,6 +168,7 @@ impl Config {
             WindowsIn.Sidebar => "sidebar",
         }),
         "connect-hosts" => wordOf(this.connectsHosts),
+        "look-for-updates" => wordOf(this.looksForUpdates),
         "ssh-agent-for" => this.agentFor.clone(),
         "tray" => wordOf(this.tray),
         "session-folder" => this.sessionFolder.clone(),
@@ -248,6 +250,7 @@ impl Config {
                     else WindowsIn.Both;
             }
             "connect-hosts" => { this.connectsHosts = on; }
+            "look-for-updates" => { this.looksForUpdates = on; }
             "ssh-agent-for" => { this.agentFor = String.from(value); }
             "tray" => { this.tray = on; }
             "session-folder" => {

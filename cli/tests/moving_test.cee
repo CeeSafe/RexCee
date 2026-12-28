@@ -1,0 +1,163 @@
+import rex_config;
+
+fn movedFrom(terminal: StringView, name: StringView, text: StringView) -> String {
+    let folder = Environment.variable("TMPDIR") ?? "/tmp";
+    let process = Process.id();
+    let path = String.format($"{folder}/rexcee-{process}-{name}");
+    if (File.create(path.view()) is Ok(file)) {
+        var out = file;
+        let _ = out.write(text.bytes());
+    }
+    let all = readTerminal(terminal, path.view()) ?? { return String.from("unread"); };
+    let _ = File.remove(path.view());
+    let moved = moveAll(terminal, all);
+    var made = String.create();
+    for (line in moved.lines[..]) {
+        if (Config.read(line.view()).problems.length > 0) { made.append("WRONG "); }
+        made.append(line.view());
+        made.append("\n");
+    }
+    for (line in moved.left[..]) { made.append(String.format($"left {line}\n").view()); }
+    made.append(String.format("{} keys", moved.keys).view());
+    return made;
+}
+
+@test
+fn ghosttyMovesIn() -> Result<void, TestFailure> => Check.equalText(
+    """
+    font-size = 14
+    line-height = 1.2
+    cursor = bar
+    cursor-blink = off
+    padding = 6
+    option-key = alt
+    copy-on-select = on
+    dim-others = 30
+    theme = light
+    light.paper = #fafafa
+    light.1 = #cc0000
+    left font-family = No Such Font
+    left palette = 200=#cc0000
+    left background-opacity = 0.9
+    1 keys
+    """,
+    movedFrom("ghostty", "g", """
+    # mine
+    font-family = "No Such Font"
+    font-size = 14
+    adjust-cell-height = 20%
+    background = fafafa
+    palette = 1=#cc0000
+    palette = 200=#cc0000
+    cursor-style = bar
+    cursor-style-blink = false
+    window-padding-x = 6,8
+    macos-option-as-alt = left
+    copy-on-select = clipboard
+    unfocused-split-opacity = 0.7
+    background-opacity = 0.9
+    keybind = cmd+t=new_tab
+
+    """).view(),
+);
+
+@test
+fn kittyMovesIn() -> Result<void, TestFailure> => Check.equalText(
+    """
+    font-size = 11.5
+    cursor = bar
+    cursor-blink = off
+    scrollback = 5000
+    theme = dark
+    dark.paper = #112233
+    dark.9 = #ff0000
+    left color20 = #ff0000
+    left enabled_layouts = tall
+    1 keys
+    """,
+    movedFrom("kitty", "k", """
+    font_size   11.5
+    background  #123
+    color9      #ff0000
+    color20     #ff0000
+    cursor_shape beam
+    cursor_blink_interval 0
+    scrollback_lines 5000
+    enabled_layouts tall
+    map ctrl+t new_tab
+
+    """).view(),
+);
+
+@test
+fn alacrittyMovesIn() -> Result<void, TestFailure> => Check.equalText(
+    """
+    padding = 4
+    font-size = 12
+    cursor = underline
+    cursor-blink = on
+    copy-on-select = on
+    scrollback = 100000
+    theme = dark
+    dark.paper = #1d1f21
+    dark.ink = #c5c8c6
+    dark.2 = #00aa00
+    dark.12 = #0000ff
+    1 keys
+    """,
+    movedFrom("alacritty", "a", """
+    [general]
+    import = [
+      "none.toml", # a comment
+    ]
+    [window]
+    padding = { x = 4, y = 4 }
+    [font]
+    size = 12.0
+    [colors.primary]
+    background = "#1d1f21"
+    foreground = '0xc5c8c6'
+    [colors.normal]
+    green = "#0a0"
+    [colors]
+    bright = { blue = "#0000ff" }
+    [cursor]
+    style = { shape = "Underline", blinking = "On" }
+    [selection]
+    save_to_clipboard = true
+    [scrolling]
+    history = 200000
+    [[keyboard.bindings]]
+    key = "N"
+
+    """).view(),
+);
+
+@test
+fn windowsTerminalMovesIn() -> Result<void, TestFailure> => Check.equalText(
+    """
+    font-size = 13
+    padding = 8
+    cursor = underline
+    copy-on-select = on
+    theme = dark
+    dark.paper = #0C0C0C
+    dark.5 = #881798
+    dark.13 = #B4009E
+    left opacity = 80
+    0 keys
+    """,
+    movedFrom("windows-terminal", "w", """
+    // "profiles" of one's own
+    {
+      "copyOnSelect": true, /* so */
+      "defaultProfile": "{A}",
+      "profiles": {
+        "defaults": { "font": { "size": 11 }, "colorScheme": "Mine", "padding": "8, 8", "opacity": 80, },
+        "list": [ { "guid": "{a}", "name": "x", "font": { "size": 13 }, "cursorShape": "underscore" }, { "guid": "{b}", "padding": "1" }, ],
+      },
+      "schemes": [ { "name": "Mine", "background": "#0C0C0C", "purple": "#881798", "brightPurple": "#B4009E" } ],
+    }
+
+    """).view(),
+);
