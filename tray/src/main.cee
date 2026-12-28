@@ -126,7 +126,7 @@ fn show(item: borrow mut StatusItem, look: borrow Look, detail: StringView, atLo
     let _ = item.setMenu(menu);
 }
 
-/// Asks first when sessions would end with the server.
+/// Asks first when programs would end with the server.
 fn mayEnd(verb: StringView) -> bool {
     var none: Link? = null;
     let now = lookAt(mut none);
@@ -134,8 +134,13 @@ fn mayEnd(verb: StringView) -> bool {
     let what = if (now.health == Health.Runs) counted(now.sessions, "session") else String.from("what it has open");
     let blocks = counted(now.blocks, "terminal");
     let rest = if (now.health == Health.Runs) String.format($" with {blocks}") else String.create();
+    let after: StringView = match (Config.load().keeps) {
+        Keeps.All => "The sessions and what they show come back when it starts again, with new shells.",
+        Keeps.Layout => "The sessions come back when it starts again, with new shells, but not what they show.",
+        Keeps.Nothing => "The sessions do not come back.",
+    };
     return agrees(
-        String.format($"{verb} RexCee's server?\n\nThis ends {what}{rest}, and the programs in them.").view(),
+        String.format($"{verb} RexCee's server?\n\nThis ends the programs in {what}{rest}. {after}").view(),
         verb,
     );
 }

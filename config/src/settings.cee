@@ -18,6 +18,16 @@ public struct Preference<region r> {
     public kind: SettingKind<r>;
 }
 
+/// What the server keeps in a file for its next start.
+@derive(Equal)
+public enum Keeps {
+    /// The sessions, and what their blocks have shown.
+    All,
+    /// The sessions with their windows, blocks and folders.
+    Layout,
+    Nothing,
+}
+
 @derive(Equal)
 public enum CaretLook {
     Block,
@@ -25,7 +35,7 @@ public enum CaretLook {
     Underline,
 }
 
-public const SETTINGS: usize = 21;
+public const SETTINGS: usize = 22;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -47,6 +57,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("scrollback", "Rows Kept of the Past", SettingKind.Number(100.0, 100000.0, 1000.0)),
     setting("ask-before-closing", "Ask Before Closing", SettingKind.Switch),
     setting("key-hints", "Show Which Keys May Follow", SettingKind.Switch),
+    setting("keep-sessions", "Keep for a Restart of the Server", SettingKind.Choice("all layout nothing")),
     setting("sidebar", "Sidebar at the Start", SettingKind.Switch),
     setting("notices", "Notifications of the System", SettingKind.Switch),
     setting("tray", "Icon in the Tray or Menu Bar", SettingKind.Switch),
@@ -96,6 +107,11 @@ impl Config {
         "scrollback" => numberText(round<f64>(this.scrollback)),
         "ask-before-closing" => wordOf(this.asksToClose),
         "key-hints" => wordOf(this.keyHints),
+        "keep-sessions" => String.from(match (this.keeps) {
+            Keeps.All => "all",
+            Keeps.Layout => "layout",
+            Keeps.Nothing => "nothing",
+        }),
         "sidebar" => wordOf(this.sidebar),
         "notices" => wordOf(this.notices),
         "tray" => wordOf(this.tray),
@@ -151,6 +167,9 @@ impl Config {
             "scrollback" => { this.scrollback = truncate<usize>(number); }
             "ask-before-closing" => { this.asksToClose = on; }
             "key-hints" => { this.keyHints = on; }
+            "keep-sessions" => {
+                this.keeps = if (value == "all") Keeps.All else if (value == "layout") Keeps.Layout else Keeps.Nothing;
+            }
             "sidebar" => { this.sidebar = on; }
             "notices" => { this.notices = on; }
             "tray" => { this.tray = on; }

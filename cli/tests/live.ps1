@@ -66,6 +66,21 @@ $made = '[{"method":"session.create","params":{"name":"steps"}},{"method":"windo
 Is "steps are done in one call" 0 $LASTEXITCODE
 & $bin close steps
 Is "the log has what was started" $true ((& $bin server log) -join "`n").Contains("started")
+& $bin new -n lasting -c $env:TEMP -- powershell -NoProfile -NoExit -Command "Write-Output 'shown before'" | Out-Null
+& $bin wait -s lasting --text "shown before" --for 20s; Is "it is shown" 0 $LASTEXITCODE
+& $bin server stop | Out-Null
+Until 'the server ended for a start' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }
+Is "its sessions come back" $true ((& $bin ls) -join "`n").Contains("lasting")
+& $bin wait -s lasting --text "Microsoft Windows" --for 20s | Out-Null; & $bin wait -s lasting --quiet 1s --for 20s | Out-Null
+Is "with what they showed" $true ((& $bin capture -s lasting) -join "`n").Contains("shown before")
+& $bin send -s lasting --enter 'set /a 6*7'; & $bin wait -s lasting --text "42" --for 20s; Is "and a new shell" 0 $LASTEXITCODE
+Start-Sleep 3
+Stop-Process -Force -Id ((& $bin server status | ConvertFrom-Json).process); Start-Sleep 1
+Is "also after a crash" $true ((& $bin ls) -join "`n").Contains("lasting")
+& $bin server stop --forget | Out-Null
+Until 'the server ended and forgot' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }
+Is "nothing is left of them" $false (Test-Path "$env:REXCEE_SOCKET.kept")
+& $bin ls | Out-Null
 & $bin server stop | Out-Null
 Until 'the server ended' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }
 Remove-Item $env:REXCEE_CONFIG -ErrorAction SilentlyContinue

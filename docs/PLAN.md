@@ -37,6 +37,7 @@ github.com/CeeSafe.
 | 15 | Settings, listed in the window and written into the file | done; not tried: Option as Alt on a real keyboard |
 | 16 | Copy mode; keys that follow one another; modes | done; not tried with a real keyboard |
 | 17 | More on the command line: place, inspect, clients, open, the log, steps in one call, captures with colours | done |
+| 18 | Sessions come back after a restart of the server | done; not tried: a restart of the computer |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.
@@ -47,7 +48,8 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   fills the screen is made to draw again; a shell is fine.
 - A block shown by two windows of different size has the size that was asked for last.
 - Control with `_` or `/` does not reach programs from the app.
-- The state is not kept when the server ends: sessions are gone after a restart of the computer.
+- After a restart of the server its sessions come back with new shells; no program is started again. What a block showed in the last 30
+  seconds before a crash may be missing.
 - On Windows a block's name and folder are those it started with, and a `.cmd` file such as `npm` has to be run as
   `rexcee run -- cmd /c npm …`.
 - Prompt jumps need a shell that marks its prompts (`rexcee marks zsh`, `bash` or `powershell`; fish 4 does by itself), and reach

@@ -2,7 +2,7 @@
 
 What Rex says that it does and RexCee does not yet, and in which order that is to come. The source is what Rex 1.0.2 tells of itself:
 the help of its commands, and the lists of actions, methods and kinds of blocks that its command line prints. Its window lists 239
-actions, of which about 90 are single settings. RexCee's has 83 commands and 21 settings; before phase 14 it had 47 commands.
+actions, of which about 90 are single settings. RexCee's has 83 commands and 22 settings; before phase 14 it had 47 commands.
 
 | Phase | What comes | State |
 |---|---|---|
@@ -10,8 +10,8 @@ actions, of which about 90 are single settings. RexCee's has 83 commands and 21 
 | 15 | **Settings.** Font and its fallbacks, line height, cursor, contrast, padding, copy on select, focus that follows the mouse, dimmed blocks without the keys, the edge of the one with them, ask before closing, folder of new sessions, the Option key; a list of settings in the window; the file read again when it changes | done, but for the fallbacks: CeeUI finds those itself |
 | 16 | **Keys.** Copy mode: move, select, find and copy with the keys alone. Modes, and keys that follow one another, with hints | done; copy mode selects no rectangles |
 | 17 | **Command line.** capture as HTML or with colours, and without wrapped rows; `--env`, `--shell`, anchors by session and window; wait for a window or a session; order and move windows; inspect; clients; open a file or an address where the window is; logs; several steps in one call with arguments; key press and release | done, but for key press and release, which no terminal protocol here tells programs apart, and files of another computer, which `cp` brings |
-| 18 | **Sessions that outlive the server.** Layout, names, folders and past are kept in a file and come back after a restart; limits; logs of the server | next |
-| 19 | **Activity.** What programs say of their state (working, blocked, failed, done); a list of it in the sidebar; mute, mark as unread, sounds, a number in the Dock; filter the sidebar, fold sessions, choose where tabs stand | |
+| 18 | **Sessions that outlive the server.** Layout, names, folders and past are kept in a file and come back after a restart; limits; logs of the server | done; no program is started again |
+| 19 | **Activity.** What programs say of their state (working, blocked, failed, done); a list of it in the sidebar; mute, mark as unread, sounds, a number in the Dock; filter the sidebar, fold sessions, choose where tabs stand | next |
 | 20 | **Other computers.** All connected at once; add and remove them in the window; forward the other way, Unix sockets, the ssh agent; a list of forwards; go to a folder, insert a path or a file | |
 | 21 | **A configuration that is a program**: conditions, keys with several steps, own commands, and reactions to events | needs a decision, see below |
 | 22 | **Systems.** Updates in the app; a move-in from another terminal's settings; services for Finder; start at login on Linux and Windows for the server | |

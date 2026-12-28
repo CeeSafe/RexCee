@@ -138,6 +138,17 @@ public struct State {
         return n;
     }
 
+    /// Lets the numbers go on after those that a state from a file has.
+    public fn goOn(borrow mut this) {
+        var last: u64 = 0;
+        for (s in 0..this.sessions.length) {
+            last = last.max(this.sessions[s].id);
+            for (w in 0..this.sessions[s].windows.length) { last = last.max(this.sessions[s].windows[w].id); }
+        }
+        for (b in 0..this.blocks.length) { last = last.max(this.blocks[b].id); }
+        this.next = this.next.max(last + 1);
+    }
+
     public fn touch(borrow mut this) { this.revision += 1; }
 
     public fn sessionAt(borrow this, id: u64) -> usize? {

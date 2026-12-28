@@ -1,3 +1,4 @@
+import rex_model;
 import code_terminal;
 
 fn terminalWith(columns: usize, rows: usize, text: StringView) -> Terminal {
@@ -63,4 +64,20 @@ fn programsTellNotices() -> Result<void, TestFailure> {
     // A progress bar, a title, one that was broken off.
     Check.equalText("", told(mut n, "\u{1B}]9;4;1;50\u{7}\u{1B}]0;title\u{7}\u{1B}]9;x\u{18}\u{7}").view())?;
     return Check.equalText("|1 left\n", told(mut n, "\u{1B}]9;1 left\u{7}").view());
+}
+
+@test
+fn onlyASoundStateComesBack() -> Result<void, TestFailure> {
+    var state = State.create();
+    let first = state.newBlock("", "/");
+    let session = state.newSession("one");
+    let _ = state.newWindow(session, "", first, true);
+    let second = state.newBlock("", "/");
+    Check.isTrue(soundState(state.toJson()).isNull(), "a block that is in no window")?;
+    let _ = state.split(first, second, Way.Right, 0.5, true);
+    var back = soundState(state.toJson()) ?? { return Check.isTrue(false, "it is sound"); };
+    back.goOn();
+    Check.isTrue(back.newBlock("", "/") > second.max(session), "numbers go on")?;
+    let _ = state.newSession("empty");
+    return Check.isTrue(soundState(state.toJson()).isNull(), "a session without a window");
 }

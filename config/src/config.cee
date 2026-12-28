@@ -76,6 +76,7 @@ public struct Config {
     /// How many rows of its past a terminal keeps.
     public scrollback: usize;
     public asksToClose: bool;
+    public keeps: Keeps;
     /// The keys that may follow are listed, and those of the copy mode.
     public keyHints: bool;
     /// Where new sessions begin; "" for the home folder.
@@ -121,6 +122,7 @@ impl Config {
         wheelSpeed: 1.0,
         scrollback: 10000,
         asksToClose: false,
+        keeps: Keeps.All,
         keyHints: true,
         sessionFolder: String.create(),
         sidebar: true,
@@ -515,6 +517,9 @@ public fn sample() -> String {
         # How many rows of its past a new terminal keeps.
         # scrollback = 10000
         # ask-before-closing = off
+        # What the server keeps in a folder that is yours alone, and brings back when it starts again: all, with what the blocks
+        # have shown; the layout; or nothing. Programs are not started again, but a shell in each block's folder.
+        # keep-sessions = all
         # Where new sessions begin; the home folder if left out.
         # session-folder =
         # sidebar = on

@@ -1,5 +1,6 @@
 // The server as a program: the command line's `server run`, and the app's own.
 
+import rex_config;
 import rex_wire;
 
 public const VERSION: StringView = "1.1.1";
@@ -36,6 +37,9 @@ public fn serve() -> Result<void, ServeError> {
     server.log = Log.open(path.view());
     let process = Process.id();
     server.log.write(String.format($"RexCee {VERSION} started, process {process}").view());
+    server.keeper.folder = keptFolder(path.view());
+    server.setKeeping(Config.load().keeps);
+    server.comeBack();
     server.run();
     server.log.write("stopped");
     let _ = File.remove(path.view());

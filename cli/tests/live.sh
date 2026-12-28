@@ -79,6 +79,7 @@ is "the first that is wrong ends them" "[{}]" "$(echo '[{"method":"config.reload
 "$bin" open https://example.com >/dev/null 2>&1; is "no window opens anything" 1 $?
 "$bin" open no-such-file >/dev/null 2>&1; is "nor what is nothing" 1 $?
 has "the log has what was started" "started" "$("$bin" server log --lines 500)"
+is "each line with its time" 1 "$("$bin" server log --lines 1 | grep -c "^$(date -u +%Y-%m-%d) [0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z ")"
 case "$("$bin" server log)" in *GREET*|*example*) is "but nothing of what it was" 0 1;; *) echo "ok   but nothing of what it was";; esac
 is "JSON answers" "{\"block\":${over#b}}" "$("$bin" focus -b "$over" --json)"
 "$bin" config check >/dev/null; is "no file is no mistake" 0 $?

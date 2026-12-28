@@ -136,6 +136,13 @@ is. `tray = off` in the configuration does without it.
 `rexcee config check` tells what is wrong, with its line; `rexcee config reload` has the server and every window read it again. A
 wrong line is passed over, and the others count. `rexcee keys` lists the commands and their keys.
 
+### After a restart
+
+When the server starts again, after `rexcee server stop`, an update or a restart of the computer, its sessions come back: windows, layout,
+names, folders and what the blocks showed, each with a new shell. No program is started again. For this the server keeps what your terminals
+show in a folder beside its socket that you alone may enter; passwords that a program shows are in it too. `keep-sessions = layout` keeps
+the sessions without that, `keep-sessions = nothing` keeps nothing and removes what was kept. `rexcee server stop --forget` ends all for good.
+
 ### Settings
 
 "Settings" at the window's upper right (⌘, or Ctrl+comma) lists them with their values: Up and Down choose one, Left and Right change it, Return

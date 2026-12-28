@@ -27,7 +27,7 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | Method | Parameters | Result |
 |---|---|---|
 | server.status | | version, process, socket, seconds, sessions, blocks, clients |
-| server.stop | | |
+| server.stop | forget (nothing is kept, and what was is taken away) | |
 | config.reload | | the server reads the configuration again, and those who watch get `{"event": "config"}` |
 | state.undo | | block: the first of what was closed last with `undo` and is back |
 | client.show | session (that the user has before them, or 0), commands (a list of names) | |
@@ -78,3 +78,10 @@ not start. What is typed, written or run is not in it. A log of more than 1 MiB 
 
 A block has one size, the one asked for last. The server's terminal answers a program's questions; a client drops its own
 terminal's answers, or the program would get two.
+
+## What is kept
+
+With `keep-sessions` other than `nothing`, the server has the folder `<socket>.kept`, which the user alone may enter: `sessions.json` with
+the state and the terminals' sizes, written within 2 seconds of a change, and with `all` a file `b<number>` for each block, what it shows
+as text with colours, up to 2 MiB, written every 30 seconds at most and when the server ends. A server that starts takes the sessions over with
+their numbers, and starts a shell in each block's folder. What programs were started with, their words and variables, is not kept.

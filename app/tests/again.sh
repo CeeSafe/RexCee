@@ -24,7 +24,7 @@ done
 wait \$pipe
 END
 chmod +x "$dir/ssh"
-printf 'shell = /bin/sh\nhost far = me@far\n' > "$dir/config"
+printf 'shell = /bin/sh\nkeep-sessions = nothing\nhost far = me@far\n' > "$dir/config"
 # Its frames end soon after the click, and then the window draws only when it is asked to, as one that nobody touches does.
 awk 'BEGIN { printf "0:resize:1100,720;0:scale:1"; for (f = 1; f < 120; f++) printf ";%d:scale:%s", f, f % 2 ? "1.00005" : "1" }' > "$dir/near.script"
 sed 's/;100:scale:1;/;100:scale:1;100:click:60,47;/' "$dir/near.script" > "$dir/far.script"

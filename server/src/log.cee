@@ -30,7 +30,7 @@ impl Log {
         var line = String.create();
         if (Clock.now().utc() is Some(now)) {
             line.append(
-                match (now.formatted("yyyy-MM-dd HH:mm:ss")) { Ok(text) => text, Err(_) => String.create() }.view(),
+                match (now.formatted("%Y-%m-%d %H:%M:%SZ")) { Ok(text) => text, Err(_) => String.create() }.view(),
             );
         }
         line.append(" ");

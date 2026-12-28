@@ -1,0 +1,297 @@
+// Sessions that outlive the server: beside its socket it keeps a folder that only the user may enter, with the sessions, windows
+// and blocks, and what each block has shown. A server that starts brings them back, each block with a new shell in its folder.
+//
+// No program is started again, and what one was started with is not kept: neither its words nor its variables.
+
+import code_terminal;
+import json;
+import rex_config;
+import rex_model;
+import rex_wire;
+
+/// How soon after a change the sessions are written, and how often at most what a block shows.
+const KEEP_STATE_MS: u64 = 2000;
+const KEEP_PAST_MS: u64 = 30000;
+/// How much of a block's past is kept, in bytes with its colours.
+const MOST_KEPT: usize = 2 * 1024 * 1024;
+
+const STATE_FILE: StringView<static> = "sessions.json";
+
+/// What is kept, and when that was written last.
+struct Keeper {
+    folder: String;
+    keeps: Keeps;
+    /// The state's revision that the file has.
+    revision: u64;
+    due: u64;
+    /// The folder is there and nobody else may enter it.
+    ready: bool;
+}
+
+public fn keptFolder(socket: StringView) -> String => String.format($"{socket}.kept");
+
+impl Keeper {
+    /// One that keeps nothing.
+    fn none() -> Keeper => Keeper {
+        folder: String.create(), keeps: Keeps.Nothing, revision: 0, due: 0, ready: false,
+    };
+
+    fn fileOf(borrow this, name: StringView) -> String {
+        let folder = this.folder.view();
+        return String.format($"{folder}/{name}");
+    }
+
+    fn pastFile(borrow this, block: u64) -> String => this.fileOf(String.format($"b{block}").view());
+
+    /// Makes the folder. One that is not the user's own, or that others may enter, is not used.
+    fn prepare(borrow mut this) -> bool {
+        if (this.ready) { return true; }
+        let _ = Directory.create(this.folder.view());
+        this.ready = Directory.list(this.folder.view()).isOk() &&
+            (onWindows() || File.setPermissions(this.folder.view(), 0o700).isOk());
+        return this.ready;
+    }
+
+    /// Writes a file whole: whoever reads it finds the old one or the new one.
+    fn write(borrow this, name: StringView, bytes: Slice<u8>) -> bool {
+        let to = this.fileOf(name);
+        let beside = this.fileOf("new");
+        var written = false;
+        if (File.create(beside.view()) is Ok(var file)) {
+            written = (onWindows() || File.setPermissions(beside.view(), 0o600).isOk()) && file.write(bytes).isOk();
+        }
+        return written && File.rename(beside.view(), to.view()).isOk();
+    }
+
+    /// Takes away what blocks have shown, but for some blocks.
+    fn dropPasts(borrow this, but: Slice<u64>) {
+        let names = Directory.list(this.folder.view()).ok() ?? { return; };
+        for (i in 0..names.length) {
+            let name = names[i].view();
+            if (!name.startsWith("b")) { continue; }
+            let block = name[1..].parseInt<u64>() ?? { continue; };
+            var there = false;
+            for (one in but) { if (one == block) { there = true; } }
+            if (!there) { let _ = File.remove(this.fileOf(name).view()); }
+        }
+    }
+
+    /// Takes all away.
+    fn forget(borrow mut this) {
+        if (this.folder.length == 0) { return; }
+        this.dropPasts([][..]);
+        let _ = File.remove(this.fileOf("new").view());
+        let _ = File.remove(this.fileOf(STATE_FILE).view());
+        let _ = Directory.remove(this.folder.view());
+        this.ready = false;
+        this.revision = 0;
+    }
+}
+
+/// Whether a program is a shell, which is what comes back anyway.
+fn isShell(name: StringView, own: StringView) -> bool {
+    if (name.length == 0 || name == own) { return true; }
+    for (one in [
+        "sh",
+        "bash",
+        "zsh",
+        "fish",
+        "dash",
+        "ksh",
+        "nu",
+        "pwsh",
+        "powershell",
+        "cmd",
+    ]) { if (one == name) { return true; } }
+    return false;
+}
+
+/// The line between what a block showed before and its new shell.
+fn seam(was: StringView) -> String {
+    let more = if (was.length > 0) String.format($"; {was} was running") else String.create();
+    return String.format($"\u{1B}[0m\r\n\u{1B}[2m── kept from before the restart{more} ──\u{1B}[0m\r\n");
+}
+
+/// A state whose windows and blocks belong together, or null. The file may have been changed or cut off.
+fn soundState(value: borrow JsonValue) -> State? {
+    let state = State.fromJson(value) ?? { return null; };
+    var seen: usize = 0;
+    for (s in 0..state.sessions.length) {
+        let session = borrow state.sessions[s];
+        if (session.windows.length == 0) { return null; }
+        for (w in 0..session.windows.length) {
+            let window = borrow session.windows[w];
+            if (!window.contains(window.focused)) { return null; }
+            if (window.zoomed != 0 && !window.contains(window.zoomed)) { return null; }
+            for (block in window.blocks()[..]) {
+                seen += 1;
+                if (state.blockAt(block).isNull()) { return null; }
+            }
+        }
+        if (state.activeWindow(s).isNull()) { return null; }
+    }
+    // Each block is in one window, and there are no others.
+    if (seen != state.blocks.length) { return null; }
+    for (b in 0..state.blocks.length) { if (state.spotOf(state.blocks[b].id).isNull()) { return null; } }
+    return Some(state);
+}
+
+impl Server {
+    /// Takes over what is to be kept. What was kept and is not to be is taken away at once.
+    fn setKeeping(borrow mut this, keeps: Keeps) {
+        this.keeper.keeps = keeps;
+        if (keeps == Keeps.Nothing) { this.keeper.forget(); }
+        if (keeps == Keeps.Layout) {
+            this.keeper.dropPasts([][..]);
+            for (i in 0..this.runners.length) { this.runners[i].kept = 0; }
+        }
+        if (keeps != Keeps.Nothing) { this.keeper.revision = 0; }
+    }
+
+    fn waitsToKeep(borrow this) -> bool =>
+        this.keeper.keeps != Keeps.Nothing && this.keeper.revision != this.state.revision;
+
+    /// Writes what is due; `all` at the end.
+    fn keep(borrow mut this, all: bool) {
+        if (this.keeper.keeps == Keeps.Nothing) { return; }
+        let now = Timer.now();
+        if (this.waitsToKeep() && (all || now >= this.keeper.due)) { this.keepState(now); }
+        if (this.keeper.keeps != Keeps.All) { return; }
+        for (i in 0..this.runners.length) {
+            if (this.runners[i].terminal.version == this.runners[i].kept) { continue; }
+            if (!all && now < this.runners[i].keptAt + KEEP_PAST_MS) { continue; }
+            // One that was closed and may come back is not among those that are kept.
+            if (this.state.blockAt(this.runners[i].block).isNull()) { continue; }
+            this.keepPast(i, now);
+            // One at a time: programs and clients wait meanwhile.
+            if (!all) { return; }
+        }
+    }
+
+    fn keepState(borrow mut this, now: u64) {
+        this.keeper.due = now + KEEP_STATE_MS;
+        this.keeper.revision = this.state.revision;
+        if (!this.keeper.prepare()) { return; }
+        var sizes = JsonValue.array();
+        var blocks = Vector<u64>.create();
+        for (i in 0..this.runners.length) {
+            blocks.push(this.runners[i].block);
+            var one = JsonValue.object();
+            one.insert("block", JsonValue.fromU64(this.runners[i].block));
+            one.insert("columns", JsonValue.fromU64(this.runners[i].terminal.width() as u64));
+            one.insert("rows", JsonValue.fromU64(this.runners[i].terminal.rowCount() as u64));
+            sizes.push(one);
+        }
+        var out = JsonValue.object();
+        out.insert("version", JsonValue.fromU64(1));
+        out.insert("state", this.state.toJson());
+        out.insert("sizes", sizes);
+        let Ok(bytes) = Json.encode(out) else { return; };
+        if (!this.keeper.write(STATE_FILE, bytes[..])) { this.log.write("the sessions cannot be kept"); }
+        this.keeper.dropPasts(blocks[..]);
+    }
+
+    fn keepPast(borrow mut this, i: usize, now: u64) {
+        this.runners[i].keptAt = now;
+        this.runners[i].kept = this.runners[i].terminal.version;
+        if (!this.keeper.prepare()) { return; }
+        let shown = this.runners[i].terminal.recording(this.past, MOST_KEPT);
+        let file = String.format("b{}", this.runners[i].block);
+        let _ = this.keeper.write(file.view(), shown.view().bytes());
+    }
+
+    /// Brings back what was kept: for a server that has nothing yet.
+    fn comeBack(borrow mut this) {
+        if (this.keeper.keeps == Keeps.Nothing) { return; }
+        let path = this.keeper.fileOf(STATE_FILE);
+        let Ok(bytes) = readAll(path.view()) else { return; };
+        // Only what only the user can have written.
+        if (!this.keeper.prepare()) { return; }
+        let value = Json.parse(bytes[..]).ok() ?? JsonValue.object();
+        let nothing = JsonValue.object();
+        let state = soundState(value.get("state") ?? borrow nothing) ?? {
+            this.log.write("what was kept cannot be read");
+            let _ = File.rename(path.view(), this.keeper.fileOf("unread.json").view());
+            return;
+        };
+        this.state = state;
+        this.state.goOn();
+        var blocks = Vector<u64>.create();
+        for (b in 0..this.state.blocks.length) { blocks.push(this.state.blocks[b].id); }
+        for (block in blocks[..]) {
+            if (!this.startAnew(block, value.get("sizes"))) {
+                this.log.write(String.format($"b{block} could not come back").view());
+                let _ = this.state.closeBlock(block);
+            }
+        }
+        let count = this.runners.length;
+        this.log.write(String.format($"{count} blocks came back").view());
+        this.state.touch();
+    }
+
+    fn startAnew(borrow mut this, block: u64, sizes: borrow JsonValue?) -> bool {
+        let at = this.state.blockAt(block) ?? { return false; };
+        var folder = this.state.blocks[at].folder.clone();
+        if (Directory.list(folder.view()).isErr()) { folder = homeOf(); }
+        var columns: u64 = 80;
+        var rows: u64 = 24;
+        if (sizes is Some(list)) {
+            if (list.asArray() is Some(all)) {
+                for (i in 0..all.length) {
+                    if (numberAt(all[i], "block") != Some(block)) { continue; }
+                    columns = (numberAt(all[i], "columns") ?? 80).max(2).min(MOST_CELLS);
+                    rows = (numberAt(all[i], "rows") ?? 24).max(2).min(MOST_CELLS);
+                }
+            }
+        }
+        let shell = userShell(this.shell.view());
+        let own = nameOf(shell.view());
+        let running = this.state.blocks[at].running;
+        let was =
+            if (running && !isShell(this.state.blocks[at].title.view(), own)) this.state.blocks[at].title.clone()
+                else String.create();
+        var past = Vector<u8>.create();
+        if (this.keeper.keeps == Keeps.All) { past = readAll(this.keeper.pastFile(block).view()).ok() ?? past; }
+        let begun = this.begin(
+            block,
+            shell.view(),
+            shellArguments(shell.view(), [][..])[..],
+            environmentFor(block, this.socket.view(), folder.view())[..],
+            folder.view(),
+            truncate<usize>(columns),
+            truncate<usize>(rows),
+            false,
+        );
+        if (!begun) { return false; }
+        this.state.blocks[at].folder = folder;
+        this.state.blocks[at].title = String.from(own);
+        this.state.blocks[at].running = true;
+        this.state.blocks[at].exit = 0;
+        let i = this.runners.length - 1;
+        if (past.length > 0) {
+            this.runners[i].terminal.feed(past[..]);
+            this.runners[i].terminal.feed(seam(was.view()).view().bytes());
+            if (onWindows()) {
+                // The system's terminal there begins with clearing the screen: what was shown goes up into the past before that.
+                for (_ in 0..rows) { this.runners[i].terminal.feed("\r\n".bytes()); }
+                this.runners[i].terminal.feed("\u{1B}[H".bytes());
+            }
+            // Nobody asked anything: what a file holds is not to type into the new shell.
+            let _ = this.runners[i].terminal.takeReplies();
+            let _ = this.runners[i].terminal.takeSigns();
+            this.runners[i].bells = this.runners[i].terminal.bells;
+        }
+        return true;
+    }
+}
+
+fn readAll(path: StringView) -> Result<Vector<u8>, IoError> {
+    var file = File.openRegular(path)?;
+    var out = Vector<u8>.create();
+    var room = [0u8; 65536];
+    loop {
+        let count = file.read(mut room[..])?;
+        if (count == 0) { return Ok(out); }
+        out.extend(room[..count]);
+    }
+}

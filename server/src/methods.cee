@@ -51,12 +51,14 @@ impl Server {
                 let config = Config.load();
                 this.shell = config.shell.clone();
                 this.past = config.scrollback;
+                if (config.keeps != this.keeper.keeps) { this.setKeeping(config.keeps); }
                 var out = JsonValue.object();
                 out.insert("event", JsonValue.string("config"));
                 for (c in 0..this.clients.length) { if (this.clients[c].watches) { this.clients[c].link.send(out); } }
                 return done();
             }
             "server.stop" => {
+                if (flagAt(params, "forget")) { this.setKeeping(Keeps.Nothing); }
                 this.stopping = true;
                 return done();
             }

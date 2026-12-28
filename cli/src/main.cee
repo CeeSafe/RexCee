@@ -273,6 +273,7 @@ fn commandLine() -> Result<Command, ArgError> {
         Arg.named("what").required().choices(["run", "status", "stop", "log", "install", "uninstall"][..]),
     )?;
     server.option(named("lines", "NUMBER", "How many lines of the log").defaultValue("200"))?;
+    server.option(flagOf("forget", "With stop: let no session come back"))?;
     server.option(flagOf("follow", "Go on with what the log gets"))?;
     all.subcommand(server)?;
 
@@ -826,7 +827,9 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             return Ok(0);
         }
         var server = callerFor(m, false)?;
-        printJson(server.call(if (what == "stop") "server.stop" else "server.status", JsonValue.object())?);
+        var params = JsonValue.object();
+        params.insert("forget", JsonValue.fromBool(m.flag("forget")));
+        printJson(server.call(if (what == "stop") "server.stop" else "server.status", params)?);
         return Ok(0);
     }
     var server = callerFor(m, true)?;

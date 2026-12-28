@@ -41,6 +41,9 @@ struct Runner {
     heard: u64;
     settled: u64;
     noticed: u64;
+    /// The terminal's version that is in its file, and when that was written.
+    kept: u64;
+    keptAt: u64;
 }
 
 struct Client {
@@ -125,6 +128,8 @@ public struct Server {
     began: u64;
     stopping: bool;
     log: Log;
+    keeper: Keeper;
+    signals: ProcessSignals?;
 }
 
 enum Answer {
@@ -161,12 +166,16 @@ impl Server {
         began: Timer.now(),
         stopping: false,
         log: Log.none(),
+        keeper: Keeper.none(),
+        signals: null,
     };
 
     /// Runs until it is told to stop.
     public fn run(borrow mut this) {
         var waits = Waits.create();
         while (!this.stopping) { this.step(mut waits); }
+        // Before the programs are ended, which takes their blocks away.
+        this.keep(true);
         for (i in 0..this.clients.length) { this.clients[i].link.flush(); }
         for (i in 0..this.runners.length) { this.runners[i].pty.stop(false); }
         let until = Timer.now() + HANGUP_MS;
@@ -210,7 +219,15 @@ impl Server {
         // Without programs there is nothing to look after.
         let idle = this.runners.length == 0 && this.leaving.length == 0;
         let timed = this.leaving.length > 0 || this.waitsForTime();
-        waits.wait(if (timed) 20 else if (idle) 60000 else truncate<i32>(LOOK_MS));
+        let soon = !idle || this.waitsToKeep();
+        // With something to keep, a request to end waits until that is written. Without, it ends the server at once: nothing
+        // would wake it for that.
+        if (!soon) {
+            this.signals = null;
+        } else if (this.signals.isNull()) {
+            this.signals = ProcessSignals.subscribe().ok();
+        }
+        waits.wait(if (timed) 20 else if (soon) truncate<i32>(LOOK_MS) else 60000);
 
         for (i in 0..this.runners.length) {
             let place = this.runners[i].place ?? { continue; };
@@ -221,6 +238,12 @@ impl Server {
         if (now >= this.looked + LOOK_MS) {
             this.looked = now;
             this.look();
+            this.keep(false);
+        }
+        if (this.isToldToEnd()) {
+            this.log.write("told to end by the system");
+            this.stopping = true;
+            return;
         }
         this.endPrograms();
         this.endLeaving();
@@ -664,21 +687,46 @@ impl Server {
         if (params.get("env") is Some(given)) {
             if (!addVariables(given, mut environment)) { return this.notStarted(block, "env is a list of NAME=value"); }
         }
-        let pty = Pty.start(shell.view(), arguments[..], environment[..], folder.view(), columns, rows) ?? {
-            return this.notStarted(block, "it cannot be started");
-        };
+        if (!this.begin(
+            block, shell.view(), arguments[..], environment[..], folder.view(), columns, rows, flagAt(params, "keep"),
+        )) { return this.notStarted(block, "it cannot be started"); }
         // Until it is seen who has the terminal, which the system does not tell of another user's program.
         if (this.state.blockAt(block) is Some(at)) {
             let program = if (command.length > 0) command[0].view() else shell.view();
             this.state.blocks[at].title = String.from(nameOf(program));
         }
+        return Ok(block);
+    }
+
+    /// Whether the system wants this process to end, as when the computer is shut down.
+    fn isToldToEnd(borrow this) -> bool {
+        let signals = borrow this.signals ?? { return false; };
+        while (signals.poll() is Some(one)) {
+            if (one == ProcessSignal.Terminate || one == ProcessSignal.Interrupt) { return true; }
+        }
+        return false;
+    }
+
+    /// Starts a program for a block. Whether the system did.
+    fn begin(
+        borrow mut this,
+        block: u64,
+        program: StringView,
+        arguments: Slice<String>,
+        environment: Slice<String>,
+        folder: StringView,
+        columns: usize,
+        rows: usize,
+        keep: bool,
+    ) -> bool {
+        let pty = Pty.start(program, arguments, environment, folder, columns, rows) ?? { return false; };
         this.log.write(String.format($"b{block} started").view());
         this.runners.push(Runner {
             block: block,
             pty: pty,
             terminal: Terminal.create(columns, rows, this.past),
             unsent: Vector<u8>.create(),
-            keep: flagAt(params, "keep"),
+            keep: keep,
             started: Timer.now(),
             over: false,
             place: null,
@@ -687,8 +735,10 @@ impl Server {
             heard: Timer.now(),
             settled: Timer.now() + SETTLE_MS,
             noticed: 0,
+            kept: 0,
+            keptAt: Timer.now(),
         });
-        return Ok(block);
+        return true;
     }
 
     // ---- clients ---------------------------------------------------------------------------------------------------
