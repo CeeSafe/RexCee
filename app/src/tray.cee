@@ -1,0 +1,29 @@
+// The icon in the tray or the menu bar is a program of its own (tray/), which the window has started.
+
+import rex_wire;
+
+const MENU_APP: StringView<static> = "/Library/LoginItems/RexCee Menu.app";
+
+/// Starts the icon; one that is there already stays the only one. A server of its own socket, as tests have, gets none, nor does a
+/// program without its companion beside it.
+fn startTray() {
+    if ((Environment.variable("REXCEE_SOCKET") ?? "").length > 0) { return; }
+    let own = Process.executable().ok() ?? { return; };
+    if (onWindows()) {
+        let at = own.view().lastIndexOf("\\") ?? { return; };
+        let folder = own.view()[..at];
+        let program = String.format($"{folder}\\rexcee_tray.exe");
+        if (File.kind(program.view()).ok() is Some(Some(_))) { startApart([program][..]); }
+        return;
+    }
+    let end = own.view().lastIndexOf("/MacOS/") ?? { return; };
+    let contents = own.view()[..end];
+    let menu = String.format($"{contents}{MENU_APP}");
+    if (File.kind(menu.view()).ok() is Some(Some(_))) {
+        var words = Vector<StringView>.create();
+        // In the background: the window keeps the keys.
+        words.push("-g");
+        words.push(menu.view());
+        let _ = Process.spawn("/usr/bin/open", words, ChildOptions.quiet());
+    }
+}

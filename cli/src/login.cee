@@ -2,6 +2,7 @@
 // runs now is left alone both ways, since its sessions would end with it.
 
 import rex_config;
+import rex_wire;
 
 const AGENT: StringView<static> = "io.github.ceesafe.rexcee.server";
 
@@ -10,47 +11,6 @@ fn agentFolder() -> Result<String, String> {
     let home = Environment.variable("HOME") ?? "";
     if (home.length == 0) { return Err(String.from("there is no home folder")); }
     return Ok(String.format($"{home}/Library/LaunchAgents"));
-}
-
-fn appendXml(out: borrow mut String, text: StringView) {
-    for (c in text.chars()) {
-        match (c.value) {
-            '&' => { out.append("&amp;"); }
-            '<' => { out.append("&lt;"); }
-            '>' => { out.append("&gt;"); }
-            _ => { out.appendChar(c.value); }
-        }
-    }
-}
-
-/// The file for launchd. `settings` are names and values in turn, which the server is to have in its environment.
-fn agentFile(program: StringView, settings: Slice<StringView>) -> String {
-    var out = String.from(
-        """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="1.0">
-        <dict>
-          <key>Label</key><string>
-        """,
-    );
-    out.append(AGENT);
-    out.append("</string>\n  <key>ProgramArguments</key>\n  <array>\n    <string>");
-    appendXml(mut out, program);
-    out.append("</string>\n    <string>server</string>\n    <string>run</string>\n  </array>\n");
-    out.append("  <key>RunAtLoad</key><true/>\n  <key>ProcessType</key><string>Interactive</string>\n");
-    out.append("  <key>EnvironmentVariables</key>\n  <dict>\n");
-    var i: usize = 0;
-    while (i + 1 < settings.length) {
-        out.append("    <key>");
-        appendXml(mut out, settings[i]);
-        out.append("</key><string>");
-        appendXml(mut out, settings[i + 1]);
-        out.append("</string>\n");
-        i += 2;
-    }
-    out.append("  </dict>\n</dict>\n</plist>\n");
-    return out;
 }
 
 /// Has the server started at each login. The file's path.
@@ -68,7 +28,9 @@ fn startAtLogin() -> Result<String, String> {
     let path = String.format($"{folder}/{AGENT}.plist");
     let failed = String.format($"{path} cannot be written");
     var file = File.create(path.view()).ok() ?? { return Err(failed); };
-    if (file.write(agentFile(program.view(), settings[..]).view().bytes()).isErr()) { return Err(failed); }
+    if (file.write(
+        agentFile(AGENT, [program.view(), "server", "run"][..], settings[..]).view().bytes(),
+    ).isErr()) { return Err(failed); }
     return Ok(path);
 }
 

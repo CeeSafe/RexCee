@@ -44,6 +44,8 @@ public struct Config {
     public sidebar: bool;
     /// Whether what programs tell may become a notification of the system's.
     public notices: bool;
+    /// The window has the icon in the tray or the menu bar started.
+    public tray: bool;
     /// The program that a new block runs; "" for the user's own shell.
     public shell: String;
     /// The key that shows the quick terminal from any program, in `keysOf`'s spelling; "" for none.
@@ -62,6 +64,7 @@ impl Config {
         fontSize: USUAL_FONT,
         sidebar: true,
         notices: true,
+        tray: true,
         shell: String.create(),
         quickKey: String.create(),
         hosts: Vector<Host>.create(),
@@ -117,6 +120,7 @@ impl Config {
                 this.fontSize = size;
             }
             "sidebar" => { this.sidebar = switchOf(value) ?? { return Some(String.from("sidebar is on or off")); }; }
+            "tray" => { this.tray = switchOf(value) ?? { return Some(String.from("tray is on or off")); }; }
             "notices" => { this.notices = switchOf(value) ?? { return Some(String.from("notices is on or off")); }; }
             "shell" => {
                 let kind = File.kind(value).ok() ?? null;
@@ -326,6 +330,8 @@ public fn sample() -> String {
         # sidebar = on
         # Whether what programs tell may become a notification while the window is in the background.
         # notices = on
+        # the icon in the tray, on a Mac in the menu bar
+        # tray = on
         # What a new block runs, by its whole path. The user's own shell if left out.
         # shell = /bin/zsh
 

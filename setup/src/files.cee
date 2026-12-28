@@ -55,7 +55,11 @@ fn runs(folder: StringView) -> bool {
     for (i in 0..names.length) {
         let name = names[i].view();
         // This program is the uninstaller itself.
-        if (name.startsWith(UNINSTALLER) || !(name == FILES[0] || name == FILES[1] || isLeft(name))) { continue; }
+        if (name.startsWith(
+            UNINSTALLER,
+        ) || !(name == FILES[0] || name == FILES[1] || name == FILES[2] || isLeft(name))) {
+            continue;
+        }
         let path = String.format($"{folder}\\{name}");
         if (File.openWith(path.view(), OpenOptions.of().read().write()).isErr()) { return true; }
     }

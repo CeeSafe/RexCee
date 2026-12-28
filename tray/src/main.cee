@@ -1,0 +1,268 @@
+// The icon in Windows' tray and macOS's menu bar: whether the server runs, and what starts and stops it. It is a program of its own,
+// so that it stays when the window is closed. Linux has none (CEESAFE_FINDINGS.md, 31).
+//
+//     rexcee_tray            the icon; a second one ends at once
+//     rexcee_tray --start    and the server, as at login
+//     rexcee_tray --quit     ends the one that runs: 0 when it did, 1 when there was none
+
+import rex_config;
+import rex_icon;
+import rex_server;
+import rex_wire;
+
+const STATE: u32 = 1;
+const DETAIL: u32 = 2;
+const NEWER: u32 = 3;
+const OPEN: u32 = 10;
+const START: u32 = 11;
+const STOP: u32 = 12;
+const RESTART: u32 = 13;
+const EDIT: u32 = 20;
+const RELOAD: u32 = 21;
+const LOGIN: u32 = 22;
+const QUIT: u32 = 99;
+/// How long the system's bar is waited for at login.
+const LATE_MS: u64 = 30000;
+
+/// A line of the menu; one without a number is a separator, and one that is only told cannot be chosen.
+struct Entry {
+    id: u32;
+    title: String;
+    chosen: bool;
+    checked: bool;
+}
+
+fn counted(n: u64, one: StringView) -> String =>
+    if (n == 1) String.format($"1 {one}") else String.format($"{n} {one}s");
+
+fn stateLine(look: borrow Look) -> String {
+    if (look.health == Health.Stopped) { return String.from("Server is stopped"); }
+    if (look.health == Health.Silent) { return String.from("Server does not answer"); }
+    if (look.sessions == 0) { return String.from("Server runs, no sessions"); }
+    let sessions = counted(look.sessions, "session");
+    let blocks = counted(look.blocks, "terminal");
+    return String.format($"Server runs: {sessions}, {blocks}");
+}
+
+fn entriesOf(look: borrow Look, detail: StringView, atLogin: bool) -> Vector<Entry> {
+    var out = Vector<Entry>.create();
+    let told = (id: u32, title: String) => Entry { id: id, title: title, chosen: false, checked: false };
+    let item = (id: u32, title: StringView) => Entry {
+        id: id,
+        title: String.from(title),
+        chosen: true,
+        checked: false,
+    };
+    out.push(told(STATE, stateLine(look)));
+    if (look.health == Health.Runs && look.version.view() != VERSION) {
+        let version = look.version.view();
+        out.push(told(NEWER, String.format($"It is version {version}; restart it for {VERSION}")));
+    }
+    if (detail.length > 0) { out.push(told(DETAIL, String.from(detail))); }
+    out.push(item(0, ""));
+    out.push(item(OPEN, "Open RexCee"));
+    out.push(item(0, ""));
+    if (look.health == Health.Stopped) {
+        out.push(item(START, "Start Server"));
+    } else {
+        out.push(item(STOP, "Stop Server"));
+        out.push(item(RESTART, "Restart Server"));
+    }
+    out.push(item(0, ""));
+    out.push(item(EDIT, "Edit Configuration"));
+    if (look.health == Health.Runs) { out.push(item(RELOAD, "Reload Configuration")); }
+    out.push(Entry { id: LOGIN, title: String.from("Start at Login"), chosen: true, checked: atLogin });
+    out.push(item(0, ""));
+    // The server is not this program's, and goes on.
+    out.push(item(QUIT, "Quit This Icon"));
+    return out;
+}
+
+/// The icon as a PNG; without colour and paler while no server runs.
+fn picture(runs: bool) -> Vector<u8> {
+    let side: usize = 32;
+    var pixels = drawIcon(side);
+    if (!runs) {
+        for (i in 0..side * side) {
+            let sum = pixels[i * 4] as u32 * 3 + pixels[i * 4 + 1] as u32 * 6 + pixels[i * 4 + 2] as u32;
+            for (c in 0..3) { pixels[i * 4 + c] = truncate<u8>(sum / 10); }
+            pixels[i * 4 + 3] = truncate<u8>(pixels[i * 4 + 3] as u32 / 2);
+        }
+    }
+    return pngOf(pixels[..], side);
+}
+
+fn show(item: borrow mut StatusItem, look: borrow Look, detail: StringView, atLogin: bool) {
+    let runs = look.health == Health.Runs;
+    if (onWindows()) {
+        let _ = item.setImage(picture(runs)[..], false);
+        let line = stateLine(look);
+        item.setTitle(String.format($"RexCee\n{line}").view());
+    } else {
+        let _ = item.setSymbol(if (runs) "rectangle.split.2x1.fill" else "rectangle.split.2x1");
+    }
+    var menu = Menu.create();
+    menu.addMenu("RexCee");
+    for (one in entriesOf(look, detail, atLogin)[..]) {
+        if (one.id == 0) {
+            menu.addSeparator();
+            continue;
+        }
+        menu.addItem(one.id, one.title.view(), null);
+        if (!one.chosen) { menu.setEnabled(one.id, false); }
+        if (one.checked) { menu.setChecked(one.id, true); }
+    }
+    let _ = item.setMenu(menu);
+}
+
+/// Asks first when sessions would end with the server.
+fn mayEnd(verb: StringView) -> bool {
+    var none: Link? = null;
+    let now = lookAt(mut none);
+    if (now.health == Health.Runs && now.blocks == 0) { return true; }
+    let what = if (now.health == Health.Runs) counted(now.sessions, "session") else String.from("what it has open");
+    let blocks = counted(now.blocks, "terminal");
+    let rest = if (now.health == Health.Runs) String.format($" with {blocks}") else String.create();
+    return agrees(
+        String.format($"{verb} RexCee's server?\n\nThis ends {what}{rest}, and the programs in them.").view(),
+        verb,
+    );
+}
+
+fn choose(id: u32) -> StringView<static> => match (id) {
+    OPEN => openWindow(),
+    START => startServer(),
+    STOP => if (mayEnd("Stop")) stopServer() else "",
+    RESTART => if (mayEnd("Restart")) restartServer() else "",
+    EDIT => editConfig(),
+    RELOAD => reloadConfig(),
+    LOGIN => startAtLogin(!startsAtLogin()),
+    _ => "",
+};
+
+fn restartServer() -> StringView<static> {
+    let why = stopServer();
+    return if (why.length > 0) why else startServer();
+}
+
+/// The file whose lock the icon holds as long as it is there, so that there is one for each server.
+fn lockPath() -> String? {
+    var path = socketPath() ?? { return null; };
+    path.append(".tray");
+    return Some(path);
+}
+
+fn quitPath(lock: StringView) -> String => String.format($"{lock}.quit");
+
+fn quitOther() -> i32 {
+    let path = lockPath() ?? { return 1; };
+    if (!isThere(path.view())) { return 1; }
+    let free = () => match (File.openOrCreate(path.view())) {
+        Ok(file) => file.tryLock(FileLock.Exclusive, 0, 1).ok() ?? false,
+        Err(_) => false,
+    };
+    if (free()) { return 1; }
+    let sign = quitPath(path.view());
+    if (File.create(sign.view()).isErr()) { return 2; }
+    let until = Timer.now() + CHANGE_MS;
+    while (Timer.now() < until) {
+        Thread.sleep(100);
+        if (free()) { return 0; }
+    }
+    let _ = File.remove(sign.view());
+    return 2;
+}
+
+/// What the thread saw last.
+struct Seen { look: Look; }
+
+impl Seen {
+    fn copy(borrow this) -> Look => copyOf(this.look);
+
+    /// True when it is not what was seen before.
+    fn take(borrow mut this, now: Look) -> bool {
+        let other = this.look != now;
+        this.look = now;
+        return other;
+    }
+}
+
+fn lastOf(seen: borrow Arc<Mutex<Seen>>) -> Look {
+    var guard = seen.get().lock();
+    return guard.data().copy();
+}
+
+/// The icon. At login the system's bar may come later than this program.
+fn newItem(patience: u64) -> StatusItem? {
+    let until = Timer.now() + patience;
+    loop {
+        if (StatusItem.create() is Ok(item)) { return Some(item); }
+        if (Timer.now() >= until) { return null; }
+        Thread.sleep(500);
+    }
+}
+
+fn main() -> i32 {
+    ignoreBrokenPipes();
+    let word = Process.argument(1) ?? "";
+    if (word == "--quit") { return quitOther(); }
+    if (word.length > 0 && word != "--start") {
+        Console.writeErrorLine("rexcee_tray [--start | --quit]");
+        return 2;
+    }
+    let path = lockPath() ?? { return 1; };
+    let Ok(lock) = File.openOrCreate(path.view()) else { return 1; };
+    if (lock.tryLock(FileLock.Exclusive, 0, 1).ok() != Some(true)) { return 0; }
+    let sign = quitPath(path.view());
+    let _ = File.remove(sign.view());
+    // The server first: it is to run at login also when there is no place for the icon.
+    var detail: StringView<static> = if (word == "--start") startServer() else "";
+    var item = newItem(if (word == "--start") LATE_MS else 0) ?? {
+        Console.writeErrorLine("rexcee_tray: there is no tray or menu bar here");
+        return 1;
+    };
+    let seen = Arc<Mutex<Seen>>.create(Mutex<Seen>.create(Seen { look: stoppedLook() }));
+    let shared = seen.clone();
+    let waker = item.waker();
+    let watches = Thread.service("rexcee-look", move () => {
+        var held: Link? = null;
+        loop {
+            let now = lookAt(mut held);
+            var changed = false;
+            {
+                var guard = shared.get().lock();
+                changed = guard.data().take(now);
+            }
+            if (changed) { waker.wake(); }
+            Thread.sleep(LOOK_MS);
+        }
+    });
+    if (watches.isErr()) { return 1; }
+    var shown: Look? = null;
+    var shownDetail: StringView<static> = "";
+    var shownLogin = false;
+    loop {
+        let now = lastOf(seen);
+        let atLogin = startsAtLogin();
+        if (shown != Some(now) || shownDetail != detail || shownLogin != atLogin) {
+            show(mut item, now, detail, atLogin);
+            shown = Some(now);
+            shownDetail = detail;
+            shownLogin = atLogin;
+        }
+        Window.waitAny(1000);
+        while (item.nextChoice() is Some(id)) {
+            if (id == QUIT) { return 0; }
+            detail = choose(id);
+            // Seen at once, and not only with the thread's next look.
+            var none: Link? = null;
+            let after = lookAt(mut none);
+            var guard = seen.get().lock();
+            guard.data().look = after;
+        }
+        if (isThere(sign.view())) {
+            let _ = File.remove(sign.view());
+            return 0;
+        }
+    }
+}

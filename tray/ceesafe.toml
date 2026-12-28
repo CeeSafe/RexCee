@@ -1,0 +1,16 @@
+[package]
+name = "rexcee_tray"
+version = "0.3.0"
+kind = "executable"
+windowed = true
+out-of-memory = "panic"
+ceesafec = ">=0.95.127"
+tests = ["tests"]
+
+[dependencies]
+json = { path = "../../../CeeSafeLibs/json" }
+rex_config = { path = "../config" }
+rex_icon = { path = "../icon" }
+rex_model = { path = "../model" }
+rex_server = { path = "../server" }
+rex_wire = { path = "../wire" }

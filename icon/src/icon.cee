@@ -44,7 +44,7 @@ impl Paint {
 }
 
 /// The icon as rows of RGBA, `side` pixels wide and high.
-fn drawIcon(side: usize) -> Vector<u8> {
+public fn drawIcon(side: usize) -> Vector<u8> {
     var out = Vector<u8>.create();
     let size = round<f64>(side);
     for (row in 0..side) {
@@ -84,7 +84,7 @@ fn putChunk(out: borrow mut Vector<u8>, kind: StringView, content: Slice<u8>) {
 }
 
 /// A PNG of RGBA rows.
-fn pngOf(pixels: Slice<u8>, side: usize) -> Vector<u8> {
+public fn pngOf(pixels: Slice<u8>, side: usize) -> Vector<u8> {
     var out = Vector<u8>.create();
     out.extend([0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A][..]);
     var head = Vector<u8>.create();
@@ -105,7 +105,7 @@ fn pngOf(pixels: Slice<u8>, side: usize) -> Vector<u8> {
 }
 
 /// The icon in all its sizes, as macOS keeps them in one file.
-fn icnsOf() -> Vector<u8> {
+public fn icnsOf() -> Vector<u8> {
     let kinds = ["ic11", "ic12", "ic07", "ic13", "ic08", "ic14", "ic09", "ic10"];
     let sides = [32usize, 64, 128, 256, 256, 512, 512, 1024];
     var body = Vector<u8>.create();

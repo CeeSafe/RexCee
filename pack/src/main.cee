@@ -4,8 +4,12 @@
 //     rexcee_pack [--identity NAME]    the identity to sign with; without one it is signed for this Mac alone
 //     rexcee_pack windows              out/windows/RexCee-Setup.exe instead, on any computer that has zig
 
+import rex_icon;
+
 const APP: StringView<static> = "out/RexCee.app";
 const IDENTIFIER: StringView<static> = "io.github.ceesafe.rexcee";
+/// The icon in the menu bar, an app in the app.
+const MENU: StringView<static> = "out/RexCee.app/Contents/Library/LoginItems/RexCee Menu.app";
 /// The oldest macOS that it runs on.
 const OLDEST: StringView<static> = "12.0";
 
@@ -83,10 +87,34 @@ fn infoFor(version: StringView) -> String => String.format(
     IDENTIFIER, version, version, OLDEST, IDENTIFIER,
 );
 
-/// Builds a package into the bundle, for the oldest macOS too.
-fn build(folder: StringView, program: StringView) -> Result<void, String> {
+/// The menu bar's app has no place in the Dock.
+fn menuInfoFor(version: StringView) -> String => String.format(
+    """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+      <key>CFBundleExecutable</key><string>rexcee_tray</string>
+      <key>CFBundleIdentifier</key><string>{}.menu</string>
+      <key>CFBundleName</key><string>RexCee Menu</string>
+      <key>CFBundlePackageType</key><string>APPL</string>
+      <key>CFBundleShortVersionString</key><string>{}</string>
+      <key>CFBundleVersion</key><string>{}</string>
+      <key>CFBundleIconFile</key><string>RexCee</string>
+      <key>LSMinimumSystemVersion</key><string>{}</string>
+      <key>LSUIElement</key><true/>
+      <key>NSHighResolutionCapable</key><true/>
+    </dict>
+    </plist>
+
+    """,
+    IDENTIFIER, version, version, OLDEST,
+);
+
+/// Builds a package into a bundle, for the oldest macOS too.
+fn build(folder: StringView, bundle: StringView, program: StringView) -> Result<void, String> {
     let line = String.format(
-        $"cd '../{folder}' && MACOSX_DEPLOYMENT_TARGET={OLDEST} ceesafec build -o '../pack/{APP}/Contents/MacOS/{program}'",
+        $"cd '../{folder}' && MACOSX_DEPLOYMENT_TARGET={OLDEST} ceesafec build -o '../pack/{bundle}/Contents/MacOS/{program}'",
     );
     return run("sh", ["-c", line.view()][..]);
 }
@@ -96,15 +124,20 @@ fn pack(identity: StringView) -> Result<void, String> {
     let programs = String.format($"{APP}/Contents/MacOS");
     let resources = String.format($"{APP}/Contents/Resources");
     run("rm", ["-rf", APP][..])?;
-    run("mkdir", ["-p", programs.view(), resources.view()][..])?;
-    build("app", "rexcee_app")?;
-    build("cli", "rexcee")?;
+    let menuPrograms = String.format($"{MENU}/Contents/MacOS");
+    let menuResources = String.format($"{MENU}/Contents/Resources");
+    run("mkdir", ["-p", programs.view(), resources.view(), menuPrograms.view(), menuResources.view()][..])?;
+    build("app", APP, "rexcee_app")?;
+    build("cli", APP, "rexcee")?;
+    build("tray", MENU, "rexcee_tray")?;
+    write(String.format($"{menuResources}/RexCee.icns").view(), icnsOf()[..])?;
+    write(String.format($"{MENU}/Contents/Info.plist").view(), menuInfoFor(version.view()).view().bytes())?;
     write(String.format($"{resources}/RexCee.icns").view(), icnsOf()[..])?;
     write(String.format($"{APP}/Contents/Info.plist").view(), infoFor(version.view()).view().bytes())?;
     let own = identity.length == 0;
     // Apple's notaries want the time and the hardened runtime.
     let command = String.format($"{programs}/rexcee");
-    for (what in [command.view(), APP]) {
+    for (what in [command.view(), MENU, APP]) {
         if (own) {
             run("codesign", ["--force", "--sign", "-", what][..])?;
         } else {

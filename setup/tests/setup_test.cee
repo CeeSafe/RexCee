@@ -23,7 +23,7 @@ fn theRestOfThePathStays() -> Result<void, TestFailure> {
 
 @test
 fn onlyOwnFilesAreLeftOvers() -> Result<void, TestFailure> {
-    for (name in ["rexcee.exe.new", "rexcee_app.exe.old-12", "uninstall.exe.old-1"]) { Check.isTrue(isLeft(name), name)?; }
+    for (name in ["rexcee.exe.new", "rexcee_app.exe.old-12", "rexcee_tray.exe.old-3", "uninstall.exe.old-1"]) { Check.isTrue(isLeft(name), name)?; }
     for (name in ["rexcee.exe", "notes.old-1", "rexcee.exe.txt", ""]) { Check.isTrue(!isLeft(name), name)?; }
     return Ok();
 }

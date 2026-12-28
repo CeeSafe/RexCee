@@ -22,7 +22,7 @@ $before = UserPath
 
 Is 'other words are refused quietly' 2 (Run $setup '--quiet --to nowhere --quiet')
 Is 'it installs' 0 (Run $setup '--quiet')
-Is 'with its three files' 'rexcee.exe rexcee_app.exe uninstall.exe' ((Get-ChildItem $dir | Sort-Object Name).Name -join ' ')
+Is 'with its four files' 'rexcee.exe rexcee_app.exe rexcee_tray.exe uninstall.exe' ((Get-ChildItem $dir | Sort-Object Name).Name -join ' ')
 Is 'the command runs' 0 $(& $rexcee --version | Out-Null; $LASTEXITCODE)
 Is 'the Start menu has it' "$dir\rexcee_app.exe" (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
 Is 'so has the Path' 1 @((UserPath).Split(';') | Where-Object { $_ -eq $dir }).Count

@@ -32,6 +32,7 @@ github.com/CeeSafe.
 | 10 | Windows: ConPTY, live test, the app | done, on x86-64, with an installer (`setup`) |
 | 11 | Linux as a tested platform | done, on Ubuntu 24.04: the command line on x86-64 and ARM, the window on ARM |
 | 12 | Pairing, private networks | done as `rexcee pair`: ssh with a key for RexCee alone, or for looking on; no listener of our own (docs/PAIRING.md) |
+| 13 | An icon in Windows' tray and macOS's menu bar that shows, starts and stops the server | done as a program of its own (`tray`); see below |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.
@@ -64,7 +65,12 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   the top, 45 % of the screen high. The key is taken by its place on an American keyboard.
 - `rexcee server install` is macOS's only, and was tried up to the file that it writes, not with a login.
 - RexCee-Setup.exe is not signed: a downloaded one is stopped by SmartScreen until the user says otherwise. It is for x86-64 alone.
-- On Windows `rexcee://` addresses open nothing, and the server does not start at login.
+- On Windows `rexcee://` addresses open nothing.
+- The icon in the tray looks at this computer's server alone, not at hosts. It starts with the window, or at login once "Start at Login" is
+  chosen; that was tried up to what it writes, not with a login. On the Mac that is an entry apart from `rexcee server install`.
+  While its question is open the icon does nothing else. A quiet update on Windows leaves the old icon running until it is ended.
+  Linux has none, as CeeSafe has none there (CEESAFE_FINDINGS.md, 31).
+- The installer's own test (`setup/tests/live.ps1`) was not run since the icon came: removing it with the icon there is untried.
 - Removing RexCee on Windows ends its server first. If its window is open then, it asks for that to be closed and to begin again.
 - The configuration is a list of lines and no program: it has no conditions and no keys that run more than one command. The
   font cannot be chosen, only its size.

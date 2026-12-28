@@ -1,0 +1,117 @@
+// The programs beside this one, and what the two systems do differently.
+
+import rex_config;
+import rex_wire;
+
+/// Where this program is in RexCee.app, from the app's own folder.
+const HELPER: StringView<static> = "/Contents/Library/LoginItems/RexCee Menu.app/Contents/MacOS";
+const AGENT: StringView<static> = "io.github.ceesafe.rexcee.menu";
+const RUN_KEY: StringView<static> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+fn onMac() -> bool {
+    if (cfg("target.macos")) { return true; }
+    return false;
+}
+
+fn ownFolder() -> String? {
+    let own = Process.executable().ok() ?? { return null; };
+    let at = own.view().lastIndexOf(if (onWindows()) "\\" else "/") ?? { return null; };
+    return Some(String.from(own.view()[..at]));
+}
+
+/// RexCee.app, when this program is in it.
+fn bundleOf(folder: StringView) -> StringView? =>
+    if (folder.length > HELPER.length && folder.endsWith(HELPER)) Some(
+        folder[..folder.length - HELPER.length],
+    ) else null;
+
+/// A program of RexCee's, beside this one or in the app that has it.
+fn programAt(name: StringView) -> String? {
+    let folder = ownFolder() ?? { return null; };
+    let path = match (bundleOf(folder.view())) {
+        Some(bundle) => String.format($"{bundle}/Contents/MacOS/{name}"),
+        null => if (onWindows()) String.format($"{folder}\\{name}.exe") else String.format($"{folder}/{name}"),
+    };
+    return if (isThere(path.view())) Some(path) else null;
+}
+
+/// Starts a program that goes on without this one.
+fn startOf(words: Slice<String>) -> bool {
+    if (onWindows()) { return startApart(words); }
+    var rest = Vector<StringView>.create();
+    for (i in 1..words.length) { rest.push(words[i].view()); }
+    return Process.spawn(words[0].view(), rest, ChildOptions.quiet()).isOk();
+}
+
+/// Shows the window: the one that is open, or a new one.
+fn openWindow() -> StringView<static> {
+    let failed = "RexCee's window cannot be opened";
+    if (ownFolder() is Some(folder)) {
+        if (bundleOf(folder.view()) is Some(bundle)) {
+            return if (startOf([String.from("/usr/bin/open"), String.from(bundle)][..])) "" else failed;
+        }
+    }
+    let program = programAt("rexcee_app") ?? { return failed; };
+    if (onWindows() && frontWindowOf(program.view(), "RexCee")) { return ""; }
+    return if (startOf([program][..])) "" else failed;
+}
+
+/// Opens the configuration in the system's editor for text, and makes it first if it is missing.
+fn editConfig() -> StringView<static> {
+    let path = configPath() ?? { return "There is no folder for the configuration"; };
+    if (!isThere(path.view()) && writeSample().isErr()) { return "The configuration cannot be written"; }
+    let opened = if (onWindows()) startOf([String.from("notepad.exe"), path][..]) else startOf(
+        [String.from("/usr/bin/open"), String.from("-t"), path][..],
+    );
+    return if (opened) "" else "The configuration cannot be opened";
+}
+
+/// Asks before something that cannot be undone. False when the user does not want it, or cannot be asked.
+fn agrees(question: StringView, verb: StringView) -> bool {
+    if (onWindows()) { return askUser("RexCee", question, Asking.Choosing); }
+    var words = Vector<StringView>.create();
+    // The texts are handed over as arguments and so are no part of the script.
+    for (line in [
+        "on run texts", "activate",
+        "display dialog (item 1 of texts) with title \"RexCee\" buttons {\"Cancel\", item 2 of texts} default button 1 cancel button 1 with icon caution",
+        "end run",
+    ]) {
+        words.push("-e");
+        words.push(line);
+    }
+    words.push(question);
+    words.push(verb);
+    let Ok(done) = Process.capture("/usr/bin/osascript", words, null) else { return false; };
+    return done.status == 0;
+}
+
+// ---- at login ------------------------------------------------------------------------------------------------------
+
+fn agentPath() -> String? {
+    let home = Environment.variable("HOME") ?? "";
+    return if (home.length > 0) Some(String.format($"{home}/Library/LaunchAgents/{AGENT}.plist")) else null;
+}
+
+fn startsAtLogin() -> bool {
+    if (onWindows()) { return settingOf(RUN_KEY, "RexCee") is Setting.Text(_, _); }
+    let path = agentPath() ?? { return false; };
+    return isThere(path.view());
+}
+
+/// Has this program and the server started when the user logs in, or no longer.
+fn startAtLogin(on: bool) -> StringView<static> {
+    let failed = "What starts at login cannot be changed";
+    let own = Process.executable().ok() ?? { return failed; };
+    if (onWindows()) {
+        let line = String.format($"\"{own}\" --start");
+        let done = if (on) setSetting(RUN_KEY, "RexCee", line.view(), false) else removeSetting(RUN_KEY, "RexCee");
+        return if (done) "" else failed;
+    }
+    let path = agentPath() ?? { return failed; };
+    if (!on) { return if (File.remove(path.view()).isOk()) "" else failed; }
+    if (path.view().lastIndexOf("/") is Some(at)) { let _ = Directory.create(path.view()[..at]); }
+    let shell = Environment.variable("SHELL") ?? "/bin/zsh";
+    let text = agentFile(AGENT, [own.view(), "--start"][..], ["SHELL", shell][..]);
+    var file = File.create(path.view()).ok() ?? { return failed; };
+    return if (file.write(text.view().bytes()).isOk()) "" else failed;
+}

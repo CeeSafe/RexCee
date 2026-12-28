@@ -151,6 +151,7 @@ fn runWindows() -> i32 {
         }));
     }
     app.start(mut pane.ui, mut window, mut raster);
+    if (app.config.tray) { startTray(); }
     var caught = String.create();
     let menus = appMenu();
     var shows = true;

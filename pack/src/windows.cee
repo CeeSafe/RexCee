@@ -28,9 +28,15 @@ fn packWindows() -> Result<void, String> {
     run("mkdir", ["-p", WINDOWS][..])?;
     buildWindows("cli", "rexcee", false, resourcesFor("rexcee", "RexCee's command line", version.view())[..])?;
     buildWindows("app", "rexcee_app", true, resourcesFor("rexcee_app", "RexCee", version.view())[..])?;
+    buildWindows(
+        "tray",
+        "rexcee_tray",
+        true,
+        resourcesFor("rexcee_tray", "RexCee's icon in the tray", version.view())[..],
+    )?;
     var all = resourcesFor("RexCee-Setup", "RexCee Setup", version.view());
     putEntry(mut all, DATA, 100, version.view().bytes());
-    let programs = ["rexcee", "rexcee_app"];
+    let programs = ["rexcee", "rexcee_app", "rexcee_tray"];
     for (i in 0..programs.length) {
         let name = programs[i];
         let path = String.format($"{WINDOWS}/{name}.exe");

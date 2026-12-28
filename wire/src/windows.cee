@@ -728,6 +728,19 @@ public fn removeSettings(key: StringView) -> bool {
     }
 }
 
+/// Removes one text of a key. One that is not there is as good.
+/// Safety: the names end in a zero and live through the call. The type is RegDeleteKeyValueW's.
+public fn removeSetting(key: StringView, name: StringView) -> bool {
+    let at = loaded("advapi32.dll", "RegDeleteKeyValueW");
+    if (at == 0) { return false; }
+    let (wideKey, wideName) = (wide(key), wide(name));
+    unsafe {
+        let remove = at as extern "C" fn(usize, *u16, *u16) -> i32;
+        let status = remove(USER_KEY, wideKey.view().ptr, wideName.view().ptr);
+        return status == 0 || status == 2;
+    }
+}
+
 /// Tells the programs that run, the desktop among them, that the user's environment is another now.
 /// Safety: the text lives through the call, which waits. The type is SendMessageTimeoutW's; the numbers are HWND_BROADCAST,
 /// WM_SETTINGCHANGE and SMTO_ABORTIFHUNG.
@@ -878,4 +891,63 @@ public fn showOwnIcon(title: StringView) {
             if (icon != 0) { setIcon(window, if (big) -14 else -34, icon); }
         }
     }
+}
+
+/// The program that a process runs, or "".
+/// Safety: the handle is closed once; the room has the size that is given, in characters. The types are those of OpenProcess
+/// (PROCESS_QUERY_LIMITED_INFORMATION) and QueryFullProcessImageNameW.
+fn programOf(process: u32) -> String {
+    let (open, name) = (kernel("OpenProcess"), kernel("QueryFullProcessImageNameW"));
+    if (open == 0 || name == 0) { return String.create(); }
+    var room = Vector<u16>.create();
+    room.resize(1024, 0);
+    var length: u32 = 1024;
+    unsafe {
+        let openOne = open as extern "C" fn(u32, i32, u32) -> usize;
+        let nameOf = name as extern "C" fn(usize, u32, *mut u16, *mut u32) -> i32;
+        let held = openOne(0x1000, 0, process);
+        if (held == 0) { return String.create(); }
+        let good = nameOf(held, 0, room.viewMut().ptr, borrow mut length as *mut u32) != 0;
+        closeHandle(held);
+        if (!good) { return String.create(); }
+    }
+    return narrow(room[..length as usize]) ?? String.create();
+}
+
+/// Whether a path is the program's, also as the installer renames one that runs: with ".old-" and a number at its end.
+public fn isProgram(path: StringView, program: StringView) -> bool {
+    if (!path.isCharBoundary(program.length)) { return false; }
+    let rest = path[program.length..];
+    return path[..program.length].equalsIgnoreAsciiCase(program) && (rest.length == 0 || rest.startsWith(".old-"));
+}
+
+/// Brings the window with this title of that program to the front. False when there is none.
+/// Safety: the title ends in a zero and lives through the calls; a window that is gone meanwhile is refused. The types are those
+/// of the functions, and 9 is SW_RESTORE.
+public fn frontWindowOf(program: StringView, title: StringView) -> bool {
+    let find = loaded("user32.dll", "FindWindowExW");
+    let owner = loaded("user32.dll", "GetWindowThreadProcessId");
+    let small = loaded("user32.dll", "IsIconic");
+    let show = loaded("user32.dll", "ShowWindow");
+    let front = loaded("user32.dll", "SetForegroundWindow");
+    if (find == 0 || owner == 0 || small == 0 || show == 0 || front == 0) { return false; }
+    let wideTitle = wide(title);
+    unsafe {
+        let next = find as extern "C" fn(usize, usize, usize, *u16) -> usize;
+        let ownerOf = owner as extern "C" fn(usize, *mut u32) -> u32;
+        let isSmall = small as extern "C" fn(usize) -> i32;
+        let showIt = show as extern "C" fn(usize, i32) -> i32;
+        let toFront = front as extern "C" fn(usize) -> i32;
+        var window: usize = 0;
+        loop {
+            window = next(0, window, 0, wideTitle.view().ptr);
+            if (window == 0) { return false; }
+            var process: u32 = 0;
+            ownerOf(window, borrow mut process as *mut u32);
+            if (isProgram(programOf(process).view(), program)) { break; }
+        }
+        if (isSmall(window) != 0) { showIt(window, 9); }
+        toFront(window);
+    }
+    return true;
 }

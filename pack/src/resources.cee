@@ -1,6 +1,8 @@
 // What a Windows program carries besides its code: its icon, what it says of itself, and in an installer other files. This is
 // the file that a resource compiler would write (`.res`), which the linker takes.
 
+import rex_icon;
+
 const ICON: usize = 3;
 const DATA: usize = 10;
 const ICONS: usize = 14;

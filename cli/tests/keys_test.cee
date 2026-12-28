@@ -1,5 +1,6 @@
 import rex_config;
 import rex_model;
+import rex_wire;
 
 fn key(name: StringView) -> String {
     let bytes = keyBytes(name) ?? { return String.from("?"); };
@@ -58,7 +59,7 @@ fn shellsAreOfferedWhatFits() -> Result<void, TestFailure> {
 
 @test
 fn theLoginFileIsWhole() -> Result<void, TestFailure> {
-    let made = agentFile("/a & b/rexcee", ["SHELL", "/bin/<z>"][..]);
+    let made = agentFile(AGENT, ["/a & b/rexcee"][..], ["SHELL", "/bin/<z>"][..]);
     Check.isTrue(made.view().contains("<string>/a &amp; b/rexcee</string>"), "the program")?;
     Check.isTrue(made.view().contains("<key>SHELL</key><string>/bin/&lt;z&gt;</string>"), "a setting")?;
     return Check.isTrue(made.view().contains("<string>io.github.ceesafe.rexcee.server</string>"), "the name");

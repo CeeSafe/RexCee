@@ -1,0 +1,47 @@
+// What has macOS start a program at each login: a file for launchd.
+
+fn appendXml(out: borrow mut String, text: StringView) {
+    for (c in text.chars()) {
+        match (c.value) {
+            '&' => { out.append("&amp;"); }
+            '<' => { out.append("&lt;"); }
+            '>' => { out.append("&gt;"); }
+            _ => { out.appendChar(c.value); }
+        }
+    }
+}
+
+/// The file for launchd, by its label and the program with its words. `settings` are names and values in turn, which the program
+/// is to have in its environment.
+public fn agentFile(label: StringView, words: Slice<StringView>, settings: Slice<StringView>) -> String {
+    var out = String.from(
+        """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>Label</key><string>
+        """,
+    );
+    out.append(label);
+    out.append("</string>\n  <key>ProgramArguments</key>\n  <array>\n");
+    for (word in words) {
+        out.append("    <string>");
+        appendXml(mut out, word);
+        out.append("</string>\n");
+    }
+    out.append("  </array>\n");
+    out.append("  <key>RunAtLoad</key><true/>\n  <key>ProcessType</key><string>Interactive</string>\n");
+    out.append("  <key>EnvironmentVariables</key>\n  <dict>\n");
+    var i: usize = 0;
+    while (i + 1 < settings.length) {
+        out.append("    <key>");
+        appendXml(mut out, settings[i]);
+        out.append("</key><string>");
+        appendXml(mut out, settings[i + 1]);
+        out.append("</string>\n");
+        i += 2;
+    }
+    out.append("  </dict>\n</dict>\n</plist>\n");
+    return out;
+}

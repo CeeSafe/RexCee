@@ -269,3 +269,10 @@ lib/std has none of them, and an installer needs all three.
 
 Wanted: a library of CeeSafe's for the registry and shell links.
 Instead: `settingOf`, `setSetting`, `makeShortcut` and `askUser` in wire/src/windows.cee.
+
+## 31. No icon in the tray on Linux
+
+`StatusItem.create` is `Unsupported` there. Most desktops show icons of the StatusNotifierItem protocol, which goes over D-Bus.
+
+Wanted: `StatusItem` over that protocol, and `Unsupported` only where no desktop listens.
+Instead: RexCee has no icon on Linux.

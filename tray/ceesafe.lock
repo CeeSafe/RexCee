@@ -1,0 +1,33 @@
+# Written by ceesafec fetch (spec/tooling.md §4.3). Commit it with ceesafe.toml.
+
+[[package]]
+name = "ceeui"
+source = "path+../../ceesafe-editor/CeeUI/ceeui"
+
+[[package]]
+name = "code_terminal"
+source = "path+../../ceesafe-editor/terminal"
+
+[[package]]
+name = "json"
+source = "path+../../../CeeSafeLibs/json"
+
+[[package]]
+name = "rex_config"
+source = "path+../config"
+
+[[package]]
+name = "rex_icon"
+source = "path+../icon"
+
+[[package]]
+name = "rex_model"
+source = "path+../model"
+
+[[package]]
+name = "rex_server"
+source = "path+../server"
+
+[[package]]
+name = "rex_wire"
+source = "path+../wire"

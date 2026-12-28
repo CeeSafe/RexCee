@@ -94,3 +94,10 @@ fn framesComeWholeAndInOrder() -> Result<void, TestFailure> {
     Check.isTrue(frames[1].block == 9 && frames[1].bytes.length == 700000, "the large one")?;
     return Check.isTrue(frames[2].block == 10 && frames[2].kind == FrameKind.Output, "the last");
 }
+
+@test
+fn aRenamedProgramIsStillTheSame() -> Result<void, TestFailure> {
+    let own = "C:\\R\\rexcee_app.exe";
+    Check.isTrue(isProgram("c:\\r\\REXCEE_app.exe", own) && isProgram("C:\\R\\rexcee_app.exe.old-12", own), "ours")?;
+    return Check.isTrue(!isProgram("C:\\R\\rexcee_app.exe2", own) && !isProgram("C:\\R", own) && !isProgram("", own), "others");
+}

@@ -1,0 +1,110 @@
+// What the tray knows of the server, and does with it. A thread asks the server how it is; what the user chooses is done on the
+// main thread, each with a time after which it is given up.
+
+import json;
+import rex_model;
+import rex_wire;
+
+/// How often the server is asked.
+const LOOK_MS: u64 = 1000;
+/// How long it has for an answer.
+const ANSWER_MS: u64 = 2000;
+/// How long it has to begin, or to end.
+const CHANGE_MS: u64 = 5000;
+
+@derive(Equal)
+enum Health { Stopped, Runs, Silent }
+
+@derive(Equal)
+struct Look {
+    health: Health;
+    sessions: u64;
+    blocks: u64;
+    version: String;
+}
+
+fn copyOf(look: borrow Look) -> Look =>
+    Look { health: look.health, sessions: look.sessions, blocks: look.blocks, version: look.version.clone() };
+
+fn stoppedLook() -> Look => Look { health: Health.Stopped, sessions: 0, blocks: 0, version: String.create() };
+
+fn connected() -> Link? {
+    let path = socketPath() ?? { return null; };
+    let fd = connectTo(path.view()).ok() ?? { return null; };
+    return Some(Link.over(fd));
+}
+
+/// Asks the server something. Null when it does not answer in time or refuses.
+fn ask(link: borrow mut Link, method: StringView) -> JsonValue? {
+    link.send(request(1, method, JsonValue.object()));
+    var waits = Waits.create();
+    let until = Timer.now() + ANSWER_MS;
+    loop {
+        link.flush();
+        while (link.next() is Some(frame)) {
+            if (frame.kind != FrameKind.Message) { continue; }
+            let Ok(message) = Json.parse(frame.bytes[..]) else { return null; };
+            if (numberAt(message, "id") != Some(1)) { continue; }
+            let result = message.get("result") ?? { return null; };
+            return Some(result.clone());
+        }
+        let now = Timer.now();
+        if (link.broken || now >= until) { return null; }
+        waits.clear();
+        waits.add(link.fd, true, link.waiting() > 0);
+        waits.wait(100);
+        link.fill();
+    }
+}
+
+/// How the server is now. The link is kept from one look to the next.
+fn lookAt(held: borrow mut (Link?)) -> Look {
+    if (held.isNull()) { held = connected(); }
+    if (held is Some(link)) {
+        if (ask(mut link, "server.status") is Some(status)) {
+            return Look {
+                health: Health.Runs, sessions: numberAt(
+                    status,
+                    "sessions",
+                ) ?? 0, blocks: numberAt(status, "blocks") ?? 0,
+                version: String.from(textAt(status, "version")),
+            };
+        }
+    } else {
+        return stoppedLook();
+    }
+    held = null;
+    var again = connected();
+    if (again.isNull()) { return stoppedLook(); }
+    var look = stoppedLook();
+    look.health = Health.Silent;
+    return look;
+}
+
+fn waitUntil(runs: bool) -> bool {
+    let until = Timer.now() + CHANGE_MS;
+    while (Timer.now() < until) {
+        if (connected().isSome() == runs) { return true; }
+        Thread.sleep(50);
+    }
+    return false;
+}
+
+/// What went wrong, or "".
+fn startServer() -> StringView<static> {
+    if (connected().isSome()) { return ""; }
+    let program = programAt("rexcee") ?? { return "The command rexcee is not beside this program"; };
+    if (!startOf([program, String.from("server"), String.from("run")][..])) { return "The server cannot be started"; }
+    return if (waitUntil(true)) "" else "The server does not answer";
+}
+
+fn stopServer() -> StringView<static> {
+    var link = connected() ?? { return ""; };
+    let _ = ask(mut link, "server.stop");
+    return if (waitUntil(false)) "" else "The server does not stop";
+}
+
+fn reloadConfig() -> StringView<static> {
+    var link = connected() ?? { return "The server is stopped"; };
+    return if (ask(mut link, "config.reload").isSome()) "" else "The server does not answer";
+}
