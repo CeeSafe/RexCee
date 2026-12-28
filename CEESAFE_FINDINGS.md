@@ -171,3 +171,18 @@ The script grammar has no step that takes the focus from the window, so what an 
 
 Wanted: a step such as `focus:0`.
 Instead: a test with a `Platform` of its own whose `windowFocused` is false, and `CEESAFE_NOTIFICATIONS_DUMP`.
+
+## 18. `File.status` on Windows
+
+It gives `Unsupported` there, as its documentation says, but `File.status(path).isErr()` as "nothing is there" compiles for Windows and
+is always true. A configuration file was silently passed over for that.
+
+Wanted: `File.status` on Windows, or a warning when a package is built for a system where a function it calls never works.
+Instead: `File.kind`, which works on all.
+
+## 19. `args` has no completion
+
+A `Command` cannot be asked for its options, arguments and subcommands, so completion has nothing to read them from.
+
+Wanted: these as public, or `command.complete(words)`.
+Instead: cli/src/completion.cee reads the text of `--help`, made very wide with `setWidth`.

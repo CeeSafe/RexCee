@@ -14,6 +14,7 @@ ceeui_fonts = { path = "../../ceesafe-editor/CeeUI/ceeui-fonts" }
 ceeui_desktop = { path = "../../ceesafe-editor/CeeUI/ceeui-desktop" }
 ceeui_tasks = { path = "../../ceesafe-editor/CeeUI/ceeui-tasks" }
 code_terminal = { path = "../../ceesafe-editor/terminal" }
+rex_config = { path = "../config" }
 rex_model = { path = "../model" }
 rex_wire = { path = "../wire" }
 rex_server = { path = "../server" }

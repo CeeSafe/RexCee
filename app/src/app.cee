@@ -4,11 +4,11 @@ import ceeui;
 import ceeui_desktop;
 import code_terminal;
 import json;
+import rex_config;
 import rex_model;
 import rex_wire;
 
 const PAST: usize = 10000;
-const USUAL_FONT: f32 = 13.0;
 /// How long a frame may take in what came: a program that never stops must not hold the window.
 const HEAR_MS: u64 = 10;
 const NOTICE_MS: u64 = 5000;
@@ -38,6 +38,12 @@ enum Asking {
 struct App {
     line: Line;
     waker: WindowWaker?;
+    config: Config;
+    /// The theme's, which are the config's dark or light ones.
+    colors: Colors;
+    isDark: bool;
+    /// The configuration is to be read again.
+    rereads: bool;
     state: State;
     /// The session that shows, by its number.
     session: u64;
@@ -96,6 +102,10 @@ impl App {
     fn create() -> App => App {
         line: Line.none(),
         waker: null,
+        config: Config.usual(),
+        colors: Colors.dark(),
+        isDark: true,
+        rereads: false,
         state: State.create(),
         session: 0,
         awaited: 0,
@@ -197,6 +207,10 @@ impl App {
             }
             "notice" => {
                 this.hearNotice(message);
+                return;
+            }
+            "config" => {
+                this.rereads = true;
                 return;
             }
             "do" => {
@@ -431,9 +445,11 @@ impl App {
             "session-rename" => { this.openField(Asking.SessionName); }
             "block-rename" => { this.openField(Asking.BlockName); }
             "sidebar" => { this.sidebar = !this.sidebar; }
-            "font-larger" => { this.font = (this.font + 1.0).min(40.0); }
-            "font-smaller" => { this.font = (this.font - 1.0).max(7.0); }
-            "font-usual" => { this.font = USUAL_FONT; }
+            "font-larger" => { this.font = (this.font + 1.0).min(MOST_FONT); }
+            "font-smaller" => { this.font = (this.font - 1.0).max(LEAST_FONT); }
+            "font-usual" => { this.font = this.config.fontSize; }
+            // By way of the server, so that all windows hear of it.
+            "config-reload" => { this.line.ask("config.reload", JsonValue.object()); }
             "reconnect" => { this.connect(); }
             _ => {}
         }
@@ -455,14 +471,63 @@ impl App {
     }
 }
 
+impl App {
+    /// Takes a configuration over. What the user changed in the window since stays, unless the file has it otherwise now.
+    fn configure(borrow mut this, ui: borrow mut Ui, config: Config, first: bool) {
+        if (!first) {
+            freeKeys(mut ui, this.config);
+            // The system's look is told only as it changes.
+            if (config.look == Look.System && this.config.look != Look.System) {
+                ui.setDarkMode(systemLook().dark ?? true);
+            }
+        }
+        if (first || config.fontSize != this.config.fontSize) { this.font = config.fontSize; }
+        if (first || config.sidebar != this.config.sidebar) { this.sidebar = config.sidebar; }
+        this.config = config;
+        if (!bindKeys(mut ui, this.config)) { this.say("Not all keys could be bound"); }
+        let wrong = this.config.problems.length;
+        if (wrong > 0) {
+            let (line, what) = (this.config.problems[0].line, this.config.problems[0].what.clone());
+            let others = wrong - 1;
+            let more = if (others > 0) String.format(
+                $" (and {others} more: see `rexcee config check`)",
+            ) else String.create();
+            this.say(String.format($"Configuration, line {line}: {what}{more}").view());
+        } else if (!first) {
+            this.say("Configuration read");
+        }
+    }
+
+    /// The colours of this frame.
+    fn dress(borrow mut this, ui: borrow mut Ui) {
+        match (this.config.look) {
+            Look.Dark => { if (!ui.isDarkMode()) { ui.setDarkMode(true); } }
+            Look.Light => { if (ui.isDarkMode()) { ui.setDarkMode(false); } }
+            Look.System => {}
+        }
+        this.isDark = ui.isDarkMode();
+        this.colors = if (this.isDark) this.config.dark else this.config.light;
+    }
+}
+
 impl WindowApp for App {
     fn start(borrow mut this, ui: borrow mut Ui, window: borrow mut Window, _raster: borrow mut Raster) {
-        if (!bindKeys(mut ui)) { Console.writeErrorLine("rexcee: not all keys could be bound"); }
+        this.configure(mut ui, Config.load(), true);
         this.waker = Some(window.waker());
         this.connect();
     }
 
-    fn update(borrow mut this, ui: borrow mut Ui) { this.hear(mut ui); }
+    fn update(borrow mut this, ui: borrow mut Ui) {
+        this.hear(mut ui);
+        if (this.rereads) {
+            this.rereads = false;
+            this.configure(mut ui, Config.load(), false);
+        }
+        this.dress(mut ui);
+    }
+
+    /// Asked once, so always: what the user set wins in `dress`.
+    fn followsSystemLook(borrow this) -> bool => true;
 
     fn frame(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         this.keys(mut ui);

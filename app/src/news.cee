@@ -2,6 +2,7 @@
 
 import ceeui;
 import json;
+import rex_config;
 import rex_model;
 
 struct News {
@@ -46,7 +47,7 @@ impl App {
         while (this.news.length > 0) {
             let one = this.news.remove(0);
             if (!ui.windowFocused()) {
-                tellSystem(one);
+                if (this.config.notices) { tellSystem(one); }
                 continue;
             }
             if (this.shows(one.block)) { continue; }
@@ -99,11 +100,12 @@ impl App {
 
     /// The colour of a window's dot: 0 for none.
     fn newsColor(borrow this, window: borrow rex_model.Tab) -> u32 {
+        let c = this.colors;
         var color: u32 = 0;
         for (id in window.blocks()[..]) {
             let b = this.state.blockAt(id) ?? { continue; };
-            if (this.state.blocks[b].alert) { return ALARM; }
-            if (this.state.blocks[b].unread) { color = ACCENT; }
+            if (this.state.blocks[b].alert) { return c.alarm; }
+            if (this.state.blocks[b].unread) { color = c.accent; }
         }
         return color;
     }

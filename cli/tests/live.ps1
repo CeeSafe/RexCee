@@ -2,6 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File live.ps1 path\to\rexcee.exe
 param([string]$bin)
 $env:REXCEE_SOCKET = Join-Path $env:TEMP ("rexcee-live-" + $PID + ".sock")
+$env:REXCEE_CONFIG = Join-Path $env:TEMP ("rexcee-live-" + $PID + ".config")
 Remove-Item Env:REXCEE_BLOCK -ErrorAction SilentlyContinue
 $script:bad = 0
 function Is($what, $want, $got) {
@@ -41,8 +42,22 @@ Until 'with what it wrote' { (& $bin capture -b $late --trim) -match 'ready' }
 Until 'a block floats' { (& $bin ls) -match 'floating' }
 $rang = & $bin run -s work -n rang --no-focus --keep-open -- powershell -NoProfile -Command 'Start-Sleep 3; [Console]::Write([char]7); Start-Sleep 60'
 Until 'a bell out of sight is told' { (& $bin ls) -match 'wants you' }
+Is 'a configuration is written' $env:REXCEE_CONFIG (& $bin config init)
+& $bin config check | Out-Null; Is 'which is right' 0 $LASTEXITCODE
+& $bin config init 2>$null | Out-Null; Is 'and is not written over' 1 $LASTEXITCODE
+Set-Content $env:REXCEE_CONFIG 'key x = find'
+& $bin config check | Out-Null; Is 'a mistake is told' 1 $LASTEXITCODE
+Set-Content $env:REXCEE_CONFIG "shell = $env:SystemRoot\System32\cmd.exe"
+& $bin config reload | Out-Null; Is 'it is read again' 0 $LASTEXITCODE
+$other = & $bin run -s work --no-focus
+Until 'a new block has the shell' { (& $bin capture -b $other --trim) -match 'Microsoft Windows' }
+Set-Alias rexcee $bin
+& $bin completion powershell | Out-String | Invoke-Expression
+$offers = (TabExpansion2 'rexcee.exe split --w' 20).CompletionMatches
+Is 'PowerShell completes' '--way --wait' "$($offers.CompletionText)"
 & $bin server run 2>$null | Out-Null; Is 'no second server' 1 $LASTEXITCODE
 & $bin server stop | Out-Null
 Until 'the server ended' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }
+Remove-Item $env:REXCEE_CONFIG -ErrorAction SilentlyContinue
 Remove-Item "$env:REXCEE_SOCKET*" -ErrorAction SilentlyContinue
 if ($script:bad) { "$($script:bad) failed"; exit 1 }

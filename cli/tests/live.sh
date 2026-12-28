@@ -2,7 +2,7 @@
 # Drives a real server on a socket of its own: cli/tests/live.sh, after `ceesafec build` in cli.
 bin=$(cd "$(dirname "$0")/.." && pwd)/out/rexcee
 dir=$(mktemp -d /tmp/rexcee-live.XXXXXX)
-export REXCEE_SOCKET=$dir/s SHELL=/bin/sh
+export REXCEE_SOCKET=$dir/s REXCEE_CONFIG=$dir/config SHELL=/bin/sh
 unset REXCEE_BLOCK
 failed=0
 trap '"$bin" server stop >/dev/null 2>&1; rm -rf "$dir"' EXIT
@@ -52,6 +52,18 @@ rang=$("$bin" run -s daily -n rang --no-focus --keep-open -- sh -c 'sleep 2; pri
 "$bin" notify -b "$rang" -t Hello there; is "a notice is taken" 0 $?
 "$bin" do nothing >/dev/null 2>&1; is "no window does anything" 1 $?
 is "JSON answers" "{\"block\":${over#b}}" "$("$bin" focus -b "$over" --json)"
+"$bin" config check >/dev/null; is "no file is no mistake" 0 $?
+is "a file is written" "$dir/config" "$("$bin" config init)"
+"$bin" config check >/dev/null; is "which is right" 0 $?
+"$bin" config init >/dev/null 2>&1; is "and is not written over" 1 $?
+printf 'shell = /bin/zsh\nkey x = find\n' > "$dir/config"
+has "a mistake is told with its line" "config:2:" "$("$bin" config check)"
+"$bin" config reload 2>/dev/null; is "and when it is read again" 1 $?
+printf 'shell = /bin/zsh\n' > "$dir/config"; "$bin" config reload; is "it is read again" 0 $?
+other=$("$bin" run -s daily --no-focus); "$bin" send -b "$other" --enter 'echo zsh${ZSH_VERSION:+-it-is}'
+"$bin" wait -b "$other" --text zsh-it-is --for 10s; is "a new block has the shell" 0 $?
+has "completion knows the blocks" "$other" "$("$bin" complete-words "=" close)"
+has "and the words" "--undoable" "$("$bin" complete-words "=--" close)"
 "$bin" close daily
 pid=$("$bin" server status | sed 's/.*"process":\([0-9]*\).*/\1/')
 sleep 1; echo "     processor time after a second of rest: $(ps -o time= -p "$pid"), memory $(ps -o rss= -p "$pid") KB"

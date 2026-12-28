@@ -31,18 +31,38 @@ Session, window and block are numbers, shown as `s2`, `w3` and `b1`, or labels.
 | Folder | What |
 |---|---|
 | model | sessions, windows, blocks and the layout of splits; no input or output |
+| config | the configuration file, the commands and their keys, and the themes |
 | wire | the socket, its frames, and the system's calls for macOS, Linux and Windows: the only `unsafe` |
 | server | the poll loop that keeps the terminals, and its methods |
 | cli | `rexcee` |
 | app | the window, with CeeUI |
 
 The dependencies are paths: `../ceesafe-editor` with its CeeUI submodule, and `../../CeeSafeLibs`. The server, the command line
-and the app use the editor's terminal. **ceesafe-editor is not public yet**, so without access to it only model and wire build.
+and the app use the editor's terminal. **ceesafe-editor is not public yet**, so without access to it only model, config and wire build.
 
 docs/PLAN.md says what is done and what is
 next, docs/PROTOCOL.md what goes over the socket, CEESAFE_FINDINGS.md what is missing in CeeSafe.
 
 Tests: `ceesafec test` in each folder, and `cli/tests/live.sh` for a real server with real shells.
+
+## Configuration
+
+`rexcee config init` writes a file with all that can be set, each line a comment; `rexcee config path` says where it is:
+`~/.config/rexcee/config`, on Windows `%APPDATA%\RexCee\config`, or what `REXCEE_CONFIG` names.
+
+    # system, dark or light
+    theme = light
+    font-size = 14
+    shell = /bin/zsh
+    key ctrl-shift-x = split-right
+    key cmd-w = none
+    dark.accent = #ff8800
+
+`rexcee config check` tells what is wrong, with its line; `rexcee config reload` has the server and every window read it again. A
+wrong line is passed over, and the others count. `rexcee keys` lists the commands and their keys.
+
+For completion, `eval "$(rexcee completion zsh)"` in `~/.zshrc` after `compinit`, the same for bash, `rexcee completion fish | source`,
+and `rexcee completion powershell | Out-String | Invoke-Expression`.
 
 ## License
 

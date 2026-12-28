@@ -3,6 +3,7 @@
 
 import ceeui;
 import code_terminal;
+import rex_config;
 import rex_model;
 
 struct Hand {
@@ -52,7 +53,7 @@ fn press(app: borrow mut App, stroke: Keystroke) -> String {
     let memory = FixedBufferAllocator.over(mut storage.viewMut());
     var ui = Ui.create(memory, UiCapacity.of(4096))!;
     ui.setSecondaryIsCommand(true);
-    if (!bindKeys(mut ui)) { return String.from("not all keys are bound"); }
+    if (!bindKeys(mut ui, app.config)) { return String.from("not all keys are bound"); }
     var hand = Hand { struck: null, pressed: null };
     var out = Vector<u8>.create();
     // It takes the keys in the first frame, so that its key context is there in the second.
@@ -142,4 +143,17 @@ fn placesAreApart() -> Result<void, TestFailure> {
     Check.isTrue(placesOf("aaaa", "AA").length == 2, "not over each other")?;
     Check.isTrue(placesOf("ab", "abc").length == 0 && placesOf("ab", "").length == 0, "none")?;
     return Check.equalText("a", shortened("aé", 2));
+}
+
+@test
+fn theUsersKeysCount() -> Result<void, TestFailure> {
+    var app = appWithBlock();
+    app.config = Config.read("key cmd-b = none\nkey cmd-j = sidebar\nkey ctrl-c = palette\n");
+    Check.equalText("", press(mut app, letter('b', false, true, false)).view())?;
+    Check.isTrue(app.sidebar, "cmd-b does nothing now")?;
+    Check.equalText("", press(mut app, letter('j', false, true, false)).view())?;
+    Check.isTrue(!app.sidebar, "cmd-j does what it did")?;
+    Check.equalText("\u{4}", press(mut app, letter('d', true, false, false)).view())?;
+    Check.equalText("", press(mut app, letter('c', true, false, false)).view())?;
+    return Check.isTrue(app.asking == Asking.Command, "a key with Control is the app's when the user says so");
 }

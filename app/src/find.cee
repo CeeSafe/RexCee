@@ -2,6 +2,7 @@
 
 import ceeui;
 import code_terminal;
+import rex_config;
 
 const FIND_WIDTH: f32 = 340.0;
 /// More places than that are not shown: nobody goes through them.
@@ -129,6 +130,7 @@ impl App {
     }
 
     fn drawFind(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        let c = this.colors;
         let opened = this.fieldFocus;
         this.fieldFocus = false;
         if (ui.keyPressed(Key.Escape) || this.focusedBlock() != this.finding.block) {
@@ -143,7 +145,7 @@ impl App {
         let screen = ui.screenSize();
         ui.open(
             Style.row().id("find-bar").absolute().left(screen.w - FIND_WIDTH - 16.0).top(TABS_HEIGHT + 8.0).z(70)
-                .w(Size.fixed(FIND_WIDTH)).bg(SIDE).border(1.0, EDGE).rounded(Radius.Lg).p(6.0).gap(4.0)
+                .w(Size.fixed(FIND_WIDTH)).bg(c.side).border(1.0, c.edge).rounded(Radius.Lg).p(6.0).gap(4.0)
                 .alignXY(AxisAlign.Start, AxisAlign.Center),
         );
         ui.open(Style.box().w(Size.grow()));
@@ -162,10 +164,10 @@ impl App {
         this.find();
         let count = this.finding.places.length;
         let at = if (this.finding.current is Some(k)) k + 1 else 0;
-        ui.labelFormat($"{at}/{count}", look(12.0, if (count == 0 && this.fieldLength > 0) ALARM else QUIET));
-        let up = plainButton(mut ui, "find-up", "↑");
-        let down = plainButton(mut ui, "find-down", "↓");
-        let close = plainButton(mut ui, "find-close", "×");
+        ui.labelFormat($"{at}/{count}", look(12.0, if (count == 0 && this.fieldLength > 0) c.alarm else c.quiet));
+        let up = plainButton(mut ui, this.colors, "find-up", "↑");
+        let down = plainButton(mut ui, this.colors, "find-down", "↓");
+        let close = plainButton(mut ui, this.colors, "find-close", "×");
         ui.close();
         if (up) { this.stepFound(true); }
         if (down) { this.stepFound(false); }

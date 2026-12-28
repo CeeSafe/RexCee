@@ -1,0 +1,69 @@
+fn commandOn(config: borrow Config, keys: StringView, mac: bool) -> String {
+    let all = config.bindings(mac);
+    for (i in 0..all.length) { if (all[i].keys.view() == keys) { return all[i].command.clone(); } }
+    return String.create();
+}
+
+@test
+fn linesAreRead() -> Result<void, TestFailure> {
+    let c = Config.read("# mine\n\n theme = light \r\nfont-size = 15.5\nsidebar = off\ndark.accent = #FF8000\nlight.3 = #01020304\n");
+    Check.isTrue(c.problems.length == 0, "nothing is wrong")?;
+    Check.isTrue(c.look == Look.Light && c.fontSize == 15.5 && !c.sidebar && c.notices, "the values")?;
+    return Check.isTrue(c.dark.accent == 0xFF8000FF && c.light.numbered[3] == 0x01020304, "the colours");
+}
+
+@test
+fn whatIsWrongIsToldAndPassedOver() -> Result<void, TestFailure> {
+    let c = Config.read(
+        "theme = pink\nfont-size = 900\nfont-size = nan\nhello\nwhat = 1\ndark.ink = red\ndark.99 = #000000\nshell = /no/such\nkey x = find\nkey cmd-x = fly\nsidebar = off",
+    );
+    Check.isTrue(c.problems.length == 10, "each line but the last")?;
+    for (i in 0..10usize) { Check.isTrue(c.problems[i].line == i + 1, "with its number")?; }
+    return Check.isTrue(!c.sidebar && c.look == Look.System && c.fontSize == USUAL_FONT, "the rest counts");
+}
+
+@test
+fn keysAreTheUsers() -> Result<void, TestFailure> {
+    let usual = Config.usual();
+    Check.equalText("split-right", commandOn(usual, "cmd-d", true).view())?;
+    Check.equalText("window-3", commandOn(usual, "alt-3", false).view())?;
+    let c = Config.read("key Shift-Cmd-X = split-right\nkey cmd-d = none\nkey cmd-w = window-close\nkey cmd-- = find\nkey cmd-= = window-2");
+    Check.isTrue(c.problems.length == 0, "all are keys")?;
+    Check.equalText("split-right", commandOn(c, "cmd-shift-x", true).view())?;
+    Check.equalText("", commandOn(c, "cmd-d", true).view())?;
+    Check.equalText("window-close", commandOn(c, "cmd-w", true).view())?;
+    Check.equalText("find", commandOn(c, "cmd--", true).view())?;
+    return Check.equalText("cmd-shift-x", c.keyFor("split-right", true).view());
+}
+
+@test
+fn everyUsualKeyIsOneAndOnce() -> Result<void, TestFailure> {
+    let config = Config.usual();
+    for (one in allCommands()) {
+        Check.isTrue(one.mac.length == 0 || keysOf(one.mac).isSome(), one.name)?;
+        Check.isTrue(one.other.length == 0 || keysOf(one.other).isSome(), one.name)?;
+    }
+    for (mac in [true, false]) {
+        let all = config.bindings(mac);
+        for (i in 0..all.length) {
+            for (k in 0..i) { Check.isTrue(all[i].keys.view() != all[k].keys.view(), all[i].keys.view())?; }
+        }
+    }
+    return Ok();
+}
+
+@test
+fn theSampleIsRight() -> Result<void, TestFailure> {
+    // Without its comments' signs, all but the words and the shell's path are lines that count.
+    var text = String.create();
+    let whole = sample();
+    for (line in whole.view().split("\n")) {
+        if (line.startsWith("# ") && line.contains(" = ") && !line.contains("shell")) {
+            text.append(line[2..]);
+            text.append("\n");
+        }
+    }
+    let config = Config.read(text.view());
+    if (config.problems.length > 0) { return Check.equalText("", config.problems[0].what.view()); }
+    return Check.isTrue(config.dark.found == Colors.dark().found && config.dark.ink == Colors.dark().ink, "the same colours");
+}

@@ -1,3 +1,5 @@
+import rex_model;
+
 fn key(name: StringView) -> String {
     let bytes = keyBytes(name) ?? { return String.from("?"); };
     return String.from(StringView.fromUtf8(bytes[..]) ?? "?");
@@ -22,4 +24,33 @@ fn timesAndAreasAreRead() -> Result<void, TestFailure> {
     let area = areaOf("10, 20,50,60") ?? { return Check.isTrue(false, "an area"); };
     Check.isTrue((area.y - 0.2).abs() < 0.0001 && (area.h - 0.6).abs() < 0.0001, "in parts")?;
     return Check.isTrue(areaOf("1,2,3").isNull() && areaOf("1,2,3,400").isNull(), "no areas");
+}
+
+fn offered(before: Slice<StringView>, current: StringView, state: borrow State?) -> String {
+    var out = String.create();
+    for (one in offersFor(before, current, state)[..]) {
+        out.append(one.word.view());
+        out.append(" ");
+    }
+    return out;
+}
+
+@test
+fn shellsAreOfferedWhatFits() -> Result<void, TestFailure> {
+    var made = State.create();
+    let block = made.newBlock("build", "/");
+    let session = made.newSession("work");
+    let _ = made.newWindow(session, "", block, true);
+    let state: State? = Some(made);
+    Check.equalText("send send-key ", offered([][..], "send", state).view())?;
+    Check.equalText("left right up down ", offered(["split", "--way"][..], "", state).view())?;
+    Check.equalText("--way --wait ", offered(["split"][..], "--wa", state).view())?;
+    Check.equalText("b1 ", offered(["send", "-b"][..], "", state).view())?;
+    Check.equalText("s2 w3 b1 ", offered(["close"][..], "", state).view())?;
+    Check.equalText("left ", offered(["move", "-b", "b1"][..], "l", state).view())?;
+    Check.equalText("b1 ", offered(["move", "left"][..], "", state).view())?;
+    Check.equalText("find find-before find-next ", offered(["do", "zoom"][..], "find", state).view())?;
+    Check.equalText("", offered(["run", "--"][..], "", state).view())?;
+    Check.equalText("run status stop ", offered(["server"][..], "", state).view())?;
+    return Check.equalText("", offered(["close"][..], "", null).view());
 }

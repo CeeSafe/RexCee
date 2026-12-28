@@ -2,6 +2,7 @@
 
 import args;
 import json;
+import rex_config;
 import rex_model;
 import rex_server;
 import rex_wire;
@@ -14,6 +15,10 @@ fn main() -> i32 {
         Console.writeErrorLine("rexcee: not enough memory");
         return 1;
     };
+    if (words.length > 0 && words[0] == ASKING_WORD) {
+        printOffers(words[1..]);
+        return 0;
+    }
     // By itself it says what it can do.
     if (words.length == 0) { words.push("--help"); }
     let matches = match (command.parse(words[..])) {
@@ -194,6 +199,23 @@ fn commandLine() -> Result<Command, ArgError> {
     var marks = Command.create("marks", "Print what has a shell mark its prompts, for its startup file")?;
     marks.argument(Arg.named("shell").required().choices(["zsh", "bash", "powershell"][..]))?;
     all.subcommand(marks)?;
+
+    var config = Command.create("config", "Check the configuration, or have it read again")?;
+    config.argument(Arg.named("what").required().choices(["path", "check", "reload", "init"][..])
+        .help("init writes a file with all that can be set"))?;
+    config.option(jsonOption())?;
+    all.subcommand(config)?;
+
+    var keyList = Command.create("keys", "List the window's keys and commands")?;
+    keyList.option(jsonOption())?;
+    all.subcommand(keyList)?;
+
+    var completion = Command.create(
+        "completion",
+        "Print what has a shell complete rexcee's words, for its startup file",
+    )?;
+    completion.argument(Arg.named("shell").required().choices(["zsh", "bash", "fish", "powershell"][..]))?;
+    all.subcommand(completion)?;
 
     var server = Command.create("server", "Run or stop the server")?;
     server.argument(Arg.named("what").required().choices(["run", "status", "stop"][..]))?;
@@ -573,6 +595,18 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         Console.writeLine(marksOf(m.value("shell") ?? "") ?? "");
         return Ok(0);
     }
+    match (name) {
+        "completion" => {
+            Console.writeLine(completionOf(m.value("shell") ?? "") ?? "");
+            return Ok(0);
+        }
+        "keys" => {
+            printKeys(Config.load(), m.flag("json"));
+            return Ok(0);
+        }
+        "config" => { if (m.value("what") != Some("reload")) { return configure(m); } }
+        _ => {}
+    }
     if (name == "server") {
         let what = m.value("what") ?? "";
         if (what == "run") {
@@ -617,6 +651,12 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             ) else { return Err(text("params is no JSON")); };
             printJson(server.call(m.value("method") ?? "", params)?);
             return Ok(0);
+        }
+        "config" => {
+            tell(m, server.call("config.reload", JsonValue.object())?);
+            let config = Config.load();
+            printProblems(config, false);
+            return Ok(if (config.problems.length == 0) 0 else 1);
         }
         "undo" => {
             let back = server.call("state.undo", JsonValue.object())?;
@@ -824,4 +864,83 @@ fn printState(state: borrow State) {
             }
         }
     }
+}
+
+fn onMac() -> bool {
+    if (cfg("target.macos")) { return true; }
+    return false;
+}
+
+/// `config path`, `check` and `init`, which need no server.
+fn configure(m: borrow Matches) -> Result<i32, String> {
+    let what = m.value("what") ?? "";
+    if (what == "init") {
+        Console.writeLine(writeSample()?.view());
+        return Ok(0);
+    }
+    let path = configPath() ?? { return Err(text("there is no folder for it")); };
+    let there = isThere(path.view());
+    if (what == "path") {
+        Console.writeLine(path.view());
+        return Ok(0);
+    }
+    let config = Config.load();
+    if (m.flag("json")) {
+        var out = JsonValue.object();
+        out.insert("path", JsonValue.string(path.view()));
+        out.insert("exists", JsonValue.fromBool(there));
+        var all = JsonValue.array();
+        for (i in 0..config.problems.length) {
+            var one = JsonValue.object();
+            one.insert("line", JsonValue.fromU64(config.problems[i].line as u64));
+            one.insert("problem", JsonValue.string(config.problems[i].what.view()));
+            all.push(one);
+        }
+        out.insert("problems", all);
+        printJson(out);
+    } else if (!there) {
+        Console.writeLine($"{path} is not there: all is as usual. `rexcee config init` writes one");
+    } else if (config.problems.length == 0) {
+        Console.writeLine($"{path}: nothing is wrong");
+    } else {
+        printProblems(config, true);
+    }
+    return Ok(if (config.problems.length == 0) 0 else 1);
+}
+
+/// As compilers write them, so that editors find the place.
+fn printProblems(config: borrow Config, toOutput: bool) {
+    let path = configPath() ?? String.create();
+    for (i in 0..config.problems.length) {
+        let (line, what) = (config.problems[i].line, config.problems[i].what.clone());
+        if (toOutput) {
+            Console.writeLine($"{path}:{line}: {what}");
+        } else {
+            Console.writeErrorLine($"{path}:{line}: {what}");
+        }
+    }
+}
+
+/// Every command with its keys, and those without one.
+fn printKeys(config: borrow Config, json: bool) {
+    let all = config.bindings(onMac());
+    var out = JsonValue.array();
+    for (one in allCommands()) {
+        var keys = String.create();
+        for (i in 0..all.length) {
+            if (all[i].command.view() != one.name) { continue; }
+            if (keys.length > 0) { keys.append(" "); }
+            keys.append(all[i].keys.view());
+        }
+        if (json) {
+            var each = JsonValue.object();
+            each.insert("command", JsonValue.string(one.name));
+            each.insert("title", JsonValue.string(one.title));
+            each.insert("keys", JsonValue.string(keys.view()));
+            out.push(each);
+        } else {
+            Console.writeLine($"{one.name:<16} {keys:<24} {one.title}");
+        }
+    }
+    if (json) { printJson(out); }
 }

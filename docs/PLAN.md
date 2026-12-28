@@ -23,10 +23,10 @@ github.com/CeeSafe.
 | 1 | model: state, layout, JSON | done |
 | 2 | wire: frames, socket, pseudo-terminals | done on macOS and Windows 11; builds for Linux, never run there |
 | 3 | server: sessions, blocks, show and replay, wait, capture | done |
-| 4 | cli: new, ls, run, split, send, send-key, capture, wait, focus, zoom, move, swap, resize, rename, close, undo, float, notify, do, marks, events, api, server | done |
+| 4 | cli: new, ls, run, split, send, send-key, capture, wait, focus, zoom, move, swap, resize, rename, close, undo, float, notify, do, marks, config, keys, completion, events, api, server | done |
 | 5 | app: sidebar, tabs, blocks, edges, palette, keys, names, text size | done; see below |
 | 6 | Daily use: find, prompt jumps, floating blocks, undo close, unread marks, bell and notifications, `do`, wait for text or quiet, JSON answers everywhere | done; see below |
-| 7 | Set up: a configuration file with keys and themes, `config check` and reload, completion, light theme | open |
+| 7 | Set up: a configuration file with keys and themes, `config check` and reload, completion, light theme | done; see below |
 | 8 | macOS: an app bundle with an icon, signing, menus, login service, address scheme, quick terminal | open |
 | 9 | Hosts: `ssh host rexcee pipe` as the socket, then cp and forward as blocks; ceessh as the client | open |
 | 10 | Windows: ConPTY, live test, the app | done, on x86-64; an installer is open |
@@ -49,6 +49,10 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   only prompts written since the window showed the block: the replay has no marks (CEESAFE_FINDINGS.md, 15).
 - A notice becomes one of the system's while the window has no focus. On macOS that needs an app bundle (phase 8); until then it
   is only the red dot. A bell is only the dot everywhere.
+- The configuration is a list of lines and no program: it has no conditions and no keys that run more than one command. The
+  font cannot be chosen, only its size.
+- The file is read at the start and when asked, not by itself when it changes.
+- Completion for fish and the marks for bash and PowerShell were never run in those shells.
 - `rexcee do` does what the app's commands do, by their names. It takes no arguments for them and runs no scripts.
 - What was closed comes back for 15 seconds, and is ended when the server is.
 - The app was driven through CeeSafe's scripted window, which draws off the screen, and its keys with modifiers in tests. It has
@@ -58,7 +62,7 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 
 | Check | What it shows |
 |---|---|
-| `ceesafec test` in each folder | layouts, JSON, frames, the server's methods, keys |
+| `ceesafec test` in each folder | the configuration, completion, layouts, JSON, frames, the server's methods, keys |
 | `cli/tests/live.sh` | a real server with real shells: exit codes, signals, quoting, much output, one server only, nothing left behind |
 | `cli/tests/live.ps1 rexcee.exe` | the same on Windows, with PowerShell and cmd |
 | `python3 ../CeeUI/tools/window_png.py --step … app/out/rexcee_app out.png` | the window, with clicks and typing |

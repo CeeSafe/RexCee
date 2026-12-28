@@ -1,0 +1,65 @@
+// What the app can do by name: with a key, from the palette, by a press on something, or by `rexcee do`.
+
+public struct Act<region r> {
+    public name: StringView<r>;
+    public title: StringView<r>;
+    /// On macOS, and elsewhere, where Control belongs to the terminal's programs.
+    public mac: StringView<r>;
+    public other: StringView<r>;
+}
+
+fn command<region r>(
+    name: StringView<r>,
+    title: StringView<r>,
+    mac: StringView<r>,
+    other: StringView<r>,
+) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
+
+public const COMMANDS: usize = 44;
+
+public fn allCommands() -> [Act<static>; COMMANDS] => [
+    command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
+    command("window-new", "New Window", "cmd-t", "ctrl-shift-t"),
+    command("session-new", "New Session", "cmd-n", "ctrl-shift-n"),
+    command("split-right", "Split Right", "cmd-d", "ctrl-shift-d"),
+    command("split-down", "Split Down", "cmd-shift-d", "ctrl-shift-e"),
+    command("block-close", "Close Block", "cmd-w", "ctrl-shift-w"),
+    command("window-close", "Close Window", "cmd-shift-w", "ctrl-shift-q"),
+    command("session-close", "Close Session", "", ""),
+    command("block-zoom", "Zoom Block", "cmd-shift-enter", "ctrl-shift-enter"),
+    command("balance", "Balance Blocks", "cmd-ctrl-=", ""),
+    command("focus-left", "Focus Left", "cmd-alt-left", "alt-left"),
+    command("focus-right", "Focus Right", "cmd-alt-right", "alt-right"),
+    command("focus-up", "Focus Up", "cmd-alt-up", "alt-up"),
+    command("focus-down", "Focus Down", "cmd-alt-down", "alt-down"),
+    command("widen-left", "Move Edge Left", "cmd-ctrl-left", "ctrl-alt-left"),
+    command("widen-right", "Move Edge Right", "cmd-ctrl-right", "ctrl-alt-right"),
+    command("widen-up", "Move Edge Up", "cmd-ctrl-up", "ctrl-alt-up"),
+    command("widen-down", "Move Edge Down", "cmd-ctrl-down", "ctrl-alt-down"),
+    command("window-next", "Next Window", "cmd-shift-]", "ctrl-tab"),
+    command("window-before", "Previous Window", "cmd-shift-[", "ctrl-shift-tab"),
+    command("session-next", "Next Session", "cmd-alt-]", ""),
+    command("session-before", "Previous Session", "cmd-alt-[", ""),
+    command("window-rename", "Rename Window", "cmd-shift-r", "ctrl-shift-r"),
+    command("session-rename", "Rename Session", "", ""),
+    command("block-rename", "Rename Block", "", ""),
+    command("sidebar", "Show or Hide Sidebar", "cmd-b", "ctrl-shift-b"),
+    command("font-larger", "Larger Text", "cmd-=", "ctrl-="),
+    command("font-smaller", "Smaller Text", "cmd--", "ctrl--"),
+    command("font-usual", "Usual Text Size", "cmd-0", "ctrl-0"),
+    command("move-left", "Swap with Block at Left", "", ""),
+    command("move-right", "Swap with Block at Right", "", ""),
+    command("undo-close", "Undo Close", "cmd-shift-t", "ctrl-shift-z"),
+    command("find", "Find in Block", "cmd-f", "ctrl-shift-f"),
+    command("find-before", "Find Previous", "cmd-g", "ctrl-shift-g"),
+    command("find-next", "Find Next", "cmd-shift-g", ""),
+    command("prompt-before", "Previous Prompt", "cmd-shift-up", "ctrl-shift-up"),
+    command("prompt-next", "Next Prompt", "cmd-shift-down", "ctrl-shift-down"),
+    command("float-new", "New Floating Block", "cmd-shift-n", "ctrl-shift-j"),
+    command("block-float", "Float Block or Put It Back", "cmd-shift-j", "ctrl-shift-k"),
+    command("focus-next", "Focus Next Block", "cmd-]", "ctrl-shift-o"),
+    command("focus-before", "Focus Previous Block", "cmd-[", "ctrl-shift-i"),
+    command("news-next", "Go to What Is New", "cmd-shift-u", "ctrl-shift-u"),
+    command("config-reload", "Reload Configuration", "cmd-shift-,", "ctrl-shift-,"),
+    command("reconnect", "Connect Again", "", ""),
+];

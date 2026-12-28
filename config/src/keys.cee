@@ -1,0 +1,79 @@
+// Keys as the file names them: `cmd-shift-p`, `ctrl-alt-left`, `f5`. The app's library reads the same names.
+
+/// A keystroke in one spelling: small letters, and the modifiers in one order. Null when it is none.
+public fn keysOf(text: StringView) -> String? {
+    var command = false;
+    var control = false;
+    var alt = false;
+    var shift = false;
+    var rest = text;
+    loop {
+        // What follows the last dash is the key, which may be a dash.
+        let at = rest.indexOf("-") ?? { break; };
+        if (at == 0 || at + 1 == rest.length) { break; }
+        let part = lowered(rest[..at]);
+        match (part.view()) {
+            "cmd" => { command = true; }
+            "command" => { command = true; }
+            "ctrl" => { control = true; }
+            "control" => { control = true; }
+            "alt" => { alt = true; }
+            "option" => { alt = true; }
+            "shift" => { shift = true; }
+            _ => { return null; }
+        }
+        rest = rest[at + 1..];
+    }
+    let key = lowered(rest);
+    if (!isKey(key.view())) { return null; }
+    // Without one of these, a key is what programs are typed with; the function keys are not.
+    let held = command || control || alt;
+    if (!held && !isFunctionKey(key.view())) { return null; }
+    var out = String.create();
+    if (command) { out.append("cmd-"); }
+    if (control) { out.append("ctrl-"); }
+    if (alt) { out.append("alt-"); }
+    if (shift) { out.append("shift-"); }
+    out.append(key.view());
+    return Some(out);
+}
+
+fn isFunctionKey(key: StringView) -> bool {
+    if (!key.startsWith("f") || key.length < 2) { return false; }
+    let number = key[1..].parseInt<u32>() ?? { return false; };
+    return number >= 1 && number <= 12;
+}
+
+fn isKey(key: StringView) -> bool {
+    let named = match (key) {
+        "escape" => true,
+        "enter" => true,
+        "tab" => true,
+        "backspace" => true,
+        "delete" => true,
+        "left" => true,
+        "right" => true,
+        "up" => true,
+        "down" => true,
+        "home" => true,
+        "end" => true,
+        "pageup" => true,
+        "pagedown" => true,
+        "space" => true,
+        _ => false,
+    };
+    if (named || isFunctionKey(key)) { return true; }
+    // One character.
+    var count: usize = 0;
+    for (c in key.chars()) {
+        if (c.value <= 0x20) { return false; }
+        count += 1;
+    }
+    return count == 1;
+}
+
+fn lowered(text: StringView) -> String {
+    var out = String.create();
+    for (c in text.chars()) { out.appendChar(if (c.value >= 'A' && c.value <= 'Z') c.value + 32 else c.value); }
+    return out;
+}

@@ -1,0 +1,98 @@
+// The colours, as 0xRRGGBBAA. A name in the file, such as `dark.accent`, sets one of a theme.
+
+public struct Colors {
+    /// Behind terminals, behind the bars beside them, and behind what is chosen.
+    public paper: u32;
+    public side: u32;
+    public raised: u32;
+    public edge: u32;
+    public ink: u32;
+    public quiet: u32;
+    /// Of what has the keys, and of what asks for attention.
+    public accent: u32;
+    public alarm: u32;
+    public selected: u32;
+    public found: u32;
+    /// By the numbers that programs give them.
+    public numbered: [u32; 16];
+}
+
+const COLOR_NAMES: usize = 10;
+
+public fn colorNames() -> [StringView<static>; COLOR_NAMES] => [
+    "paper", "side", "raised", "edge", "ink", "quiet", "accent", "alarm", "selected", "found",
+];
+
+impl Colors {
+    public fn dark() -> Colors => Colors {
+        paper: 0x12151BFF,
+        side: 0x181C24FF,
+        raised: 0x232936FF,
+        edge: 0x2A3140FF,
+        ink: 0xD9DEE8FF,
+        quiet: 0x8790A3FF,
+        accent: 0x4FC3A1FF,
+        alarm: 0xF07178FF,
+        selected: 0x264F78FF,
+        found: 0xEA5C0055,
+        numbered: [
+            0x000000FF, 0xCD3131FF, 0x0DBC79FF, 0xE5E510FF, 0x2472C8FF, 0xBC3FBCFF, 0x11A8CDFF, 0xE5E5E5FF, 0x666666FF,
+            0xF14C4CFF, 0x23D18BFF, 0xF5F543FF, 0x3B8EEAFF, 0xD670D6FF, 0x29B8DBFF, 0xE5E5E5FF,
+        ],
+    };
+
+    /// Its numbered colours are dark enough to be read as text on the light paper.
+    public fn light() -> Colors => Colors {
+        paper: 0xFCFCFAFF,
+        side: 0xF0F1F4FF,
+        raised: 0xDFE3EAFF,
+        edge: 0xCFD4DDFF,
+        ink: 0x272C36FF,
+        quiet: 0x5D6678FF,
+        accent: 0x0B7F62FF,
+        alarm: 0xC22F3DFF,
+        selected: 0xB9D7F7FF,
+        found: 0xF5B83D77,
+        numbered: [
+            0x272C36FF, 0xB3323DFF, 0x2A7237FF, 0x805A00FF, 0x2459B8FF, 0x8A3FA0FF, 0x0B6A7CFF, 0x5D6678FF, 0x4B5563FF,
+            0xC43B48FF, 0x2F7D3EFF, 0x8F6500FF, 0x2F66CCFF, 0x9A48B2FF, 0x0F7488FF, 0x6B7280FF,
+        ],
+    };
+
+    /// Sets the colour with this name, or with a number from 0 to 15. False when there is no such.
+    fn set(borrow mut this, name: StringView, color: u32) -> bool {
+        match (name) {
+            "paper" => { this.paper = color; }
+            "side" => { this.side = color; }
+            "raised" => { this.raised = color; }
+            "edge" => { this.edge = color; }
+            "ink" => { this.ink = color; }
+            "quiet" => { this.quiet = color; }
+            "accent" => { this.accent = color; }
+            "alarm" => { this.alarm = color; }
+            "selected" => { this.selected = color; }
+            "found" => { this.found = color; }
+            _ => {
+                let i = name.parseInt<usize>() ?? { return false; };
+                if (i >= this.numbered.length) { return false; }
+                this.numbered[i] = color;
+            }
+        }
+        return true;
+    }
+}
+
+/// `#rrggbb` or `#rrggbbaa`.
+fn colorOf(text: StringView) -> u32? {
+    let bytes = text.bytes();
+    if ((bytes.length != 7 && bytes.length != 9) || bytes[0] != '#') { return null; }
+    var value: u32 = 0;
+    for (b in bytes[1..]) {
+        let digit = if (b >= '0' && b <= '9') b - '0'
+            else if (b >= 'a' && b <= 'f') b - 'a' + 10
+            else if (b >= 'A' && b <= 'F') b - 'A' + 10
+            else { return null; };
+        value = value << 4 | digit as u32;
+    }
+    return Some(if (bytes.length == 7) value << 8 | 0xFF else value);
+}

@@ -3,6 +3,7 @@
 
 import code_terminal;
 import json;
+import rex_config;
 import rex_model;
 import rex_wire;
 
@@ -108,6 +109,8 @@ public struct Server {
     waiters: Vector<Waiter>;
     leaving: Vector<Leaving>;
     exits: Vector<Exit>;
+    /// Of the configuration; "" for the user's own.
+    shell: String;
     held: Vector<Held>;
     nextClient: u64;
     /// The state's revision that clients know.
@@ -142,6 +145,7 @@ impl Server {
         waiters: Vector<Waiter>.create(),
         leaving: Vector<Leaving>.create(),
         exits: Vector<Exit>.create(),
+        shell: Config.load().shell,
         held: Vector<Held>.create(),
         nextClient: 1,
         told: 0,
@@ -616,7 +620,7 @@ impl Server {
             rows = this.runners[i].terminal.rowCount();
         }
         let block = this.state.newBlock(textAt(params, "label"), folder.view());
-        let shell = userShell();
+        let shell = userShell(this.shell.view());
         let arguments = shellArguments(shell.view(), command[..]);
         let environment = environmentFor(block, this.socket.view(), folder.view());
         let pty = Pty.start(shell.view(), arguments[..], environment[..], folder.view(), columns, rows) ?? {

@@ -21,6 +21,7 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A size 
 |---|---|---|
 | server.status | | version, process, socket, seconds, sessions, blocks, clients |
 | server.stop | | |
+| config.reload | | the server reads the configuration again, and those who watch get `{"event": "config"}` |
 | state.undo | | block: the first of what was closed last with `undo` and is back |
 | client.show | session (that the user has before them, or 0), commands (a list of names) | |
 | client.list | | the clients that gave commands: client, session, commands |

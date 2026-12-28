@@ -2,6 +2,7 @@
 
 import code_terminal;
 import json;
+import rex_config;
 import rex_model;
 import rex_wire;
 
@@ -31,6 +32,13 @@ impl Server {
                 out.insert("blocks", JsonValue.fromU64(this.state.blocks.length as u64));
                 out.insert("clients", JsonValue.fromU64(this.clients.length as u64));
                 return Answer.Now(out);
+            }
+            "config.reload" => {
+                this.shell = Config.load().shell;
+                var out = JsonValue.object();
+                out.insert("event", JsonValue.string("config"));
+                for (c in 0..this.clients.length) { if (this.clients[c].watches) { this.clients[c].link.send(out); } }
+                return done();
             }
             "server.stop" => {
                 this.stopping = true;

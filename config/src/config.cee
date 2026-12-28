@@ -1,0 +1,306 @@
+// The user's file: a line for each thing, `name = value`. What a line has wrong is told, and the line passed over, so that a
+// mistake never leaves the user without their terminals.
+
+@derive(Equal)
+public enum Look {
+    /// As the system is.
+    System,
+    Dark,
+    Light,
+}
+
+/// What a line has wrong; 0 for the file itself.
+public struct Problem {
+    public line: usize;
+    public what: String;
+}
+
+/// A key, and what it does.
+public struct Binding {
+    public keys: String;
+    public command: String;
+}
+
+public const LEAST_FONT: f32 = 7.0;
+public const MOST_FONT: f32 = 40.0;
+public const USUAL_FONT: f32 = 13.0;
+/// A longer file is no configuration.
+const MOST_BYTES: usize = 1024 * 1024;
+
+public struct Config {
+    public look: Look;
+    public dark: Colors;
+    public light: Colors;
+    public fontSize: f32;
+    public sidebar: bool;
+    /// Whether what programs tell may become a notification of the system's.
+    public notices: bool;
+    /// The program that a new block runs; "" for the user's own shell.
+    public shell: String;
+    /// The user's keys, in the order of the file; the command is "none" for one that is to do nothing.
+    keys: Vector<Binding>;
+    public problems: Vector<Problem>;
+}
+
+impl Config {
+    public fn usual() -> Config => Config {
+        look: Look.System,
+        dark: Colors.dark(),
+        light: Colors.light(),
+        fontSize: USUAL_FONT,
+        sidebar: true,
+        notices: true,
+        shell: String.create(),
+        keys: Vector<Binding>.create(),
+        problems: Vector<Problem>.create(),
+    };
+
+    public fn read(text: StringView) -> Config {
+        var config = Config.usual();
+        var number: usize = 0;
+        for (whole in text.split("\n")) {
+            number += 1;
+            let line = whole.trim();
+            if (line.length == 0 || line.startsWith("#")) { continue; }
+            if (config.take(line) is Some(what)) { config.problems.push(Problem { line: number, what: what }); }
+        }
+        return config;
+    }
+
+    /// The user's configuration: the usual one when there is no file.
+    public fn load() -> Config {
+        let path = configPath() ?? { return Config.usual(); };
+        if (!isThere(path.view())) { return Config.usual(); }
+        let text = textOf(path.view()) ?? {
+            var config = Config.usual();
+            config.problems.push(Problem { line: 0, what: String.from("the file cannot be read as text") });
+            return config;
+        };
+        return Config.read(text.view());
+    }
+
+    /// Takes one line. What is wrong with it.
+    fn take(borrow mut this, line: StringView) -> String? {
+        if (line.startsWith("key ")) { return this.takeKey(line["key ".length..].trim()); }
+        let halves = line.splitOnce("=") ?? { return Some(String.from("a line is `name = value`")); };
+        let name = halves.left.trim();
+        let value = halves.right.trim();
+        match (name) {
+            "theme" => {
+                this.look = match (value) {
+                    "system" => Look.System,
+                    "dark" => Look.Dark,
+                    "light" => Look.Light,
+                    _ => { return Some(String.from("theme is system, dark or light")); }
+                };
+            }
+            "font-size" => {
+                let size = value.parseFloat<f32>() ?? 0.0;
+                if (!(size >= LEAST_FONT && size <= MOST_FONT)) {
+                    return Some(String.from("font-size is a number from 7 to 40"));
+                }
+                this.fontSize = size;
+            }
+            "sidebar" => { this.sidebar = switchOf(value) ?? { return Some(String.from("sidebar is on or off")); }; }
+            "notices" => { this.notices = switchOf(value) ?? { return Some(String.from("notices is on or off")); }; }
+            "shell" => {
+                let kind = File.kind(value).ok() ?? null;
+                if (kind != Some(PathKind.File)) { return Some(String.format($"shell: no such program: {value}")); }
+                this.shell = String.from(value);
+            }
+            _ => { return this.takeColor(name, value); }
+        }
+        return null;
+    }
+
+    fn takeColor(borrow mut this, name: StringView, value: StringView) -> String? {
+        let light = name.startsWith("light.");
+        if (!light && !name.startsWith("dark.")) { return Some(String.format($"nothing is called {name}")); }
+        let color = colorOf(value) ?? { return Some(String.from("a colour is #rrggbb or #rrggbbaa")); };
+        let own = name[if (light) 6 else 5..];
+        let known = if (light) this.light.set(own, color) else this.dark.set(own, color);
+        return if (known) null else Some(String.format($"no such colour: {own}"));
+    }
+
+    fn takeKey(borrow mut this, text: StringView) -> String? {
+        // The key may be `=` itself: what parts it from the command stands alone.
+        let halves = text.splitOnce(" = ") ?? { return Some(String.from("a key's line is `key cmd-x = command`")); };
+        let given = halves.left.trim();
+        let command = halves.right.trim();
+        let keys = keysOf(given) ?? {
+            return Some(String.format($"no key, or one without cmd, ctrl or alt: {given}"));
+        };
+        if (command != "none" && !isCommand(command)) { return Some(String.format($"no such command: {command}")); }
+        for (i in 0..this.keys.length) {
+            if (this.keys[i].keys.view() != keys.view()) { continue; }
+            this.keys[i].command = String.from(command);
+            return Some(String.format($"{keys} was given before; this one counts"));
+        }
+        this.keys.push(Binding { keys: keys, command: String.from(command) });
+        return null;
+    }
+
+    /// All keys: the user's first, then the usual ones that the user did not give something else to do.
+    public fn bindings(borrow this, mac: bool) -> Vector<Binding> {
+        var out = Vector<Binding>.create();
+        for (i in 0..this.keys.length) {
+            if (this.keys[i].command.view() == "none") { continue; }
+            out.push(Binding { keys: this.keys[i].keys.clone(), command: this.keys[i].command.clone() });
+        }
+        for (one in allCommands()) { this.addUsual(if (mac) one.mac else one.other, one.name, mut out); }
+        for (i in 1u32..10) {
+            let keys = if (mac) String.format($"cmd-{i}") else String.format($"alt-{i}");
+            let name = String.format($"window-{i}");
+            this.addUsual(keys.view(), name.view(), mut out);
+        }
+        return out;
+    }
+
+    fn addUsual(borrow this, given: StringView, command: StringView, out: borrow mut Vector<Binding>) {
+        let keys = keysOf(given) ?? { return; };
+        for (i in 0..this.keys.length) { if (this.keys[i].keys.view() == keys.view()) { return; } }
+        out.push(Binding { keys: keys, command: String.from(command) });
+    }
+
+    /// The first key of a command, or "".
+    public fn keyFor(borrow this, command: StringView, mac: bool) -> String {
+        let all = this.bindings(mac);
+        for (i in 0..all.length) { if (all[i].command.view() == command) { return all[i].keys.clone(); } }
+        return String.create();
+    }
+}
+
+/// Whether the app has a command of this name.
+public fn isCommand(name: StringView) -> bool {
+    for (one in allCommands()) { if (one.name == name) { return true; } }
+    return name.length == 8 && name.startsWith("window-") && name.bytes()[7] >= '1' && name.bytes()[7] <= '9';
+}
+
+fn switchOf(value: StringView) -> bool? => match (value) {
+    "on" => Some(true),
+    "off" => Some(false),
+    _ => null,
+};
+
+fn onWindows() -> bool {
+    if (cfg("target.windows")) { return true; }
+    return false;
+}
+
+fn folderOf(variable: StringView, below: StringView) -> String? {
+    let start = Environment.variable(variable) ?? { return null; };
+    if (start.length == 0) { return null; }
+    return Some(String.format($"{start}{below}"));
+}
+
+/// The folder that `configPath` is in, unless REXCEE_CONFIG names another file.
+fn configFolder() -> String? {
+    if (onWindows()) { return folderOf("APPDATA", "\\RexCee"); }
+    return folderOf("XDG_CONFIG_HOME", "/rexcee") ?? folderOf("HOME", "/.config/rexcee");
+}
+
+/// Where the user's file is, whether it is there or not.
+public fn configPath() -> String? {
+    if (folderOf("REXCEE_CONFIG", "") is Some(named)) { return Some(named); }
+    var path = configFolder() ?? { return null; };
+    path.append(if (onWindows()) "\\config" else "/config");
+    return Some(path);
+}
+
+/// `File.status` is not there on Windows (CEESAFE_FINDINGS.md, 18).
+public fn isThere(path: StringView) -> bool => match (File.kind(path)) {
+    Ok(kind) => kind.isSome(),
+    // Something is, though it cannot be looked at: reading it will tell.
+    Err(_) => true,
+};
+
+fn textOf(path: StringView) -> String? {
+    var file = File.open(path).ok() ?? { return null; };
+    var bytes = Vector<u8>.create();
+    var buffer = [0u8; 16384];
+    loop {
+        let count = file.read(mut buffer[..]).ok() ?? { return null; };
+        if (count == 0) { break; }
+        bytes.extend(buffer[0..count]);
+        if (bytes.length > MOST_BYTES) { return null; }
+    }
+    // Some editors begin a file with a mark.
+    let whole = StringView.fromUtf8(bytes[..]) ?? { return null; };
+    return Some(String.from(if (whole.startsWith("\u{FEFF}")) whole[3..] else whole));
+}
+
+/// Writes a file with all that can be set, each as a comment. Its path; an error when there is one already.
+public fn writeSample() -> Result<String, String> {
+    let path = configPath() ?? { return Err(String.from("there is no folder for it")); };
+    if (isThere(path.view())) {
+        return Err(String.format($"{path} is there already"));
+    }
+    if ((Environment.variable("REXCEE_CONFIG") ?? "").length == 0) {
+        if (configFolder() is Some(folder)) {
+            // The one above may be missing too.
+            if (!onWindows()) {
+                if (folder.view().lastIndexOf("/") is Some(at)) { let _ = Directory.create(folder.view()[..at]); }
+            }
+            let _ = Directory.create(folder.view());
+        }
+    }
+    var file = File.create(path.view()).ok() ?? { return Err(String.format($"{path} cannot be written")); };
+    if (file.write(sample().view().bytes()).isErr()) { return Err(String.format($"{path} cannot be written")); }
+    return Ok(path);
+}
+
+/// The usual configuration as a file.
+public fn sample() -> String {
+    var out = String.from(
+        """
+        # RexCee's configuration. `rexcee config check` says what is wrong in it, `rexcee config reload` has it read again.
+        # A line that begins with # says nothing. These are the usual values.
+
+        # system, dark or light
+        # theme = system
+        # font-size = 13
+        # sidebar = on
+        # Whether what programs tell may become a notification while the window is in the background.
+        # notices = on
+        # What a new block runs, by its whole path. The user's own shell if left out.
+        # shell = /bin/zsh
+
+        # Keys: `rexcee keys` lists them with the commands' names. `none` leaves the key to the programs.
+        # key ctrl-shift-x = split-right
+        # key f5 = config-reload
+        # key cmd-w = none
+
+        # Colours, for the dark theme and the light one. Those of the terminal have the numbers 0 to 15.
+
+        """,
+    );
+    for (name in colorNames()) {
+        out.append("# dark.");
+        out.append(name);
+        out.append(" = ");
+        appendColor(mut out, name, Colors.dark());
+        out.append("\n");
+    }
+    out.append("# light.accent = ");
+    appendColor(mut out, "accent", Colors.light());
+    out.append("\n# light.1 = #b3323d\n");
+    return out;
+}
+
+fn appendColor(out: borrow mut String, name: StringView, colors: Colors) {
+    let value = match (name) {
+        "paper" => colors.paper,
+        "side" => colors.side,
+        "raised" => colors.raised,
+        "edge" => colors.edge,
+        "ink" => colors.ink,
+        "quiet" => colors.quiet,
+        "accent" => colors.accent,
+        "alarm" => colors.alarm,
+        "selected" => colors.selected,
+        _ => colors.found,
+    };
+    let short = value >> 8;
+    let made = if ((value & 0xFF) == 0xFF) String.format($"#{short:06x}") else String.format($"#{value:08x}");
+    out.append(made.view());
+}

@@ -25,6 +25,10 @@ name = "json"
 source = "path+../../../CeeSafeLibs/json"
 
 [[package]]
+name = "rex_config"
+source = "path+../config"
+
+[[package]]
 name = "rex_model"
 source = "path+../model"
 
