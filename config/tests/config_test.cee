@@ -80,3 +80,15 @@ fn aHotkeyHasItsPlace() -> Result<void, TestFailure> {
     Check.isTrue(Config.read("quick-key = none").quickKey.length == 0, "none is none")?;
     return Check.isTrue(Config.read("quick-key = x\nquick-key = cmd-é").problems.length == 2, "these are none either");
 }
+
+@test
+fn hostsAreKnown() -> Result<void, TestFailure> {
+    let c = Config.read(
+        "host laptop = me@10.0.0.2 C:\\My Apps\\rexcee.exe\nhost work = work\nhost work = other\nhost a:b = x\nhost bad = -oProxyCommand=x\nhost = x",
+    );
+    Check.isTrue(c.hosts.length == 2 && c.problems.length == 4, "two are hosts")?;
+    let laptop = borrow c.hosts[c.hostOf("laptop")!];
+    Check.equalText("me@10.0.0.2", laptop.address.view())?;
+    Check.equalText("C:\\My Apps\\rexcee.exe", laptop.program.view())?;
+    return Check.equalText("rexcee", c.hosts[1].program.view());
+}

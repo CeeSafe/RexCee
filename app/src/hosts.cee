@@ -1,0 +1,122 @@
+// Other computers in the window. One computer's sessions show at a time; the others are not connected meanwhile, but this one is.
+
+import ceeui;
+import json;
+import rex_config;
+import rex_model;
+import rex_wire;
+
+impl App {
+    /// Shows the sessions of a host, or with "" this computer's.
+    fn showHost(borrow mut this, name: StringView) {
+        if (this.host.view() == name) { return; }
+        this.host = String.from(name);
+        this.closeField();
+        this.state = State.create();
+        this.session = 0;
+        this.awaited = 0;
+        this.follow = 0;
+        this.connect();
+        this.home.close();
+        if (name.length == 0) { return; }
+        let waker = this.waker ?? { return; };
+        if (!this.home.open(waker, null)) { return; }
+        // `rexcee do` here is for this window, whatever it shows.
+        this.home.ask("client.show", shownParams(0, true));
+    }
+
+    fn stepHost(borrow mut this) {
+        let hosts = borrow this.config.hosts;
+        if (hosts.length == 0) {
+            this.say("The configuration has no hosts");
+            return;
+        }
+        let next = match (this.config.hostOf(this.host.view())) { Some(i) => i + 1, null => 0 };
+        let name = if (next < hosts.length) hosts[next].name.clone() else String.create();
+        this.showHost(name.view());
+    }
+
+    /// The connection ended. What another computer had is not shown any longer, since nothing can be done with it.
+    fn loseHost(borrow mut this) {
+        if (this.host.length == 0) { return; }
+        let why = this.line.why();
+        this.lost = if (why.length > 0) why else String.from("the connection ended");
+        this.known = false;
+        this.state = State.create();
+        this.tiles.clear();
+        this.keyed = 0;
+        this.line.close();
+    }
+
+    /// What this computer's server tells while another's sessions show.
+    fn hearHome(borrow mut this, ui: borrow mut Ui) {
+        loop {
+            let frame = this.home.task.poll(mut ui) ?? {
+                this.home.check();
+                return;
+            };
+            if (frame.kind != FrameKind.Message) { continue; }
+            let Ok(message) = Json.parse(frame.bytes[..]) else { continue; };
+            match (textAt(message, "event")) {
+                "config" => { this.rereads = true; }
+                "do" => { this.perform(textAt(message, "name")); }
+                "notice" => {
+                    let title = textAt(message, "title");
+                    this.news.push(News {
+                        block: 0,
+                        title: String.from(if (title.length > 0) title else "This computer"),
+                        text: String.from(textAt(message, "text")),
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The computers, above the sessions. Without hosts there is nothing to choose.
+    fn drawHosts(borrow mut this, ui: borrow mut Ui) {
+        if (this.config.hosts.length == 0 || this.isQuick) { return; }
+        let c = this.colors;
+        var to: usize? = null;
+        for (i in 0..this.config.hosts.length + 1) {
+            // The first is this one.
+            let name: StringView = if (i == 0) "" else this.config.hosts[i - 1].name.view();
+            let title: StringView = if (i == 0) "This Computer" else name;
+            let shown = this.host.view() == name;
+            let id = String.format($"host-{i}");
+            ui.open(
+                Style.row().id(id.view()).w(Size.grow()).h(Size.fixed(26.0)).px(8.0).gap(8.0).rounded(Radius.Md)
+                    .alignXY(AxisAlign.Start, AxisAlign.Center).when(shown, (x) => x.bg(c.raised))
+                    .hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
+            );
+            let color =
+                if (!shown) c.edge else if (this.lost.length > 0) c.alarm else if (this.known) c.accent else c.quiet;
+            ui.open(Style.box().w(Size.fixed(6.0)).h(Size.fixed(6.0)).rounded(Radius.Full).bg(color));
+            ui.close();
+            ui.label(title, look(13.0, if (shown) c.ink else c.quiet));
+            ui.close();
+            let _ = ui.access(hashId(id.view()), AccessRole.Button, title.bytes());
+            if (ui.clicked(id.view())) { to = Some(i); }
+        }
+        ui.open(Style.box().w(Size.grow()).h(Size.fixed(1.0)).bg(c.edge));
+        ui.close();
+        if (to is Some(i)) {
+            let name = if (i == 0) String.create() else this.config.hosts[i - 1].name.clone();
+            this.showHost(name.view());
+            ui.requestFrame();
+        }
+    }
+
+    /// In place of the blocks, while another computer is not reached.
+    fn drawAway(borrow mut this, ui: borrow mut Ui) {
+        let c = this.colors;
+        let host = this.host.clone();
+        if (this.lost.length == 0) {
+            ui.label(String.format($"Connecting to {host} …").view(), look(15.0, c.quiet));
+            return;
+        }
+        ui.label(String.format($"{host} cannot be reached").view(), look(15.0, c.ink));
+        ui.label(this.lost.view(), look(13.0, c.quiet));
+        if (plainButton(mut ui, this.colors, "away-again", "Try Again")) { this.connect(); }
+    }
+}

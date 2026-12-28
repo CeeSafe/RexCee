@@ -1,3 +1,4 @@
+import rex_config;
 import rex_model;
 
 fn key(name: StringView) -> String {
@@ -61,4 +62,31 @@ fn theLoginFileIsWhole() -> Result<void, TestFailure> {
     Check.isTrue(made.view().contains("<string>/a &amp; b/rexcee</string>"), "the program")?;
     Check.isTrue(made.view().contains("<key>SHELL</key><string>/bin/&lt;z&gt;</string>"), "a setting")?;
     return Check.isTrue(made.view().contains("<string>io.github.ceesafe.rexcee.server</string>"), "the name");
+}
+
+@test
+fn hostsAreForSshAndScp() -> Result<void, TestFailure> {
+    let config = Config.read("host laptop = me@pc rexcee.exe");
+    let copy = copyWords(config, "notes.txt", "laptop:docs").ok()!;
+    Check.equalText("scp -r -p -- notes.txt me@pc:docs", joined(copy).view())?;
+    Check.equalText("scp -r -p -- a@b:x ./c:d", joined(copyWords(config, "a@b:x", "c:d").ok()!).view())?;
+    Check.isTrue(copyWords(config, "a", "b").isErr(), "one is on a host")?;
+    let host = hostNamed(config, "laptop").ok()!;
+    Check.isTrue(joined(forwardWords(host, "8080").ok()!).view().endsWith("-L 127.0.0.1:8080:localhost:8080 -- me@pc"), "a port")?;
+    Check.isTrue(joined(forwardWords(host, "1:db:2").ok()!).view().contains(" 127.0.0.1:1:db:2 "), "of another")?;
+    for (bad in ["", "0", "70000", "a", "1:2:3:4", "1::2", "1:-x:2"]) {
+        Check.isTrue(forwardWords(host, bad).isErr(), "no ports")?;
+    }
+    Check.isTrue(hostNamed(config, "other").isErr() && hostNamed(config, "-x@y").isErr(), "no hosts")?;
+    let none: State? = null;
+    return Check.equalText("send send-key ", offered(["--host", "laptop"][..], "send", none).view());
+}
+
+fn joined(words: borrow Vector<String>) -> String {
+    var out = String.create();
+    for (i in 0..words.length) {
+        if (i > 0) { out.append(" "); }
+        out.append(words[i].view());
+    }
+    return out;
 }

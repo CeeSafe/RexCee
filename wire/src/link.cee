@@ -152,7 +152,13 @@ public fn socketPath() -> String? {
 /// Starts this program again as the server, with these arguments. Whether it was started.
 public fn startAgain(arguments: borrow Vector<StringView>) -> bool {
     let Ok(own) = Process.executable() else { return false; };
-    if (onWindows()) { windowsKeepStreams(); }
+    if (onWindows()) {
+        windowsKeepStreams();
+        var words = Vector<String>.create();
+        words.push(own.clone());
+        for (i in 0..arguments.length) { words.push(String.from(arguments[i])); }
+        if (windowsStartFree(words[..])) { return true; }
+    }
     return Process.spawn(own.view(), arguments, ChildOptions.quiet()).isOk();
 }
 

@@ -66,6 +66,9 @@ fn commandLine() -> Result<Command, ArgError> {
     let ways = ["left", "right", "up", "down"];
     var all = Command.create("rexcee", "Keeps terminals in sessions, windows and blocks.")?;
     all.version(VERSION)?;
+    all.option(
+        named("host", "HOST", "On another computer: a host of the configuration, or user@computer").short('H').global(),
+    )?;
 
     var new = Command.create("new", "Create a session")?;
     new.option(named("name", "NAME", "The session's name").short('n'))?;
@@ -220,6 +223,25 @@ fn commandLine() -> Result<Command, ArgError> {
     var server = Command.create("server", "Run or stop the server, or have it start at login (macOS)")?;
     server.argument(Arg.named("what").required().choices(["run", "status", "stop", "install", "uninstall"][..]))?;
     all.subcommand(server)?;
+
+    var hosts = Command.create("hosts", "List the other computers of the configuration")?;
+    hosts.option(jsonOption())?;
+    all.subcommand(hosts)?;
+
+    var copy = Command.create("cp", "Copy a file or folder to or from a host, in a window of its own")?;
+    copy.option(flagOf("wait", "Wait until it is copied"))?;
+    copy.option(jsonOption())?;
+    copy.argument(Arg.named("from").required().help("What to copy, such as notes.txt or laptop:notes.txt"))?;
+    copy.argument(Arg.named("to").required().help("Where to, such as laptop: for the home folder there"))?;
+    all.subcommand(copy)?;
+
+    var forward = Command.create("forward", "Bring a port of a host to this computer, as long as its window is open")?;
+    forward.option(jsonOption())?;
+    forward.argument(Arg.named("name").required().help("The host"))?;
+    forward.argument(Arg.named("ports").required().help("Such as 8080, 8080:80, or 8080:db:5432 for one it reaches"))?;
+    all.subcommand(forward)?;
+
+    all.subcommand(Command.create("pipe", "Hand this computer's server on to a RexCee that came over ssh")?)?;
     return Ok(all);
 }
 
@@ -227,6 +249,8 @@ fn commandLine() -> Result<Command, ArgError> {
 struct Caller {
     link: Link;
     next: u64;
+    /// The way to another computer; null for this one.
+    away: Remote?;
 }
 
 fn text(what: StringView) -> String => String.from(what);
@@ -247,7 +271,7 @@ impl Caller {
         let until = Timer.now() + 5000;
         loop {
             match (connectTo(path.view())) {
-                Ok(fd) => { return Ok(Caller { link: Link.over(fd), next: 1 }); }
+                Ok(fd) => { return Ok(Caller { link: Link.over(fd), next: 1, away: null }); }
                 Err(SocketError.BadPath) => { return Err(text("the socket's path is too long")); }
                 Err(SocketError.Refused) => {}
             }
@@ -257,6 +281,12 @@ impl Caller {
             if (Timer.now() > until) { return Err(text("the server does not answer")); }
             Thread.sleep(20);
         }
+    }
+
+    /// The server of another computer, which `rexcee pipe` starts there.
+    fn openAway(host: borrow Host) -> Result<Caller, String> {
+        let away = reachRemote(host.address.view(), host.program.view(), true)?;
+        return Ok(Caller { link: Link.over(away.fd.twin()), next: 1, away: Some(away) });
     }
 
     /// The next message, however long it takes.
@@ -271,7 +301,13 @@ impl Caller {
                     Err(_) => Err(text("the server's answer makes no sense")),
                 };
             }
-            if (this.link.broken) { return Err(text("the server is gone")); }
+            if (this.link.broken) {
+                if (borrow this.away is Some(away)) {
+                    let why = away.why();
+                    if (why.length > 0) { return Err(why); }
+                }
+                return Err(text("the server is gone"));
+            }
             waits.clear();
             waits.add(this.link.fd, true, this.link.waiting() > 0);
             waits.wait(60000);
@@ -472,7 +508,7 @@ public fn keyBytes(name: StringView) -> Vector<u8>? {
 }
 
 /// The parameters of all that start a program.
-fn startOf(m: borrow Matches) -> Result<JsonValue, String> {
+fn startOf(m: borrow Matches, isAway: bool) -> Result<JsonValue, String> {
     var out = JsonValue.object();
     var command = JsonValue.array();
     let Ok(words) = m.values("command") else { return Err(text("not enough memory")); };
@@ -485,7 +521,10 @@ fn startOf(m: borrow Matches) -> Result<JsonValue, String> {
     // On Windows also `\\server`, `\folder` and `C:`.
     let rooted = folder.startsWith("/") ||
         (onWindows() && (folder.startsWith("\\") || (bytes.length > 1 && bytes[1] == ':')));
-    if (rooted) {
+    if (isAway) {
+        // This computer's folder is none there.
+        out.insert("folder", JsonValue.string(m.value("folder") ?? ""));
+    } else if (rooted) {
         out.insert("folder", JsonValue.string(folder));
     } else {
         let start = here.view();
@@ -588,9 +627,31 @@ fn percent(m: borrow Matches, name: StringView) -> Result<f64, String> {
     return Ok(value / 100.0);
 }
 
+/// Commands that need no server, or are about this computer.
+fn isLocal(name: StringView) -> bool {
+    for (one in ["marks", "completion", "keys", "hosts", "pipe", "cp", "forward"]) { if (one == name) { return true; } }
+    return false;
+}
+
+fn callerFor(m: borrow Matches, starts: bool) -> Result<Caller, String> {
+    let name = m.value("host") ?? { return Caller.open(starts); };
+    let host = hostNamed(Config.load(), name)?;
+    // The block that this runs in is one of this computer.
+    let _ = Environment.removeVariable("REXCEE_BLOCK");
+    return Caller.openAway(host);
+}
+
 fn perform(all: borrow Matches) -> Result<i32, String> {
     let name = all.subcommandName() ?? { return Err(text("what? See --help")); };
     let m = all.subcommand();
+    let isAway = m.value("host").isSome();
+    let whatServer = m.value("what") ?? "";
+    let answersAway = match (name) {
+        "server" => whatServer == "status" || whatServer == "stop",
+        "config" => whatServer == "reload",
+        _ => !isLocal(name),
+    };
+    if (isAway && !answersAway) { return Err(text("this is for this computer only: leave out --host")); }
     if (name == "marks") {
         Console.writeLine(marksOf(m.value("shell") ?? "") ?? "");
         return Ok(0);
@@ -603,6 +664,14 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         "keys" => {
             printKeys(Config.load(), m.flag("json"));
             return Ok(0);
+        }
+        "hosts" => {
+            printHosts(Config.load(), m.flag("json"));
+            return Ok(0);
+        }
+        "pipe" => {
+            let own = Caller.open(true)?;
+            return match (servePipe(own.link.fd.twin())) { Ok() => Ok(0), Err(why) => Err(why) };
         }
         "config" => { if (m.value("what") != Some("reload")) { return configure(m); } }
         _ => {}
@@ -622,14 +691,28 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             Console.writeLine(if (was) "the server no longer starts at login" else "it did not start at login");
             return Ok(0);
         }
-        var server = Caller.open(false)?;
+        var server = callerFor(m, false)?;
         printJson(server.call(if (what == "stop") "server.stop" else "server.status", JsonValue.object())?);
         return Ok(0);
     }
-    var server = Caller.open(true)?;
+    var server = callerFor(m, true)?;
     match (name) {
+        "cp" => {
+            let command = copyWords(Config.load(), m.value("from") ?? "", m.value("to") ?? "")?;
+            // One that is waited for has its status to tell what went wrong.
+            let made = runBlock(mut server, command, "copy", true)?;
+            printMade(m, made);
+            return waitIfAsked(mut server, m, made);
+        }
+        "forward" => {
+            let host = hostNamed(Config.load(), m.value("name") ?? "")?;
+            let ports = m.value("ports") ?? "";
+            let command = forwardWords(host, ports)?;
+            printMade(m, runBlock(mut server, command, String.format($"{host.name}:{ports}").view(), true)?);
+            return Ok(0);
+        }
         "new" => {
-            var params = startOf(m)?;
+            var params = startOf(m, isAway)?;
             params.insert("name", JsonValue.string(m.value("name") ?? ""));
             let made = server.call("session.create", params)?;
             if (m.flag("json")) {
@@ -694,7 +777,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
     let state = server.state()?;
     match (name) {
         "run" => {
-            var params = startOf(m)?;
+            var params = startOf(m, isAway)?;
             var session: u64 = 0;
             if (m.value("session") is Some(given)) {
                 let found = find(state, given)?;
@@ -713,7 +796,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             return waitIfAsked(mut server, m, made);
         }
         "split" => {
-            var params = startOf(m)?;
+            var params = startOf(m, isAway)?;
             params.insert("block", JsonValue.fromU64(blockFor(state, m.value("block"))?));
             params.insert("way", JsonValue.string(m.value("way") ?? "right"));
             params.insert("ratio", JsonValue.fromF64(percent(m, "ratio")?));
@@ -741,7 +824,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
                 return Ok(0);
             }
             let at = state.spotOf(block) ?? { return Err(text("no such window")); };
-            var params = startOf(m)?;
+            var params = startOf(m, isAway)?;
             params.insert("window", JsonValue.fromU64(state.sessions[at.session].windows[at.window].id));
             if (area is Some(a)) { putArea(mut params, a); }
             let made = server.call("window.float", params)?;

@@ -69,6 +69,28 @@ if [ "$(uname)" = Darwin ]; then
   plutil -lint -s "$dir/Library/LaunchAgents/"*.plist; is "launchd can read the login file" 0 $?
   has "it is taken away again" "no longer" "$(HOME=$dir "$bin" server uninstall)"
 fi
+# Another computer, played by another socket: what is given to ssh last is run by a shell, as sshd does.
+cat > "$dir/ssh" <<'END'
+#!/bin/sh
+for last; do :; done
+case "$last" in *nothing*) echo "not found" >&2; exit 127;; esac
+echo "Welcome, says a login script"
+REXCEE_SOCKET=$FAR exec sh -c "$last"
+END
+chmod +x "$dir/ssh"; export REXCEE_SSH=$dir/ssh FAR=$dir/far
+printf 'shell = /bin/sh\nhost far = me@far %s\nhost none = me@far nothing\n' "$bin" > "$dir/config"
+"$bin" -H far new -n there >/dev/null; sleep 0.3
+has "a host has its own sessions" there "$("$bin" --host far ls)"
+case "$("$bin" ls)" in *there*) is "and they are not here" no yes;; *) echo "ok   and they are not here";; esac
+REXCEE_BLOCK=1 "$bin" -H far send --enter 'echo $((6*7)) over there'; "$bin" -H far wait --text "42 over there" --for 5s; is "what is typed goes there" 0 $?
+"$bin" -H far run --wait -- sh -c 'exit 9'; is "a status comes from there" 9 $?
+"$bin" -H far run -n much --wait --keep-open --no-focus -- sh -c 'i=0; while [ $i -lt 20000 ]; do echo line$i; i=$((i+1)); done' >/dev/null
+is "much output comes whole" line19999 "$("$bin" -H far capture -b much --trim | tail -1)"
+"$bin" -H none ls >/dev/null 2>&1; is "one without rexcee is an error" 1 $?
+"$bin" -H unknown ls >/dev/null 2>&1; is "so is one that is not known" 1 $?
+"$bin" -H far keys >/dev/null 2>&1; is "and what is for this computer only" 1 $?
+"$bin" cp a b >/dev/null 2>&1; is "a copy needs a host" 1 $?
+"$bin" -H far server stop >/dev/null
 "$bin" close daily
 pid=$("$bin" server status | sed 's/.*"process":\([0-9]*\).*/\1/')
 sleep 1; echo "     processor time after a second of rest: $(ps -o time= -p "$pid"), memory $(ps -o rss= -p "$pid") KB"

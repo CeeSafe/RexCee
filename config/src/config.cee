@@ -21,6 +21,15 @@ public struct Binding {
     public command: String;
 }
 
+/// Another computer with a server, which ssh reaches.
+public struct Host {
+    public name: String;
+    /// As ssh takes it: `user@computer`, or a name of the user's own ssh configuration.
+    public address: String;
+    /// How the command line is called there; the shell there reads it.
+    public program: String;
+}
+
 public const LEAST_FONT: f32 = 7.0;
 public const MOST_FONT: f32 = 40.0;
 public const USUAL_FONT: f32 = 13.0;
@@ -39,6 +48,7 @@ public struct Config {
     public shell: String;
     /// The key that shows the quick terminal from any program, in `keysOf`'s spelling; "" for none.
     public quickKey: String;
+    public hosts: Vector<Host>;
     /// The user's keys, in the order of the file; the command is "none" for one that is to do nothing.
     keys: Vector<Binding>;
     public problems: Vector<Problem>;
@@ -54,6 +64,7 @@ impl Config {
         notices: true,
         shell: String.create(),
         quickKey: String.create(),
+        hosts: Vector<Host>.create(),
         keys: Vector<Binding>.create(),
         problems: Vector<Problem>.create(),
     };
@@ -85,6 +96,7 @@ impl Config {
     /// Takes one line. What is wrong with it.
     fn take(borrow mut this, line: StringView) -> String? {
         if (line.startsWith("key ")) { return this.takeKey(line["key ".length..].trim()); }
+        if (line.startsWith("host ")) { return this.takeHost(line["host ".length..]); }
         let halves = line.splitOnce("=") ?? { return Some(String.from("a line is `name = value`")); };
         let name = halves.left.trim();
         let value = halves.right.trim();
@@ -138,6 +150,35 @@ impl Config {
         return if (known) null else Some(String.format($"no such colour: {own}"));
     }
 
+    fn takeHost(borrow mut this, text: StringView) -> String? {
+        let halves = text.splitOnce("=") ?? {
+            return Some(String.from("a host's line is `host name = user@computer`"));
+        };
+        let name = halves.left.trim();
+        let value = halves.right.trim();
+        if (name.length == 0 || name.contains(
+            " ",
+        ) || name.contains(":") || name.contains("/") || name.startsWith("-")) {
+            return Some(String.from("a host's name is one word, without `:` and `/`"));
+        }
+        if (this.hostOf(name).isSome()) { return Some(String.format($"the host {name} is there already")); }
+        let at = value.indexOf(" ") ?? value.length;
+        if (!isAddress(value[..at])) { return Some(String.format($"no address for ssh: {value}")); }
+        let program = value[at..].trim();
+        this.hosts.push(Host {
+            name: String.from(name),
+            address: String.from(value[..at]),
+            program: String.from(if (program.length > 0) program else "rexcee"),
+        });
+        return null;
+    }
+
+    /// The place of a host by its name.
+    public fn hostOf(borrow this, name: StringView) -> usize? {
+        for (i in 0..this.hosts.length) { if (this.hosts[i].name.view() == name) { return Some(i); } }
+        return null;
+    }
+
     fn takeKey(borrow mut this, text: StringView) -> String? {
         // The key may be `=` itself: what parts it from the command stands alone.
         let halves = text.splitOnce(" = ") ?? { return Some(String.from("a key's line is `key cmd-x = command`")); };
@@ -184,6 +225,13 @@ impl Config {
         for (i in 0..all.length) { if (all[i].command.view() == command) { return all[i].keys.clone(); } }
         return String.create();
     }
+}
+
+/// Whether ssh is to take a text as an address, and not as an option of its own or as two words.
+public fn isAddress(text: StringView) -> bool {
+    if (text.length == 0 || text.startsWith("-")) { return false; }
+    for (b in text.bytes()) { if (b <= 0x20 || b == 0x7F) { return false; } }
+    return true;
 }
 
 /// Whether the app has a command of this name.
@@ -283,6 +331,11 @@ public fn sample() -> String {
 
         # A key that shows and hides the quick terminal from any program (macOS). There is none unless you name one.
         # quick-key = ctrl-alt-space
+
+        # Other computers that have RexCee, for the window's sidebar and `rexcee --host laptop`: the address as ssh takes it,
+        # and after a space how the command line is called there, if not `rexcee`.
+        # host laptop = me@laptop.local
+        # host work = work ~/bin/rexcee
 
         # Keys: `rexcee keys` lists them with the commands' names. `none` leaves the key to the programs.
         # key ctrl-shift-x = split-right

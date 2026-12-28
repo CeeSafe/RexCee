@@ -54,6 +54,10 @@ extern "C" {
     fn bind(fd: i32, address: *sockaddr, length: u32) -> i32;
     fn connect(fd: i32, address: *sockaddr, length: u32) -> i32;
     fn listen(fd: i32, backlog: i32) -> i32;
+    fn socketpair(family: i32, kind: i32, protocol: i32, ends: *mut i32) -> i32;
+    // windows.cee has the other name.
+    @cname("shutdown")
+    fn endSocket(fd: i32, how: i32) -> i32;
     fn accept(fd: i32, address: *mut sockaddr, length: *mut u32) -> i32;
     fn fork() -> i32;
     fn setsid() -> i32;
@@ -213,6 +217,13 @@ public struct Fd {
             return unixMoved(n);
         }
         return windowsSend(this.n(), bytes);
+    }
+
+    /// Ends a socket both ways, for all that share it: whoever reads at either end is told that nothing more comes.
+    /// Safety: the descriptor is open. 2 is both ways on every system.
+    public fn finish(borrow this) {
+        if (onWindows()) { windowsFinish(this.n()); }
+        if (cfg("!target.windows")) { unsafe { endSocket(descriptor(this.n()), 2); } }
     }
 }
 

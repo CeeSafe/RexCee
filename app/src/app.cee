@@ -37,6 +37,12 @@ enum Asking {
 
 struct App {
     line: Line;
+    /// The name of the computer whose sessions show; "" for this one.
+    host: String;
+    /// Why its connection ended, or "".
+    lost: String;
+    /// This computer's server while another's sessions show: what it tells the window is still heard.
+    home: Line;
     waker: WindowWaker?;
     config: Config;
     /// The theme's, which are the config's dark or light ones.
@@ -113,6 +119,9 @@ fn sessionParams(session: u64) -> JsonValue {
 impl App {
     fn create() -> App => App {
         line: Line.none(),
+        host: String.create(),
+        lost: String.create(),
+        home: Line.none(),
         waker: null,
         config: Config.usual(),
         colors: Colors.dark(),
@@ -162,8 +171,18 @@ impl App {
         this.keyed = 0;
         this.known = false;
         this.told = null;
+        this.lost = String.create();
         let waker = this.waker ?? { return; };
-        if (!this.line.open(waker)) { this.say("The server cannot be started"); }
+        if (this.config.hostOf(this.host.view()) is Some(i)) {
+            let host = Host {
+                name: this.host.clone(),
+                address: this.config.hosts[i].address.clone(),
+                program: this.config.hosts[i].program.clone(),
+            };
+            if (!this.line.open(waker, Some(borrow host))) { this.lost = String.from("ssh cannot be started"); }
+        } else if (!this.line.open(waker, null)) {
+            this.say("The server cannot be started");
+        }
     }
 
     fn shownSession(borrow this) -> usize? => this.state.sessionAt(this.session);
@@ -192,7 +211,9 @@ impl App {
         while (Timer.now() < until) {
             // Each frame asks for one more of the window, so the rest comes with that.
             let frame = this.line.task.poll(mut ui) ?? {
+                let was = this.line.isOpen();
                 this.line.check();
+                if (was && !this.line.isOpen()) { this.loseHost(); }
                 return;
             };
             match (frame.kind) {
@@ -228,7 +249,8 @@ impl App {
                 return;
             }
             "config" => {
-                this.rereads = true;
+                // This window has this computer's.
+                if (this.host.length == 0) { this.rereads = true; }
                 return;
             }
             "do" => {
@@ -468,7 +490,14 @@ impl App {
             "font-smaller" => { this.font = (this.font - 1.0).max(LEAST_FONT); }
             "font-usual" => { this.font = this.config.fontSize; }
             // By way of the server, so that all windows hear of it.
-            "config-reload" => { this.line.ask("config.reload", JsonValue.object()); }
+            "config-reload" => {
+                if (this.host.length > 0) {
+                    this.home.ask("config.reload", JsonValue.object());
+                } else {
+                    this.line.ask("config.reload", JsonValue.object());
+                }
+            }
+            "host-next" => { this.stepHost(); }
             "quick" => { this.turnsQuick = true; }
             "reconnect" => { this.connect(); }
             _ => {}
@@ -506,6 +535,8 @@ impl App {
         if (this.isQuick) { this.sidebar = false; }
         this.config = config;
         this.keysChanged = true;
+        // One that was taken out of the file.
+        if (this.host.length > 0 && this.config.hostOf(this.host.view()).isNull()) { this.showHost(""); }
         if (!bindKeys(mut ui, this.config)) { this.say("Not all keys could be bound"); }
         let wrong = this.config.problems.length;
         if (wrong > 0) {
@@ -541,6 +572,7 @@ impl WindowApp for App {
 
     fn update(borrow mut this, ui: borrow mut Ui) {
         this.hear(mut ui);
+        this.hearHome(mut ui);
         if (this.rereads) {
             this.rereads = false;
             this.configure(mut ui, Config.load(), false);
@@ -565,7 +597,10 @@ impl WindowApp for App {
         if (this.copied.take() is Some(text)) { let _ = window.setClipboardText(text.view()); }
     }
 
-    fn stop(borrow mut this) { this.line.task.cancel(); }
+    fn stop(borrow mut this) {
+        this.line.close();
+        this.home.close();
+    }
 
     /// Every run of one colour in a terminal is an element or a few.
     fn room(borrow this) -> AppRoom => AppRoom { elements: 24576, commands: 65536, imagePixels: 0 };

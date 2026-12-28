@@ -85,6 +85,7 @@ impl App {
             ).h(Size.grow()).bg(c.side).borderR(1.0, c.edge).p(8.0).gap(2.0)
                 .clip(),
         );
+        this.drawHosts(mut ui);
         for (s in 0..this.state.sessions.length) {
             let session = borrow this.state.sessions[s];
             let shown = session.id == this.session;
@@ -124,7 +125,7 @@ impl App {
                 }
             }
         }
-        let new = plainButton(mut ui, this.colors, "side-new", "+ New Session");
+        let new = this.known && plainButton(mut ui, this.colors, "side-new", "+ New Session");
         ui.close();
         if (to != 0) {
             this.session = to;
@@ -200,7 +201,9 @@ impl App {
     fn drawEmpty(borrow mut this, ui: borrow mut Ui) {
         let c = this.colors;
         ui.open(Style.column().w(Size.grow()).h(Size.grow()).center().gap(12.0));
-        if (!this.line.isOpen()) {
+        if (this.host.length > 0 && !this.known) {
+            this.drawAway(mut ui);
+        } else if (!this.line.isOpen()) {
             ui.label("The server is not running", look(15.0, c.ink));
             if (plainButton(mut ui, this.colors, "empty-connect", "Start It")) { this.connect(); }
         } else if (this.known && this.awaited == 0) {

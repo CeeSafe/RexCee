@@ -58,6 +58,26 @@ Tests: `ceesafec test` in each folder, and `cli/tests/live.sh` for a real server
 - **At login.** `rexcee server install` has the server start then, `rexcee server uninstall` no longer. Neither touches the server that
   runs. The command line is in the bundle: `RexCee.app/Contents/MacOS/rexcee`. Move the app before you install, not after.
 
+## Other computers
+
+RexCee has to be on both. A line in the configuration names the other one, as ssh takes it, and how the command line is called there
+if a login does not find `rexcee`:
+
+    host laptop = me@laptop.local
+    host work = work ~/bin/rexcee
+    host pc = me@pc "C:\Tools\rexcee.exe"
+
+The window's sidebar then has the computers, and every command takes one:
+
+    rexcee --host laptop ls                       # or -H, or --host me@laptop.local
+    rexcee -H laptop run -- make test
+    rexcee cp notes.txt laptop:                   # and back: rexcee cp laptop:notes.txt .
+    rexcee forward laptop 8080                    # its port 8080 here, as long as the window is open
+    rexcee hosts                                  # those of the configuration
+
+The system's `ssh` and `scp` do it, with your keys, your `~/.ssh/config` and your known hosts. Connect once with `ssh` before, so that the
+computer is known; the window cannot ask for a password. Sessions there go on when the connection ends.
+
 ## Configuration
 
 `rexcee config init` writes a file with all that can be set, each line a comment; `rexcee config path` says where it is:

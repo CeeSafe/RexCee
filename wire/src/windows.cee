@@ -14,7 +14,6 @@ extern "C" {
     fn ioctlsocket(socket: usize, command: CLong, argument: *mut CULong) -> i32;
     fn recv(socket: usize, into: *mut CChar, count: i32, flags: i32) -> i32;
     fn send(socket: usize, from: *CChar, count: i32, flags: i32) -> i32;
-    fn shutdown(socket: usize, how: i32) -> i32;
     fn WSAPoll(entries: *mut pollfd, count: CULong, timeout: i32) -> i32;
     fn CloseHandle(handle: *mut void) -> i32;
     fn FreeConsole() -> i32;
@@ -211,6 +210,76 @@ fn windowsKeepStreams() {
         for (which in [0xFFFFFFF6u32, 0xFFFFFFF5u32, 0xFFFFFFF4u32]) {
             unsafe { SetHandleInformation(GetStdHandle(which as CULong), 1, 0); }
         }
+    }
+}
+
+/// Starts a program without streams or a console, which stays when the job that this one is in ends: that of a login over ssh,
+/// whose programs end with it otherwise. False when the job does not allow that.
+/// Safety: the address is of `CreateProcessW`, whose type this is; the line, the 104 bytes of STARTUPINFOW and the room for
+/// PROCESS_INFORMATION live through the call, and the two handles that it gives are closed here.
+fn windowsStartFree(arguments: Slice<String>) -> bool {
+    if (cfg("target.windows")) {
+        let at = kernel("CreateProcessW");
+        if (at == 0) { return false; }
+        var line = wide(windowsLine(arguments).view());
+        let nobody = 0 as *mut void;
+        var startup = [0u64; 13];
+        startup[0] = 104;
+        // STARTF_USESTDHANDLES with none.
+        startup[7] = 0x100u64 << 32;
+        var started = [0usize; 3];
+        var good = false;
+        unsafe {
+            let run =
+                at as extern "C" fn(*u16, *mut u16, *mut void, *mut void, i32, CULong, *mut void, *u16, *mut u64, *mut usize,) -> i32;
+            // CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS
+            good = run(
+                0 as *u16, line.viewMut().ptr, nobody, nobody, 0, 0x1000008, nobody, 0 as *u16,
+                borrow mut startup[0] as *mut u64, borrow mut started[0] as *mut usize,
+            ) != 0;
+        }
+        if (!good) { return false; }
+        closeHandle(started[0]);
+        closeHandle(started[1]);
+        return true;
+    }
+    return false;
+}
+
+/// Gives a program with windows a console that nobody sees, once: console programs that it starts then have no window of their own
+/// (CEESAFE_FINDINGS.md, 26). Another program is started with one, and this one stays in it when that has ended.
+/// Safety: the addresses are of these functions, whose types these are; the rest as in `windowsStartFree`.
+fn windowsHideConsoles() {
+    if (cfg("target.windows")) {
+        let (create, attach) = (kernel("CreateProcessW"), kernel("AttachConsole"));
+        if (create == 0 || attach == 0) { return; }
+        var line = wide("cmd.exe /d /c pause");
+        let nobody = 0 as *mut void;
+        var startup = [0u64; 13];
+        startup[0] = 104;
+        var started = [0usize; 3];
+        unsafe {
+            let join = attach as extern "C" fn(CULong) -> i32;
+            // ATTACH_PARENT_PROCESS would take a terminal's: a program that has a console is refused another, and needs none.
+            let run =
+                create as extern "C" fn(*u16, *mut u16, *mut void, *mut void, i32, CULong, *mut void, *u16, *mut u64, *mut usize,) -> i32;
+            // CREATE_NO_WINDOW
+            if (run(
+                0 as *u16, line.viewMut().ptr, nobody, nobody, 0, 0x8000000, nobody, 0 as *u16,
+                borrow mut startup[0] as *mut u64, borrow mut started[0] as *mut usize,
+            ) == 0) { return; }
+            // The process's number is the first half of the third word. Its console is there a moment after it.
+            let number = truncate<u32>(started[2] & 0xFFFFFFFF);
+            for (_ in 0..100) {
+                if (join(number as CULong) != 0) { break; }
+                // ERROR_ACCESS_DENIED: there is one already.
+                if (WSAGetLastError() == 5) { break; }
+                Thread.sleep(10);
+            }
+            TerminateProcess(started[0] as *mut void, 0);
+        }
+        closeHandle(started[0]);
+        closeHandle(started[1]);
     }
 }
 
@@ -481,8 +550,23 @@ fn writePipe(pipe: usize, bytes: Slice<u8>) -> bool {
     return true;
 }
 
-/// Safety: the socket is open. 1 is SD_SEND.
-fn endSending(socket: usize) { if (cfg("target.windows")) { unsafe { shutdown(socket, 1); } } }
+/// Safety: the address is of `shutdown`, whose type this is, and the socket is open.
+fn windowsShut(socket: usize, how: i32) {
+    if (cfg("target.windows")) {
+        let at = winsock("shutdown");
+        if (at == 0) { return; }
+        unsafe {
+            let shut = at as extern "C" fn(usize, i32) -> i32;
+            shut(socket, how);
+        }
+    }
+}
+
+/// Both ways: SD_BOTH.
+fn windowsFinish(socket: usize) { windowsShut(socket, 2); }
+
+/// SD_SEND.
+fn endSending(socket: usize) { windowsShut(socket, 1); }
 
 /// Safety: the handle is open.
 fn waitFor(process: usize) {

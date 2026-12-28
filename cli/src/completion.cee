@@ -97,6 +97,14 @@ fn helpOf(command: StringView) -> String {
 /// runs, which is not started for this.
 fn offersFor(before: Slice<StringView>, current: StringView, state: borrow State?) -> Vector<Offer> {
     var all = Vector<Offer>.create();
+    if (before.length > 0 && (before[0] == "--host" || before[0] == "-H")) {
+        if (before.length == 1) {
+            addHosts(mut all);
+            return fitting(all, current);
+        }
+        // What that computer has is not asked for: it would take ssh a moment at each key.
+        return offersFor(before[2..], current, null);
+    }
     if (before.length == 0) {
         let commands = helpOf("");
         for (line in commands.view().split("\n")) {
@@ -133,6 +141,7 @@ fn offersFor(before: Slice<StringView>, current: StringView, state: borrow State
     }
     if (waits is Some(i)) {
         for (value in options[i].values[..]) { all.push(offer(value.view(), "")); }
+        if (options[i].name.view() == "--host") { addHosts(mut all); }
         if (options[i].name.view() == "--block") { addTargets(state, "b", mut all); }
         if (options[i].name.view() == "--session") { addTargets(state, "s", mut all); }
         return fitting(all, current);
@@ -151,10 +160,16 @@ fn offersFor(before: Slice<StringView>, current: StringView, state: borrow State
     match (argument.name.view()) {
         "what" => { if (argument.values.length == 0) { addTargets(state, "swb", mut all); } }
         "beside" => { addTargets(state, "b", mut all); }
+        "name" => { if (command == "forward") { addHosts(mut all); } }
         "with" => { addTargets(state, "b", mut all); }
         _ => {}
     }
     return fitting(all, current);
+}
+
+fn addHosts(out: borrow mut Vector<Offer>) {
+    let config = Config.load();
+    for (i in 0..config.hosts.length) { out.push(offer(config.hosts[i].name.view(), config.hosts[i].address.view())); }
 }
 
 /// The sessions, windows and blocks there are, by their numbers: `kinds` has the letters of those that are wanted.

@@ -224,3 +224,25 @@ of stack (N0406).
 
 Wanted: a `Pane` that is small, its large parts in the memory it is given.
 Instead: `let Ok(var pane) = … else { … };`, which makes fewer copies.
+
+## 25. There is no SSH client
+
+ceessh is a server only, and no other package of CeeSafe's speaks the client's side.
+
+Wanted: a client on ceessh's protocol library: keys and agent, known hosts, a channel with its streams, port forwarding.
+Instead: the system's `ssh` and `scp`, started as programs (wire/src/remote.cee), which also leaves keys and passwords to them.
+
+## 26. A console program that a windowed one starts opens a console on Windows
+
+`Process.spawn` has no choice for it (`CREATE_NO_WINDOW`), so `ssh` from the app would show a black window as long as it runs.
+
+Wanted: `ChildOptions.hidden()`, or that as the usual for a program built with `windowed = true`.
+Instead: wire/src/windows.cee gives the app a console that nobody sees, which its children share.
+
+## 27. A started program cannot leave its Windows job
+
+Microsoft's sshd ends all that a login started when the login ends. Its job lets programs leave (`CREATE_BREAKAWAY_FROM_JOB`), but
+`Process.spawn` cannot ask for that, so a server started over ssh was gone a moment later.
+
+Wanted: a choice in `ChildOptions` for a program that is to outlive this one.
+Instead: `windowsStartFree` in wire/src/windows.cee.

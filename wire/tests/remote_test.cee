@@ -1,0 +1,64 @@
+// The way to another computer, without ssh.
+
+struct Said {
+    bytes: Vector<u8>;
+    at: usize;
+}
+
+impl Reader for Said {
+    /// Three bytes at a time, so that nothing comes whole.
+    fn read(borrow mut this, into: SliceMut<u8>) -> Result<usize, IoError> {
+        let n = (this.bytes.length - this.at).min(3).min(into.length);
+        for (i in 0..n) { into[i] = this.bytes[this.at + i]; }
+        this.at += n;
+        return Ok(n);
+    }
+}
+
+fn saying(text: StringView) -> Said {
+    var bytes = Vector<u8>.create();
+    bytes.extend(text.bytes());
+    return Said { bytes: bytes, at: 0 };
+}
+
+fn takeAll(from: borrow Fd) -> String {
+    var out = Vector<u8>.create();
+    var buffer = [0u8; 64];
+    loop {
+        match (from.read(mut buffer[..])) {
+            Transfer.Moved(n) => {
+                if (n == 0) { break; }
+                out.extend(buffer[..n]);
+            }
+            _ => { break; }
+        }
+    }
+    return String.from(StringView.fromUtf8(out[..]) ?? "?");
+}
+
+@test
+fn whatALoginScriptSaysIsPassedOver() -> Result<void, TestFailure> {
+    let (ours, theirs) = pairOf()!;
+    var from = saying("Welcome!\r\nRexCee pipe\nRexCee pipe 1\nframes");
+    Check.isTrue(passGreeting(mut from, theirs), "the greeting comes")?;
+    carryIn(mut from, theirs);
+    theirs.finish();
+    return Check.equalText("frames", takeAll(ours).view());
+}
+
+@test
+fn withoutAGreetingThereIsNoServer() -> Result<void, TestFailure> {
+    let (ours, theirs) = pairOf()!;
+    var from = saying("rexcee: command not found\n");
+    Check.isTrue(!passGreeting(mut from, theirs), "none came")?;
+    return Check.equalText("", takeAll(ours).view());
+}
+
+@test
+fn anAddressIsNoOption() -> Result<void, TestFailure> {
+    let words = sshWords("-oProxyCommand=x", "rexcee", false);
+    let n = words.length;
+    Check.equalText("--", words[n - 3].view())?;
+    Check.equalText("rexcee pipe", words[n - 1].view())?;
+    return Check.equalText("no such host", lastLine("a\nno such host\r\n\n".bytes()).view());
+}

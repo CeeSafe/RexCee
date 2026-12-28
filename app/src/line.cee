@@ -3,6 +3,7 @@
 import ceeui;
 import ceeui_tasks;
 import json;
+import rex_config;
 import rex_wire;
 
 /// How many frames wait for the window. More hold the thread, then the server, and then the program that writes.
@@ -15,6 +16,8 @@ const START_MS: u64 = 5000;
 struct Line {
     /// Null while there is no connection.
     link: Link?;
+    /// The way to another computer; null for this one.
+    away: Remote?;
     task: Task<Frame>;
     next: u64;
 }
@@ -54,12 +57,21 @@ fn listen(from: Fd, out: borrow TaskSender<Frame>) {
 }
 
 impl Line {
-    fn none() -> Line => Line { link: null, task: Task<Frame>.create(1, null), next: 1 };
+    fn none() -> Line => Line { link: null, away: null, task: Task<Frame>.create(1, null), next: 1 };
 
     /// Connects, and has the state sent with every change. False when there is no server to be had.
-    fn open(borrow mut this, waker: WindowWaker) -> bool {
-        this.link = null;
-        let fd = reach() ?? { return false; };
+    /// One of another computer is there at once, and breaks if that cannot be reached.
+    fn open(borrow mut this, waker: WindowWaker, host: borrow Host?) -> bool {
+        this.close();
+        let fd = match (host) {
+            Some(there) => {
+                let away = reachRemote(there.address.view(), there.program.view(), false).ok() ?? { return false; };
+                let ours = away.fd.twin();
+                this.away = Some(away);
+                ours
+            }
+            null => reach() ?? { return false; },
+        };
         let theirs = fd.twin();
         this.task = Task<Frame>.create(MOST_WAITING, Some(waker));
         var held: Fd? = Some(theirs);
@@ -71,6 +83,18 @@ impl Line {
         this.ask("state.watch", JsonValue.object());
         return true;
     }
+
+    /// Ends the connection. What still came is not heard.
+    fn close(borrow mut this) {
+        this.task.cancel();
+        this.task = Task<Frame>.create(1, null);
+        this.link = null;
+        // The other threads hold on to it: so ssh ends too.
+        if (this.away.take() is Some(gone)) { gone.fd.finish(); }
+    }
+
+    /// Why the way to another computer ended, or "".
+    fn why(borrow this) -> String => match (borrow this.away) { Some(away) => away.why(), null => String.create() };
 
     fn isOpen(borrow this) -> bool => this.link.isSome();
 

@@ -210,6 +210,8 @@ fn runWindows() -> i32 {
                 app.wanted = placeOf(line.view()["open ".length..]);
                 if (app.wanted.isNull()) { app.say("The address is none that RexCee knows"); }
                 if (app.wanted is Some(Place.Quick)) { continue; }
+                // Addresses are of this computer's sessions.
+                if (app.wanted.isSome()) { app.showHost(""); }
             }
             if (!shows) {
                 window.setVisible(true);

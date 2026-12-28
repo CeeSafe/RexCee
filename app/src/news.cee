@@ -20,6 +20,18 @@ fn shortened(text: StringView, most: usize) -> StringView {
     return text[..end];
 }
 
+/// Tells a server which session shows, and with `whole` what can be done in this window.
+fn shownParams(session: u64, whole: bool) -> JsonValue {
+    var params = JsonValue.object();
+    params.insert("session", JsonValue.fromU64(session));
+    if (whole) {
+        var names = JsonValue.array();
+        for (one in allCommands()) { names.push(JsonValue.string(one.name)); }
+        params.insert("commands", names);
+    }
+    return params;
+}
+
 /// The system may take its time, and asks the user the first time: not on the window's thread.
 fn tellSystem(news: News) {
     let _ = Thread.service("notice", move () => {
@@ -94,13 +106,7 @@ impl App {
         if (!this.known) { return; }
         let now = if (this.hasKeys(ui)) this.session else 0;
         if (this.told == Some(now)) { return; }
-        var params = JsonValue.object();
-        params.insert("session", JsonValue.fromU64(now));
-        if (this.told.isNull()) {
-            var names = JsonValue.array();
-            for (one in allCommands()) { names.push(JsonValue.string(one.name)); }
-            params.insert("commands", names);
-        }
+        let params = shownParams(now, this.told.isNull());
         this.told = Some(now);
         this.line.ask("client.show", params);
     }

@@ -28,7 +28,7 @@ github.com/CeeSafe.
 | 6 | Daily use: find, prompt jumps, floating blocks, undo close, unread marks, bell and notifications, `do`, wait for text or quiet, JSON answers everywhere | done; see below |
 | 7 | Set up: a configuration file with keys and themes, `config check` and reload, completion, light theme | done; see below |
 | 8 | macOS: an app bundle with an icon, signing, menus, start at login, address scheme, quick terminal | done, signed for one Mac; see below |
-| 9 | Hosts: `ssh host rexcee pipe` as the socket, then cp and forward as blocks; ceessh as the client | open |
+| 9 | Hosts: `ssh host rexcee pipe` as the socket, in the window and for every command; cp and forward as blocks | done, with the system's ssh; see below |
 | 10 | Windows: ConPTY, live test, the app | done, on x86-64; an installer is open |
 | 11 | Linux as a tested platform | open |
 | 12 | Pairing, private networks | open; needs a threat model first |
@@ -49,6 +49,13 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   only prompts written since the window showed the block: the replay has no marks (CEESAFE_FINDINGS.md, 15).
 - A notice becomes one of the system's while the window has no focus. On macOS that needs RexCee.app, and the user's permission,
   which the system asks for at the first notice; this has not been tried yet. A bell is only the dot everywhere.
+- Hosts are reached by the system's `ssh`, since ceessh is a server only (CEESAFE_FINDINGS.md, 25). The window cannot be asked for a
+  password: it needs a key, or an agent. The command line can.
+- The window shows one computer at a time. The others are not connected meanwhile, so their notices do not arrive; only this
+  computer's do. A connection that ends is not made again by itself.
+- The quick terminal and addresses are this computer's only.
+- The way was tried from macOS to Windows 11. To macOS and to Linux only a stand-in for ssh was used, on macOS.
+- `rexcee forward` brings a host's port here, not the other way round.
 - RexCee.app is signed for the Mac it was made on. For others it needs a Developer ID (`rexcee_pack --identity`) and Apple's
   notaries, which was not tried. It has no updates of its own.
 - The quick terminal's key is macOS's only; elsewhere the command `quick` shows it. It appears at once and does not slide, always at

@@ -1,0 +1,219 @@
+// The server of another computer. The system's `ssh` runs `rexcee pipe` there, which hands the frames on to its server; what
+// comes and goes looks to us like a server's own socket. Keys, passwords and known hosts stay ssh's business.
+
+/// What `rexcee pipe` says before the first frame. What comes before it is a login script's.
+const GREETING: StringView<static> = "RexCee pipe 1\n";
+/// A login script that says more than this is none.
+const MOST_BEFORE: usize = 256 * 1024;
+const MOST_SAID: usize = 4096;
+
+/// Whether this program has the console that nobody sees.
+static HIDDEN: AtomicBool = AtomicBool.constant(false);
+
+/// A connection to a server that is somewhere else.
+public struct Remote {
+    /// To be used as `connectTo`'s. It is there at once, and ends when the other computer cannot be reached.
+    public fd: Fd;
+    trouble: Arc<Mutex<String>>;
+}
+
+impl Remote {
+    /// Why it ended; "" while it has not, or when the other side ended it.
+    public fn why(borrow this) -> String {
+        var held = this.trouble.get().lock();
+        return held.data().clone();
+    }
+}
+
+/// The program that is ssh: REXCEE_SSH, or the system's.
+public fn sshProgram() -> StringView<static> {
+    let named = Environment.variable("REXCEE_SSH") ?? "";
+    return if (named.length > 0) named else "ssh";
+}
+
+/// Two ends of one connection.
+/// Safety: the system writes two descriptors.
+fn pairOf() -> (Fd, Fd)? {
+    if (onWindows()) {
+        let (one, two) = windowsPair() ?? { return null; };
+        return Some((Fd.own(one), Fd.own(two)));
+    }
+    if (cfg("!target.windows")) {
+        var ends = [0i32; 2];
+        if (unsafe { socketpair(AF_UNIX, SOCK_STREAM, 0, borrow mut ends[0] as *mut i32) } == 0) {
+            return Some((Fd.own(truncate<usize>(ends[0])), Fd.own(truncate<usize>(ends[1]))));
+        }
+    }
+    return null;
+}
+
+/// Writes all of it, and waits while the other end is full. False when that is gone.
+fn writeAll(to: borrow Fd, bytes: Slice<u8>) -> bool {
+    var at: usize = 0;
+    var waits = Waits.create();
+    while (at < bytes.length) {
+        match (to.write(bytes[at..])) {
+            Transfer.Moved(n) => { at += n; }
+            Transfer.Later => {
+                waits.clear();
+                waits.add(to, false, true);
+                waits.wait(60000);
+            }
+            Transfer.Failed => { return false; }
+        }
+    }
+    return true;
+}
+
+/// Carries all that comes from a connection to a stream, until one of them ends.
+fn carryOut<W: Writer>(from: borrow Fd, to: borrow mut W) {
+    var waits = Waits.create();
+    var buffer = Vector<u8>.create();
+    buffer.resize(65536, 0);
+    loop {
+        match (from.read(mut buffer[..])) {
+            Transfer.Moved(n) => {
+                if (n == 0 || to.write(buffer[..n]).isErr() || to.flush().isErr()) { return; }
+            }
+            Transfer.Later => {
+                waits.clear();
+                waits.add(from, true, false);
+                waits.wait(60000);
+            }
+            Transfer.Failed => { return; }
+        }
+    }
+}
+
+/// Carries all that comes from a stream to a connection, until one of them ends.
+fn carryIn<R: Reader>(from: borrow mut R, to: borrow Fd) {
+    var buffer = Vector<u8>.create();
+    buffer.resize(65536, 0);
+    loop {
+        let n = from.read(mut buffer[..]).ok() ?? { return; };
+        if (n == 0 || !writeAll(to, buffer[..n])) { return; }
+    }
+}
+
+/// Reads up to the greeting, and hands on what came after it. False when it does not come.
+fn passGreeting<R: Reader>(from: borrow mut R, to: borrow Fd) -> bool {
+    var come = Vector<u8>.create();
+    var buffer = [0u8; 4096];
+    let wanted = GREETING.bytes();
+    var at: usize = 0;
+    loop {
+        while (at + wanted.length <= come.length) {
+            if (come[at..at + wanted.length] == wanted) { return writeAll(to, come[at + wanted.length..]); }
+            at += 1;
+        }
+        if (come.length > MOST_BEFORE) { return false; }
+        let n = from.read(mut buffer[..]).ok() ?? { return false; };
+        if (n == 0) { return false; }
+        come.extend(buffer[..n]);
+    }
+}
+
+/// The last line of what ssh said is why it failed.
+fn lastLine(said: Slice<u8>) -> String {
+    var last = String.create();
+    for (line in (StringView.fromUtf8(said) ?? "").split("\n")) {
+        if (line.trim().length > 0) { last = String.from(line.trim()); }
+    }
+    return last;
+}
+
+/// ssh's arguments to reach `program pipe` at an address. One without a user before it must not ask for a password.
+public fn sshWords(address: StringView, program: StringView, asks: bool) -> Vector<String> {
+    var out = Vector<String>.create();
+    for (one in ["-T", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]) {
+        out.push(String.from(one));
+    }
+    if (!asks) {
+        out.push(String.from("-o"));
+        out.push(String.from("BatchMode=yes"));
+    }
+    // What follows is no option, whatever it begins with.
+    out.push(String.from("--"));
+    out.push(String.from(address));
+    out.push(String.format($"{program} pipe"));
+    return out;
+}
+
+/// Reaches the server at an address, where `program` is the command line. With `asks`, ssh may ask for a password in the
+/// terminal of this program, and complains there too.
+public fn reachRemote(address: StringView, program: StringView, asks: bool) -> Result<Remote, String> {
+    let (ours, theirs) = pairOf() ?? { return Err(String.from("no connection can be made")); };
+    let words = sshWords(address, program, asks);
+    var views = Vector<StringView>.create();
+    for (i in 0..words.length) { views.push(words[i].view()); }
+    let errors = if (asks) ChildStream.Inherit else ChildStream.Piped;
+    let options = ChildOptions.streams(ChildStream.Piped, ChildStream.Piped, errors);
+    if (onWindows()) {
+        windowsKeepStreams();
+        if (!asks && !HIDDEN.swap(true)) { windowsHideConsoles(); }
+    }
+    let Ok(var child) = Process.spawn(sshProgram(), views, options) else {
+        return Err(String.from("ssh cannot be started"));
+    };
+    var input = child.takeInput();
+    var output = child.takeOutput();
+    var said = child.takeErrors();
+    let trouble = Arc<Mutex<String>>.create(Mutex<String>.create(String.create()));
+
+    let going = theirs.twin();
+    let sends = Thread.service("ssh-in", move () => {
+        if (input.take() is Some(var to)) { carryOut(going, mut to); }
+    });
+    let heard = Arc<Mutex<Vector<u8>>>.create(Mutex<Vector<u8>>.create(Vector<u8>.create()));
+    let kept = heard.clone();
+    // Read to its end, or ssh would stop at a full pipe.
+    let listens = Thread.service("ssh-errors", move () => {
+        var from = said.take() ?? { return; };
+        var buffer = [0u8; 1024];
+        loop {
+            let n = from.read(mut buffer[..]).ok() ?? { return; };
+            if (n == 0) { return; }
+            var all = kept.get().lock();
+            if (all.data().length < MOST_SAID) { all.data().extend(buffer[..n]); }
+        }
+    });
+    let told = trouble.clone();
+    var held: ChildProcess? = Some(child);
+    let brings = Thread.service("ssh-out", move () => {
+        var from = output.take() ?? { return; };
+        let greeted = passGreeting(mut from, theirs);
+        if (greeted) { carryIn(mut from, theirs); }
+        if (held.take() is Some(var process)) {
+            if (!greeted) { let _ = process.terminate(); }
+            let status = match (process.wait()) { Ok(ChildExit.Status(n)) => n, _ => 1 };
+            if (!greeted || status == 255) {
+                // The errors are read by another thread.
+                Thread.sleep(50);
+                var complaints = heard.get().lock();
+                let last = lastLine(complaints.data()[..]);
+                var why = told.get().lock();
+                why.data().append(if (last.length > 0) last.view()
+                    else if (greeted) "the connection broke" else "there is no `rexcee pipe` on the other side");
+            }
+        }
+        theirs.finish();
+    });
+    if (sends.isErr() || brings.isErr() || listens.isErr()) { return Err(String.from("not enough threads")); }
+    return Ok(Remote { fd: ours, trouble: trouble });
+}
+
+/// The other side of it: carries this program's input to the server and what that sends to the output, until either ends.
+public fn servePipe(server: Fd) -> Result<void, String> {
+    let up = server.twin();
+    Console.write(GREETING);
+    Console.flush();
+    let reads = Thread.service("pipe-in", move () => {
+        var from = Console.input();
+        carryIn(mut from, up);
+        up.finish();
+    });
+    if (reads.isErr()) { return Err(String.from("not enough threads")); }
+    var to = Console.output();
+    carryOut(server, mut to);
+    return Ok();
+}

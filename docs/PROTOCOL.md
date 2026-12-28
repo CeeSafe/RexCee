@@ -10,6 +10,9 @@ A unix socket, `~/Library/Application Support/RexCee/server.sock` (on Windows `%
 | 8 | the block's number, big-endian; 0 for a message |
 | rest | JSON for a message, else the terminal's bytes |
 
+From another computer the same frames go through ssh: `rexcee pipe` there starts the server if need be, writes the line `RexCee pipe 1`,
+and from then on hands on what comes and goes. What a login script writes before that line is passed over.
+
 A request is `{"id", "method", "params"}`; its answer `{"id", "result"}` or `{"id", "error": "text"}`. Without being asked the
 server sends `{"event": "state", "state"}` to those who watch, and `{"event": "size", "block", "columns", "rows"}` to those who
 show the block. Those who watch also get `{"event": "notice", "block", "title", "text"}` for what a program tells its user (OSC 9

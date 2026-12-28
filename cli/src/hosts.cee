@@ -1,0 +1,120 @@
+// Other computers: those of the configuration, files to and from them, and their ports here. Files and ports are the work of
+// `scp` and `ssh`, each in a block of its own, where it can be seen, asked for a password and ended.
+
+import json;
+import rex_config;
+import rex_wire;
+
+fn hostNamed(config: borrow Config, name: StringView) -> Result<Host, String> {
+    if (config.hostOf(name) is Some(i)) {
+        return Ok(Host {
+            name: config.hosts[i].name.clone(),
+            address: config.hosts[i].address.clone(),
+            program: config.hosts[i].program.clone(),
+        });
+    }
+    // One that is not in the file can be named by its address.
+    if (name.contains("@") && isAddress(name)) {
+        return Ok(Host { name: String.from(name), address: String.from(name), program: String.from("rexcee") });
+    }
+    return Err(
+        String.format($"no host is called {name}: give it a line `host {name} = user@computer` in the configuration"),
+    );
+}
+
+fn printHosts(config: borrow Config, asJson: bool) {
+    var all = JsonValue.array();
+    for (i in 0..config.hosts.length) {
+        let one = borrow config.hosts[i];
+        if (!asJson) {
+            Console.writeLine($"{one.name}  {one.address}  {one.program}");
+            continue;
+        }
+        var out = JsonValue.object();
+        out.insert("name", JsonValue.string(one.name.view()));
+        out.insert("address", JsonValue.string(one.address.view()));
+        out.insert("program", JsonValue.string(one.program.view()));
+        all.push(out);
+    }
+    if (asJson) { printJson(all); }
+}
+
+/// A place as scp takes it, and whether it is on another computer: `laptop:file` with the host's address for its name.
+fn placeFor(config: borrow Config, given: StringView) -> (String, bool) {
+    if (given.splitOnce(":") is Some(halves)) {
+        if (config.hostOf(halves.left) is Some(i)) {
+            let (address, rest) = (config.hosts[i].address.clone(), halves.right);
+            return (String.format($"{address}:{rest}"), true);
+        }
+        if (halves.left.contains("@") && !halves.left.contains("/") && isAddress(halves.left)) {
+            return (String.from(given), true);
+        }
+        // scp would take what is before the colon as a computer's name.
+        if (!onWindows() && !given.startsWith("/") && !given.startsWith(".")) {
+            return (String.format($"./{given}"), false);
+        }
+    }
+    return (String.from(given), false);
+}
+
+/// The command that copies.
+fn copyWords(config: borrow Config, from: StringView, to: StringView) -> Result<Vector<String>, String> {
+    let (source, sourceAway) = placeFor(config, from);
+    let (target, targetAway) = placeFor(config, to);
+    if (!sourceAway && !targetAway) {
+        return Err(String.from("neither is on a host: such as `rexcee cp notes.txt laptop:`"));
+    }
+    var out = Vector<String>.create();
+    for (word in ["scp", "-r", "-p", "--"]) { out.push(String.from(word)); }
+    out.push(source);
+    out.push(target);
+    return Ok(out);
+}
+
+fn portOf(text: StringView) -> u32? {
+    let n = text.parseInt<u32>() ?? { return null; };
+    return if (n >= 1 && n <= 65535) Some(n) else null;
+}
+
+/// The command that brings a host's port here: `8080`, `8080:80` for another there, or `8080:db:5432` for that of a computer
+/// that the host reaches.
+fn forwardWords(host: borrow Host, ports: StringView) -> Result<Vector<String>, String> {
+    let wrong = "ports are such as 8080, 8080:80 or 8080:db:5432";
+    var parts = Vector<StringView>.create();
+    for (part in ports.split(":")) { parts.push(part); }
+    if (parts.length > 3) { return Err(String.from(wrong)); }
+    let here = portOf(parts[0]) ?? { return Err(String.from(wrong)); };
+    let there = portOf(parts[parts.length - 1]) ?? { return Err(String.from(wrong)); };
+    let target = if (parts.length == 3) parts[1] else "localhost";
+    if (!isAddress(target)) { return Err(String.from(wrong)); }
+    var out = Vector<String>.create();
+    // Only programs on this computer reach it.
+    let rule = String.format($"127.0.0.1:{here}:{target}:{there}");
+    for (word in [
+        sshProgram(), "-N", "-T", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-L", rule.view(), "--",
+        host.address.view(),
+    ]) { out.push(String.from(word)); }
+    return Ok(out);
+}
+
+/// Has the server run a command in a new window of the user's session, or in a new session when there is none.
+fn runBlock(
+    server: borrow mut Caller,
+    command: borrow Vector<String>,
+    label: StringView,
+    keeps: bool,
+) -> Result<JsonValue, String> {
+    var words = JsonValue.array();
+    for (i in 0..command.length) { words.push(JsonValue.string(command[i].view())); }
+    var params = JsonValue.object();
+    params.insert("command", words);
+    if (Directory.current() is Ok(here)) { params.insert("folder", JsonValue.string(here.view())); }
+    params.insert("label", JsonValue.string(label));
+    params.insert("name", JsonValue.string(label));
+    params.insert("keep", JsonValue.fromBool(keeps));
+    let state = server.state()?;
+    if (state.sessions.length == 0) { return server.call("session.create", params); }
+    let at = state.spotOf(blockFor(state, null)?) ?? { return Err(String.from("no such session")); };
+    params.insert("session", JsonValue.fromU64(state.sessions[at.session].id));
+    return server.call("window.create", params);
+}
