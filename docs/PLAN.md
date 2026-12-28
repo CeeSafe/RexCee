@@ -39,6 +39,7 @@ github.com/CeeSafe.
 | 17 | More on the command line: place, inspect, clients, open, the log, steps in one call, captures with colours | done |
 | 18 | Sessions come back after a restart of the server | done; not tried: a restart of the computer |
 | 19 | Activity: what programs say they are doing | done; not tried: the sounds by ear, the number in a real Dock |
+| 20 | Other computers: all connected, ports and sockets both ways, the ssh agent, folders and files | done; not tried: with a second real computer |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.
@@ -68,7 +69,6 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 - The way was tried from macOS to Windows 11 and to Ubuntu 24.04, not to another Mac, nor from Linux.
 - `rexcee pair` was tried on macOS and Linux with OpenSSH. On Windows it shows an administrator the line to add; for other users it was
   never tried there. A device that is removed keeps the connection that it has.
-- `rexcee forward` brings a host's port here, not the other way round.
 - RexCee.app is signed for the Mac it was made on. For others it needs a Developer ID (`rexcee_pack --identity`) and Apple's
   notaries: `deploy/macos/release.sh` does that. Apple accepted 0.3.1; nobody opened it on another Mac yet. It is for Apple silicon
   alone, and has no updates of its own.
@@ -107,6 +107,7 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 | `python3 ../CeeUI/tools/window_png.py --step … app/out/rexcee_app out.png` | the window, with clicks and typing |
 | `cd pack && ceesafec build && out/rexcee_pack` | that the bundle is made and its signature holds |
 | `ceesafec build --target linux --arch x86_64 --cc …` in cli | that Linux still compiles |
+| `cli/tests/hosts.sh` | ports, sockets and the ssh agent, with an sshd of its own |
 | `cli/tests/pair.sh` | paired devices and those that only watch, with an sshd of its own |
 | `app/tests/again.sh`, on macOS | connections that end under the window and are made again |
 | `app/tests/linux.sh FOLDER`, on Linux | the window with real keys and clicks, on a display that nobody sees |

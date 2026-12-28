@@ -45,6 +45,7 @@ extern "C" {
     fn read(fd: i32, buffer: *mut void, count: usize) -> isize;
     fn write(fd: i32, buffer: *void, count: usize) -> isize;
     fn close(fd: i32) -> i32;
+    fn symlink(to: *CChar, path: *CChar) -> i32;
     fn dup2(from: i32, to: i32) -> i32;
     fn fcntl(fd: i32, command: i32, ...) -> i32;
     fn open(path: *CChar, flags: i32, ...) -> i32;
@@ -282,6 +283,19 @@ public fn connectTo(path: StringView) -> Result<Fd, SocketError> {
         if (connected) { return Ok(fd); }
     }
     return Err(SocketError.Refused);
+}
+
+/// Makes `path` lead to another, whatever was there before; false where that cannot be.
+/// Safety: both texts end with a zero byte and live for the call.
+public fn leadTo(path: StringView, to: StringView) -> bool {
+    if (cfg("!target.windows")) {
+        let beside = String.format($"{path}.new\0");
+        let target = String.format($"{to}\0");
+        let _ = File.remove(beside.view()[..beside.length - 1]);
+        if (unsafe { symlink(target.view().ptr as *CChar, beside.view().ptr as *CChar) } != 0) { return false; }
+        return File.rename(beside.view()[..beside.length - 1], path).isOk();
+    }
+    return false;
 }
 
 /// Listens at `path`, where no file may be. Its folder is what keeps others out.

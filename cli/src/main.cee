@@ -328,11 +328,26 @@ fn commandLine() -> Result<Command, ArgError> {
     copy.argument(Arg.named("to").required().help("Where to, such as laptop: for the home folder there"))?;
     all.subcommand(copy)?;
 
-    var forward = Command.create("forward", "Bring a port of a host to this computer, as long as its window is open")?;
+    var forward = Command.create(
+        "forward",
+        "Bring a port or a Unix socket of a host to this computer, as long as its window is open",
+    )?;
+    forward.option(flagOf("back", "The other way: one of this computer to the host").short('R'))?;
+    forward.option(flagOf("here", "Do it in this terminal, and not in a new window"))?;
     forward.option(jsonOption())?;
     forward.argument(Arg.named("name").required().help("The host"))?;
-    forward.argument(Arg.named("ports").required().help("Such as 8080, 8080:80, or 8080:db:5432 for one it reaches"))?;
+    forward.argument(
+        Arg.named(
+            "ports",
+        ).required().help(
+            "Such as 8080, 8080:80, 8080:db:5432 or /tmp/d.sock:/run/d.sock: where it listens, then where it leads",
+        ),
+    )?;
     all.subcommand(forward)?;
+
+    var forwards = Command.create("forwards", "List what is forwarded; `rexcee close` with its number ends one")?;
+    forwards.option(jsonOption())?;
+    all.subcommand(forwards)?;
 
     var pair = Command.create(
         "pair",
@@ -347,6 +362,7 @@ fn commandLine() -> Result<Command, ArgError> {
 
     var pipe = Command.create("pipe", "Hand this computer's server on to a RexCee that came over ssh")?;
     pipe.option(flagOf("watch", "Hand it on for looking alone"))?;
+    pipe.option(flagOf("agent", "Let programs here use the ssh agent that came along"))?;
     all.subcommand(pipe)?;
     return Ok(all);
 }
@@ -391,7 +407,7 @@ impl Caller {
 
     /// The server of another computer, which `rexcee pipe` starts there.
     fn openAway(host: borrow Host) -> Result<Caller, String> {
-        let away = reachRemote(host.address.view(), host.program.view(), true)?;
+        let away = reachRemote(host.address.view(), host.program.view(), true, false)?;
         return Ok(Caller { link: Link.over(away.fd.twin()), next: 1, away: Some(away) });
     }
 
@@ -781,6 +797,7 @@ fn isLocal(name: StringView) -> bool {
         "pipe",
         "cp",
         "forward",
+        "forwards",
         "pair",
     ]) { if (one == name) { return true; } }
     return false;
@@ -826,6 +843,11 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             printHosts(Config.load(), m.flag("json"));
             return Ok(0);
         }
+        "forward" => {
+            let host = hostNamed(Config.load(), m.value("name") ?? "")?;
+            let passage = passageOf(m.value("ports") ?? "", m.flag("back"))?;
+            if (m.flag("here")) { return Ok(runPassage(host.address.view(), passage)); }
+        }
         "pair" => {
             let device = m.value("name") ?? "";
             return match (whatServer) {
@@ -836,6 +858,13 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         }
         "pipe" => {
             var own = Caller.open(true)?;
+            // A window that lends its agent asked ssh for this too. One that is limited cannot lend.
+            let agent = Environment.variable("SSH_AUTH_SOCK") ?? "";
+            if (m.flag("agent") && agent.length > 0) {
+                var params = JsonValue.object();
+                params.insert("path", JsonValue.string(agent));
+                let _ = own.call("agent.lend", params);
+            }
             // Before the other side can say anything. A server that does not know of it refuses, and there is no connection.
             if (m.flag("watch") && own.call("client.limit", JsonValue.object()).isErr()) {
                 return Err(
@@ -870,6 +899,8 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         var params = JsonValue.object();
         params.insert("forget", JsonValue.fromBool(m.flag("forget")));
         printJson(server.call(if (what == "stop") "server.stop" else "server.status", params)?);
+        // Until it is gone: what comes next would find one that ends.
+        if (what == "stop") { while (server.hear().isOk()) {} }
         return Ok(0);
     }
     var server = callerFor(m, true)?;
@@ -877,15 +908,17 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         "cp" => {
             let command = copyWords(Config.load(), m.value("from") ?? "", m.value("to") ?? "")?;
             // One that is waited for has its status to tell what went wrong.
-            let made = runBlock(mut server, command, "copy", true)?;
+            let made = runBlock(mut server, command, "copy", true, "")?;
             printMade(m, made);
             return waitIfAsked(mut server, m, made);
         }
         "forward" => {
             let host = hostNamed(Config.load(), m.value("name") ?? "")?;
             let ports = m.value("ports") ?? "";
-            let command = forwardWords(host, ports)?;
-            printMade(m, runBlock(mut server, command, String.format($"{host.name}:{ports}").view(), true)?);
+            let command = forwardWords(host, ports, m.flag("back"))?;
+            let way = if (m.flag("back")) "to" else "from";
+            let label = String.format($"{ports} {way} {host.name}");
+            printMade(m, runBlock(mut server, command, label.view(), true, "forward")?);
             return Ok(0);
         }
         "new" => {
@@ -1048,6 +1081,10 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
                     tell(m, server.call("window.move", params)?);
                 }
             }
+            return Ok(0);
+        }
+        "forwards" => {
+            printForwards(state, m.flag("json"));
             return Ok(0);
         }
         "activity" => {

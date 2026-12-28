@@ -189,7 +189,8 @@ fn lastLine(said: Slice<u8>) -> String {
 }
 
 /// ssh's arguments to reach `program pipe` at an address. One without a user before it must not ask for a password.
-public fn sshWords(address: StringView, program: StringView, asks: bool) -> Vector<String> {
+/// With `lends`, programs there may use the keys of the user's ssh agent here for as long as the connection holds.
+public fn sshWords(address: StringView, program: StringView, asks: bool, lends: bool) -> Vector<String> {
     var out = Vector<String>.create();
     // The window makes a connection again, so it is to know soon that one is gone. A command cannot, and waits longer.
     let alive: StringView = if (asks) "ServerAliveInterval=15" else "ServerAliveInterval=5";
@@ -206,18 +207,19 @@ public fn sshWords(address: StringView, program: StringView, asks: bool) -> Vect
         out.push(String.from("-o"));
         out.push(String.from("BatchMode=yes"));
     }
+    if (lends) { out.push(String.from("-A")); }
     // What follows is no option, whatever it begins with.
     out.push(String.from("--"));
     out.push(String.from(address));
-    out.push(String.format($"{program} pipe"));
+    out.push(if (lends) String.format($"{program} pipe --agent") else String.format($"{program} pipe"));
     return out;
 }
 
 /// Reaches the server at an address, where `program` is the command line. With `asks`, ssh may ask for a password in the
 /// terminal of this program, and complains there too.
-public fn reachRemote(address: StringView, program: StringView, asks: bool) -> Result<Remote, String> {
+public fn reachRemote(address: StringView, program: StringView, asks: bool, lends: bool) -> Result<Remote, String> {
     let (ours, theirs) = pairOf() ?? { return Err(String.from("no connection can be made")); };
-    let words = sshWords(address, program, asks);
+    let words = sshWords(address, program, asks, lends);
     var views = Vector<StringView>.create();
     for (i in 0..words.length) { views.push(words[i].view()); }
     let errors = if (asks) ChildStream.Inherit else ChildStream.Piped;

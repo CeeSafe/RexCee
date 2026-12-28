@@ -58,4 +58,7 @@ begin near; is "the window reaches this computer's server" 1 "$(until_at near 1)
 is "which is not started once it was stopped" 1 "$("$bin" server status >/dev/null 2>&1; echo $?)"
 "$bin" new -n anew >/dev/null; is "but found when it runs again" 1 "$(until_at near 1)"
 is "with its one session" 1 "$("$bin" ls | grep -c '^s')"
+
+echo 'connect-hosts = on' >> "$dir/config"; far server status >/dev/null 2>&1 || far new -n there >/dev/null
+begin near; is "all computers are connected at the start, if wanted" "1 1" "$(until_at near 1) $(until_at far 1)"
 exit $failed

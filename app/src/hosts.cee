@@ -1,4 +1,4 @@
-// Other computers in the window. One computer's sessions show at a time; the others are not connected meanwhile, but this one is.
+// Other computers in the window. One computer's sessions show at a time; the others are kept by parked.cee.
 
 import ceeui;
 import json;
@@ -6,29 +6,45 @@ import rex_config;
 import rex_model;
 import rex_wire;
 
+/// The session on this computer that has the ways to others.
+const WAYS: StringView<static> = "Forwards";
+
 impl App {
     /// Shows the sessions of a host, or with "" this computer's.
     fn showHost(borrow mut this, name: StringView) {
         if (this.host.view() == name) { return; }
-        this.host = String.from(name);
         this.closeField();
+        this.park();
+        this.showOther(name);
+    }
+
+    /// Shows a computer in the place of one that was put aside or left.
+    fn showOther(borrow mut this, name: StringView) {
+        if (this.parkedAt(name) is Some(p)) {
+            this.unpark(p);
+            if (!this.line.isOpen() && this.again.due == 0 && this.lost.length == 0) { this.connect(); }
+            return;
+        }
+        this.host = String.from(name);
         this.state = State.create();
         this.session = 0;
         this.awaited = 0;
         this.follow = 0;
         this.again = Again.none();
         this.connect();
-        this.home.close();
-        if (name.length == 0) { return; }
-        this.watchHome();
     }
 
-    /// Has this computer's server heard while another's sessions show.
-    fn watchHome(borrow mut this) {
-        let waker = this.waker ?? { return; };
-        if (!this.home.open(waker, null)) { return; }
-        // `rexcee do` here is for this window, whatever it shows.
-        this.home.ask("client.show", shownParams(0, true));
+    /// Ends the connection to the host that shows.
+    fn leaveHost(borrow mut this) {
+        if (this.host.length == 0) {
+            this.say("Show the computer first");
+            return;
+        }
+        this.closeField();
+        this.line.close();
+        this.tiles.clear();
+        this.upload = null;
+        this.showOther("");
     }
 
     fn stepHost(borrow mut this) {
@@ -42,30 +58,87 @@ impl App {
         this.showHost(name.view());
     }
 
-    /// What this computer's server tells while another's sessions show.
-    fn hearHome(borrow mut this, ui: borrow mut Ui) {
-        loop {
-            let frame = this.home.task.poll(mut ui) ?? {
-                this.home.check();
-                return;
-            };
-            if (frame.kind != FrameKind.Message) { continue; }
-            let Ok(message) = Json.parse(frame.bytes[..]) else { continue; };
-            match (textAt(message, "event")) {
-                "config" => { this.rereads = true; }
-                "do" => { this.perform(textAt(message, "name")); }
-                "notice" => {
-                    let title = textAt(message, "title");
-                    this.news.push(News {
-                        block: 0,
-                        title: String.from(if (title.length > 0) title else "This computer"),
-                        text: String.from(textAt(message, "text")),
-                        doing: Doing.Nothing,
-                    });
+    fn performHosts(borrow mut this, name: StringView) -> bool {
+        match (name) {
+            "host-add" => { this.openField(Asking.HostName); }
+            "host-remove" => {
+                if (this.host.length == 0) {
+                    this.say("Show the computer first that is to go");
+                    return true;
                 }
-                _ => {}
+                let host = this.host.clone();
+                if (dropHost(host.view()) is Some(wrong)) {
+                    this.say(wrong.view());
+                    return true;
+                }
+                this.leaveHost();
+                this.readAgain();
             }
+            "host-leave" => { this.leaveHost(); }
+            "hosts-connect" => { this.connectAll(); }
+            "host-forward" | "host-forward-back" => {
+                if (this.host.length == 0) {
+                    this.say("Show the other computer first");
+                } else {
+                    this.openField(if (name == "host-forward") Asking.Ports else Asking.PortsBack);
+                }
+            }
+            "folder-go" => { this.openPaths(Asking.Folder); }
+            "path-insert" => { this.openPaths(Asking.Path); }
+            "file-insert" => { this.openPaths(Asking.File); }
+            _ => { return false; }
         }
+        return true;
+    }
+
+    /// `name user@computer` was entered.
+    fn addHost(borrow mut this) {
+        let text = String.from(this.fieldText().trim());
+        let halves = text.view().splitOnce(" ") ?? {
+            this.say("Its name and its address, such as: laptop me@laptop.local");
+            return;
+        };
+        let name = String.from(halves.left);
+        if (keepHost(name.view(), halves.right.trim()) is Some(wrong)) {
+            this.say(wrong.view());
+            return;
+        }
+        this.closeField();
+        this.readAgain();
+    }
+
+    /// Ports were entered: a block on this computer carries them.
+    fn addForward(borrow mut this) {
+        let back = this.asking == Asking.PortsBack;
+        let ports = String.from(this.fieldText().trim());
+        if (passageOf(ports.view(), back) is Err(why)) {
+            this.say(why.view());
+            return;
+        }
+        let host = this.hostFor(this.host.view()) ?? { return; };
+        this.closeField();
+        var command = JsonValue.array();
+        for (word in forwardCommand(host, ports.view(), back)[..]) { command.push(JsonValue.string(word.view())); }
+        let way: StringView = if (back) "to" else "from";
+        let label = String.format($"{ports} {way} {host.name}");
+        var params = JsonValue.object();
+        params.insert("command", command);
+        params.insert("work", JsonValue.string("forward"));
+        params.insert("label", JsonValue.string(label.view()));
+        params.insert("keep", JsonValue.fromBool(true));
+        let p = this.parkedAt("") ?? { return; };
+        for (s in 0..this.parked[p].state.sessions.length) {
+            if (this.parked[p].state.sessions[s].label.view() != WAYS) { continue; }
+            params.insert("session", JsonValue.fromU64(this.parked[p].state.sessions[s].id));
+            params.insert("name", JsonValue.string(label.view()));
+            this.askHome("window.create", params);
+            this.say(String.format($"{label}: in the session {WAYS} of this computer").view());
+            return;
+        }
+        params.insert("name", JsonValue.string(WAYS));
+        params.insert("window", JsonValue.string(label.view()));
+        this.askHome("session.create", params);
+        this.say(String.format($"{label}: in the session {WAYS} of this computer").view());
     }
 
     /// The computers, above the sessions. Without hosts there is nothing to choose.
@@ -84,12 +157,35 @@ impl App {
                     .alignXY(AxisAlign.Start, AxisAlign.Center).when(shown, (x) => x.bg(c.raised))
                     .hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
             );
-            let color =
-                if (!shown) c.edge else if (this.lost.length > 0) c.alarm else if (this.known) c.accent else c.quiet;
+            let parked = this.parkedAt(name);
+            var color = c.edge;
+            if (shown) {
+                color = if (this.lost.length > 0) c.alarm else if (this.known) c.accent else c.quiet;
+            } else if (parked is Some(p)) {
+                color =
+                    if (this.parked[p].lost.length > 0) c.alarm else if (this.parked[p].known) c.accent else c.quiet;
+            }
             ui.open(Style.box().w(Size.fixed(6.0)).h(Size.fixed(6.0)).rounded(Radius.Full).bg(color));
             ui.close();
             ui.label(title, look(13.0, if (shown) c.ink else c.quiet));
             if (shown && this.onlyWatches) { ui.label("view only", look(11.0, c.quiet)); }
+            // What waits there, while another shows.
+            if (parked is Some(p)) {
+                var most = Doing.Nothing;
+                var news: u32 = 0;
+                let state = borrow this.parked[p].state;
+                for (b in 0..state.blocks.length) {
+                    if (state.isMuted(state.blocks[b].id)) { continue; }
+                    let doing = state.blocks[b].report.doing;
+                    if (doing.weight() > most.weight()) { most = doing; }
+                    if (state.blocks[b].alert) {
+                        news = c.alarm;
+                    } else if (state.blocks[b].unread && news == 0) {
+                        news = c.accent;
+                    }
+                }
+                this.drawSign(mut ui, most, news);
+            }
             ui.close();
             let _ = ui.access(hashId(id.view()), AccessRole.Button, title.bytes());
             if (ui.clicked(id.view())) { to = Some(i); }
@@ -124,4 +220,26 @@ impl App {
             ui.requestFrame();
         }
     }
+}
+
+/// What carries ports in a block of this computer. On Windows the window's program has no console, but the command line beside it has.
+fn forwardCommand(host: borrow Host, ports: StringView, back: bool) -> Vector<String> {
+    var out = Vector<String>.create();
+    let own = Process.executable().ok() ?? String.create();
+    if (onWindows()) {
+        let folder = own.view()[..lastPart(own.view())];
+        out.push(String.format($"{folder}rexcee.exe"));
+        for (word in ["forward", "--here"]) { out.push(String.from(word)); }
+        if (back) { out.push(String.from("--back")); }
+        for (word in ["--", host.name.view(), ports]) { out.push(String.from(word)); }
+        return out;
+    }
+    out.push(own);
+    for (word in [
+        "--forward",
+        if (back) "back" else "here",
+        host.address.view(),
+        ports,
+    ]) { out.push(String.from(word)); }
+    return out;
 }

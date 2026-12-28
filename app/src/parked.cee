@@ -1,0 +1,258 @@
+// The computers whose sessions do not show. Their connections stay, and what they tell is heard: this computer's always, and that of a
+// host from when it was first shown until the user ends it. What their blocks show does not come meanwhile.
+
+import ceeui;
+import json;
+import rex_config;
+import rex_model;
+import rex_wire;
+
+/// How many frames of one of them are heard at a time: the window has others to do.
+const MOST_HEARD: usize = 64;
+
+struct Parked {
+    /// "" for this computer.
+    host: String;
+    line: Line;
+    state: State;
+    known: bool;
+    session: u64;
+    onlyWatches: bool;
+    lost: String;
+    again: Again;
+    trail: Trail;
+}
+
+impl Parked {
+    fn of(host: StringView) -> Parked => Parked {
+        host: String.from(host), line: Line.none(), state: State.create(), known: false, session: 0, onlyWatches: false,
+        lost: String.create(), again: Again.none(), trail: Trail.none(),
+    };
+}
+
+/// What the programs of a computer began to say between two states.
+fn newsBetween(old: borrow State, next: borrow State, host: StringView) -> Vector<News> {
+    var out = Vector<News>.create();
+    for (b in 0..next.blocks.length) {
+        let one = borrow next.blocks[b];
+        let doing = one.report.doing;
+        if (doing == Doing.Nothing || doing == Doing.Idle) { continue; }
+        let before = old.blockAt(one.id) ?? { continue; };
+        if (old.blocks[before].report.doing == doing || next.isMuted(one.id)) { continue; }
+        var line = one.report.line();
+        if (one.report.app.length > 0) { line = String.format("{}: {}", one.report.app, line); }
+        out.push(News {
+            host: String.from(host), block: one.id, title: titleFrom(host, blockName(one)), text: line, doing: doing,
+        });
+    }
+    return out;
+}
+
+/// Another computer chooses the title, and it is not to pass for this one's.
+fn titleFrom(host: StringView, title: StringView) -> String =>
+    if (host.length > 0) String.format($"{host}: {title}") else String.from(title);
+
+impl App {
+    fn parkedAt(borrow this, host: StringView) -> usize? {
+        for (p in 0..this.parked.length) { if (this.parked[p].host.view() == host) { return Some(p); } }
+        return null;
+    }
+
+    fn hostFor(borrow this, name: StringView) -> Host? {
+        let i = this.config.hostOf(name) ?? { return null; };
+        return Some(Host {
+            name: String.from(
+                name,
+            ), address: this.config.hosts[i].address.clone(), program: this.config.hosts[i].program.clone(),
+        });
+    }
+
+    /// Puts what shows aside.
+    fn park(borrow mut this) {
+        for (i in 0..this.tiles.length) { this.line.ask("block.hide", blockParams(this.tiles[i].block)); }
+        this.tiles.clear();
+        this.upload = null;
+        // Its user has nothing of it before them.
+        if (this.told.isSome()) { this.line.ask("client.show", shownParams(0, false)); }
+        var one = Parked.of(this.host.view());
+        one.line = replace(mut this.line, Line.none());
+        one.state = replace(mut this.state, State.create());
+        one.known = this.known;
+        one.session = this.session;
+        one.onlyWatches = this.onlyWatches;
+        one.lost = this.lost.clone();
+        one.again = replace(mut this.again, Again.none());
+        one.trail = replace(mut this.trail, Trail.none());
+        this.parked.push(one);
+    }
+
+    /// Shows one that was put aside, as it was.
+    fn unpark(borrow mut this, p: usize) {
+        let one = this.parked.remove(p);
+        this.host = one.host;
+        this.line = one.line;
+        this.state = one.state;
+        this.known = one.known;
+        this.session = one.session;
+        this.onlyWatches = one.onlyWatches;
+        this.lost = one.lost;
+        this.again = one.again;
+        this.trail = one.trail;
+        // Told that nothing shows, as `park` did.
+        this.told = Some(0);
+        this.awaited = 0;
+        this.follow = 0;
+        this.keyed = 0;
+    }
+
+    /// Asks this computer's server, whichever computer shows.
+    fn askHome(borrow mut this, method: StringView, params: JsonValue) -> u64 {
+        if (this.host.length == 0) { return this.line.ask(method, params); }
+        let p = this.parkedAt("") ?? { return 0; };
+        return this.parked[p].line.ask(method, params);
+    }
+
+    /// Connects to one that does not show.
+    fn openParked(borrow mut this, p: usize) {
+        let waker = this.waker ?? { return; };
+        this.parked[p].lost = String.create();
+        this.parked[p].onlyWatches = false;
+        if (this.parked[p].host.length == 0) {
+            // `rexcee do` here is for this window, whatever it shows.
+            if (this.parked[p].line.open(waker, null, false)) {
+                this.parked[p].line.ask("client.show", shownParams(0, true));
+            }
+            return;
+        }
+        let host = this.hostFor(this.parked[p].host.view()) ?? { return; };
+        let lends = this.config.lendsTo(host.name.view());
+        if (!this.parked[p].line.open(waker, Some(borrow host), lends)) {
+            this.parked[p].lost = String.from("ssh cannot be started");
+        }
+    }
+
+    /// Connects to all of the configuration.
+    fn connectAll(borrow mut this) {
+        if (this.isQuick) { return; }
+        for (i in 0..this.config.hosts.length) {
+            let name = this.config.hosts[i].name.clone();
+            if (this.host.view() == name.view()) { continue; }
+            let p = this.parkedAt(name.view()) ?? {
+                this.parked.push(Parked.of(name.view()));
+                this.parked.length - 1
+            };
+            if (!this.parked[p].line.isOpen()) { this.openParked(p); }
+        }
+    }
+
+    fn hearParked(borrow mut this, ui: borrow mut Ui) {
+        // Done at the end: a command may show another computer.
+        var asked = Vector<String>.create();
+        for (p in 0..this.parked.length) {
+            var heard: usize = 0;
+            loop {
+                if (heard >= MOST_HEARD) {
+                    this.hearsMore = true;
+                    break;
+                }
+                heard += 1;
+                let frame = this.parked[p].line.task.poll(mut ui) ?? {
+                    let was = this.parked[p].line.isOpen();
+                    this.parked[p].line.check();
+                    if (was && !this.parked[p].line.isOpen()) { this.loseParked(p); }
+                    break;
+                };
+                if (frame.kind != FrameKind.Message) { continue; }
+                let Ok(message) = Json.parse(frame.bytes[..]) else { continue; };
+                this.takeParked(p, message, mut asked);
+            }
+        }
+        for (name in asked[..]) { this.perform(name.view()); }
+    }
+
+    fn takeParked(borrow mut this, p: usize, message: borrow JsonValue, asked: borrow mut Vector<String>) {
+        let isHome = this.parked[p].host.length == 0;
+        match (textAt(message, "event")) {
+            "state" => {
+                let next = State.fromJson(message.get("state") ?? { return; }) ?? { return; };
+                if (this.parked[p].known) {
+                    var all = newsBetween(this.parked[p].state, next, this.parked[p].host.view());
+                    while (all.length > 0) { this.news.push(all.remove(0)); }
+                } else {
+                    this.parked[p].again.worked(Timer.now());
+                }
+                this.parked[p].known = true;
+                this.parked[p].state = next;
+            }
+            "notice" => {
+                let block = numberAt(message, "block") ?? 0;
+                let b = this.parked[p].state.blockAt(block) ?? { return; };
+                if (this.parked[p].state.isMuted(block)) { return; }
+                let given = textAt(message, "title");
+                let host = this.parked[p].host.view();
+                let title = titleFrom(host, if (given.length > 0) given else blockName(this.parked[p].state.blocks[b]));
+                this.news.push(News {
+                    host: this.parked[p].host.clone(), block: block, title: title, text: String.from(
+                        textAt(message, "text"),
+                    ),
+                    doing: Doing.Nothing,
+                });
+            }
+            "limit" => { this.parked[p].onlyWatches = true; }
+            // Only this computer operates the window.
+            "config" => { if (isHome) { this.rereads = true; } }
+            "do" => { if (isHome) { asked.push(String.from(textAt(message, "name"))); } }
+            _ => {}
+        }
+    }
+
+    fn loseParked(borrow mut this, p: usize) {
+        let now = Timer.now();
+        let end = this.parked[p].line.end();
+        this.parked[p].line.close();
+        this.parked[p].known = false;
+        this.parked[p].state = State.create();
+        if (this.parked[p].host.length == 0) {
+            this.parked[p].again.due = now + LOOK_MS;
+            return;
+        }
+        this.parked[p].lost = if (end.why.length > 0) end.why.clone() else String.from(
+            "The connection was ended there",
+        );
+        this.parked[p].again.lost(now, end.broke && mayPass(end.why.view()));
+        this.parked[p].again.returns = false;
+    }
+
+    /// Makes those connections again whose time has come.
+    fn renewParked(borrow mut this, ui: borrow mut Ui) {
+        let now = Timer.now();
+        for (p in 0..this.parked.length) {
+            let isHome = this.parked[p].host.length == 0;
+            if (this.parked[p].line.isOpen()) { continue; }
+            if (isHome && this.parked[p].again.due == 0) { this.parked[p].again.due = now + LOOK_MS; }
+            if (this.parked[p].again.due == 0) { continue; }
+            if (now < this.parked[p].again.due) {
+                ui.requestFrameAfter(truncate<u32>((this.parked[p].again.due - now).min(60000)) as f64 / 1000.0);
+                continue;
+            }
+            this.parked[p].again.due = if (isHome) now + LOOK_MS else 0;
+            this.parked[p].again.returns = true;
+            if (!isHome || serverRuns()) { this.openParked(p); }
+            ui.requestFrameAfter(1.0);
+        }
+    }
+
+    /// Those that the configuration no longer has.
+    fn dropParked(borrow mut this) {
+        var p: usize = 0;
+        while (p < this.parked.length) {
+            let gone = this.parked[p].host.length > 0 && this.config.hostOf(this.parked[p].host.view()).isNull();
+            if (gone) {
+                this.parked[p].line.close();
+                let _ = this.parked.remove(p);
+            } else {
+                p += 1;
+            }
+        }
+    }
+}

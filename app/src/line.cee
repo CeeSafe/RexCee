@@ -61,11 +61,16 @@ impl Line {
 
     /// Connects, and has the state sent with every change. False when there is no server to be had.
     /// One of another computer is there at once, and breaks if that cannot be reached.
-    fn open(borrow mut this, waker: WindowWaker, host: borrow Host?) -> bool {
+    fn open(borrow mut this, waker: WindowWaker, host: borrow Host?, lends: bool) -> bool {
         this.close();
         let fd = match (host) {
             Some(there) => {
-                let away = reachRemote(there.address.view(), there.program.view(), false).ok() ?? { return false; };
+                let away = reachRemote(
+                    there.address.view(),
+                    there.program.view(),
+                    false,
+                    lends,
+                ).ok() ?? { return false; };
                 let ours = away.fd.twin();
                 this.away = Some(away);
                 ours
@@ -121,6 +126,9 @@ impl Line {
             link.flush();
         }
     }
+
+    /// How many bytes wait to go.
+    fn unsent(borrow this) -> usize => match (borrow this.link) { Some(l) => l.waiting(), null => 0 };
 
     /// Writes what did not go at once. Whether some is left.
     fn flush(borrow mut this) -> bool {

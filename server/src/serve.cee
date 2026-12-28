@@ -39,6 +39,7 @@ public fn serve() -> Result<void, ServeError> {
     server.log.write(String.format($"RexCee {VERSION} started, process {process}").view());
     server.keeper.folder = keptFolder(path.view());
     server.setKeeping(Config.load().keeps);
+    dropFiles(path.view());
     server.comeBack();
     server.run();
     server.log.write("stopped");

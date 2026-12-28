@@ -33,3 +33,44 @@ fn aNoticeSaysWhichHostItIsFrom() -> Result<void, TestFailure> {
     Check.equalText("Update", app.news[0].title.view())?;
     return Check.equalText("far: Update", app.news[1].title.view());
 }
+
+@test
+fn aComputerThatDoesNotShowIsStillHeard() -> Result<void, TestFailure> {
+    var app = App.create();
+    app.host = String.from("far");
+    app.known = true;
+    let block = app.state.newBlock("job", "/");
+    app.session = app.state.newSession("one");
+    let _ = app.state.newWindow(app.session, "", block, true);
+    let session = app.session;
+    var next = app.state.toJson();
+    app.park();
+    app.host = String.create();
+    Check.isTrue(app.parked.length == 1 && app.state.sessions.length == 0 && !app.parked[0].line.isOpen(), "it is put aside")?;
+    app.parked[0].state.blocks[0].report.doing = Doing.Done;
+    var message = JsonValue.object();
+    message.insert("event", JsonValue.string("state"));
+    message.insert("state", app.parked[0].state.toJson());
+    app.parked[0].state.blocks[0].report.doing = Doing.Working;
+    var asked = Vector<String>.create();
+    app.takeParked(0, message, mut asked);
+    Check.isTrue(app.news.length == 1 && app.news[0].doing == Doing.Done, "it is told")?;
+    Check.equalText("far: job", app.news[0].title.view())?;
+    var order = JsonValue.object();
+    order.insert("event", JsonValue.string("do"));
+    order.insert("name", JsonValue.string("sidebar"));
+    app.takeParked(0, order, mut asked);
+    Check.isTrue(asked.length == 0, "it does not operate the window")?;
+    app.unpark(0);
+    return Check.isTrue(app.host.view() == "far" && app.session == session && app.shownSession().isSome(), "and comes back as it was");
+}
+
+@test
+fn pathsAreSafeWords() -> Result<void, TestFailure> {
+    Check.equalText("/a/b-c.txt", (pathWord("/a/b-c.txt", false) ?? String.create()).view())?;
+    Check.equalText("'/a b/$(x)'", (pathWord("/a b/$(x)", false) ?? String.create()).view())?;
+    Check.equalText("'~/it'\\''s'", (pathWord("~/it's", false) ?? String.create()).view())?;
+    Check.equalText("\"C:\\a b\"", (pathWord("C:\\a b", true) ?? String.create()).view())?;
+    for (bad in ["C:\\$(x)", "C:\\`x", "C:\\%PATH%", "C:\\a\"b"]) { Check.isTrue(pathWord(bad, true).isNull(), bad)?; }
+    return Check.isTrue(hasControls("a\u{1B}b") && hasControls("a\nb") && !hasControls("é b"), "control characters");
+}

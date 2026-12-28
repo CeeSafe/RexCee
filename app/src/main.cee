@@ -15,5 +15,15 @@ fn main() -> i32 {
             }
         };
     }
+    // In a block: it carries ports, as `rexcee forward --here` does.
+    if (Process.argument(1) == Some("--forward")) {
+        match (passageOf(Process.argument(4) ?? "", Process.argument(2) == Some("back"))) {
+            Ok(passage) => { return runPassage(Process.argument(3) ?? "", passage); }
+            Err(why) => {
+                Console.writeErrorLine(why.view());
+                return 1;
+            }
+        }
+    }
     return runWindows();
 }

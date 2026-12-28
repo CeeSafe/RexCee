@@ -1,0 +1,125 @@
+// Ports and Unix sockets of another computer here, or of this one there. ssh carries them; this makes its rule, and starts it again when
+// the connection drops.
+
+/// How long a connection has to hold to be one that worked.
+const WORKED_MS: u64 = 10000;
+/// How often in a row it is tried again.
+const MOST_TRIES: usize = 30;
+
+/// What is brought where, as ssh takes it.
+public struct Passage {
+    /// From here to the other computer, and not from there to here.
+    public back: bool;
+    public rule: String;
+    /// The socket's file on this computer that ssh is to make, or "".
+    listens: String;
+}
+
+const WRONG: StringView<static> =
+    "it is such as 8080, 8080:80, 8080:db:5432, or with a socket's path from / in place of a port: first where it listens, then where it leads";
+
+fn portOf(text: StringView) -> u32? {
+    let n = text.parseInt<u32>() ?? { return null; };
+    return if (n >= 1 && n <= 65535) Some(n) else null;
+}
+
+/// Reads `8080`, `8080:80`, `8080:db:5432` or `/tmp/here.sock:/run/there.sock`. Where it listens is there with `back`, else here.
+/// What listens can be reached from its own computer only.
+public fn passageOf(text: StringView, back: bool) -> Result<Passage, String> {
+    if (text.contains("\n") || text.contains("\0")) { return Err(String.from(WRONG)); }
+    var parts = Vector<StringView>.create();
+    for (part in text.split(":")) { parts.push(part); }
+    let first = parts[0];
+    var listens = String.create();
+    var rule = String.create();
+    if (first.startsWith("/")) {
+        if (parts.length < 2) { return Err(String.from(WRONG)); }
+        if (!back) { listens = String.from(first); }
+        rule = String.from(first);
+    } else {
+        let port = portOf(first) ?? { return Err(String.from(WRONG)); };
+        rule = String.format($"127.0.0.1:{port}");
+    }
+    let last = parts[parts.length - 1];
+    match (parts.length) {
+        1 | 2 => {
+            if (last.startsWith("/")) {
+                rule.append(String.format($":{last}").view());
+            } else {
+                let port = portOf(last) ?? { return Err(String.from(WRONG)); };
+                rule.append(String.format($":localhost:{port}").view());
+            }
+        }
+        3 => {
+            let (host, port) = (parts[1], portOf(last) ?? { return Err(String.from(WRONG)); });
+            if (!isPlainHost(host)) { return Err(String.from(WRONG)); }
+            rule.append(String.format($":{host}:{port}").view());
+        }
+        _ => { return Err(String.from(WRONG)); }
+    }
+    return Ok(Passage { back: back, rule: rule, listens: listens });
+}
+
+fn isPlainHost(name: StringView) -> bool {
+    if (name.length == 0 || name.startsWith("-")) { return false; }
+    for (b in name.bytes()) {
+        let plain =
+            (b >= 'a' && b <= 'z') ||
+                (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '.' || b == '-' || b == '_';
+        if (!plain) { return false; }
+    }
+    return true;
+}
+
+/// ssh's arguments for it.
+public fn passageWords(address: StringView, passage: borrow Passage) -> Vector<String> {
+    var out = Vector<String>.create();
+    for (word in [
+        "-N", "-T", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+        if (passage.back) "-R" else "-L", passage.rule.view(), "--", address,
+    ]) { out.push(String.from(word)); }
+    return out;
+}
+
+/// Takes away a socket on which nobody listens, as an ssh that was killed leaves one behind. Whether the path is free then.
+fn makeFree(path: StringView) -> bool {
+    let kind = File.kind(path).ok() ?? null;
+    if (kind.isNull()) { return true; }
+    if (kind != Some(PathKind.Other) || connectTo(path).isOk()) { return false; }
+    return File.remove(path).isOk();
+}
+
+/// Carries it for as long as this program runs, in its terminal: there ssh may ask for a password. ssh's status at the end.
+public fn runPassage(address: StringView, passage: borrow Passage) -> i32 {
+    let words = passageWords(address, passage);
+    var views = Vector<StringView>.create();
+    for (i in 0..words.length) { views.push(words[i].view()); }
+    let options = ChildOptions.streams(ChildStream.Inherit, ChildStream.Inherit, ChildStream.Inherit);
+    let way: StringView = if (passage.back) "on the other computer, and leads here" else "here, and leads there";
+    Console.writeLine($"{passage.rule}: listens {way}. Close this to end it.");
+    var worked = false;
+    var tries: usize = 0;
+    loop {
+        if (passage.listens.length > 0 && !makeFree(passage.listens.view())) {
+            Console.writeErrorLine($"{passage.listens} is there already");
+            return 1;
+        }
+        let began = Timer.now();
+        let Ok(var child) = Process.spawn(sshProgram(), views, options) else {
+            Console.writeErrorLine("ssh cannot be started");
+            return 1;
+        };
+        let status = match (child.wait()) { Ok(ChildExit.Status(n)) => n, _ => 1 };
+        if (passage.listens.length > 0) { let _ = makeFree(passage.listens.view()); }
+        if (Timer.now() - began >= WORKED_MS) {
+            worked = true;
+            tries = 0;
+        }
+        // One that never held has something wrong with it.
+        if (status != 255 || !worked || tries >= MOST_TRIES) { return status; }
+        let seconds = (1u64 << truncate<u32>(tries.min(5))).min(30);
+        tries += 1;
+        Console.writeLine($"The connection ended. Trying again in {seconds} s.");
+        Thread.sleep(seconds * 1000);
+    }
+}

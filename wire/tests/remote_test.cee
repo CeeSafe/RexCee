@@ -56,9 +56,33 @@ fn withoutAGreetingThereIsNoServer() -> Result<void, TestFailure> {
 
 @test
 fn anAddressIsNoOption() -> Result<void, TestFailure> {
-    let words = sshWords("-oProxyCommand=x", "rexcee", false);
+    let words = sshWords("-oProxyCommand=x", "rexcee", false, false);
     let n = words.length;
     Check.equalText("--", words[n - 3].view())?;
     Check.equalText("rexcee pipe", words[n - 1].view())?;
     return Check.equalText("no such host", lastLine("a\nno such host\r\n\n".bytes()).view());
+}
+
+@test
+fn passagesAreReadAsTheyAreMeant() -> Result<void, TestFailure> {
+    for (pair in [
+        ["8080", "127.0.0.1:8080:localhost:8080"], ["8080:80", "127.0.0.1:8080:localhost:80"], ["1:db:2", "127.0.0.1:1:db:2"],
+        ["/a/b:/c", "/a/b:/c"], ["80:/c", "127.0.0.1:80:/c"], ["/a:db:5", "/a:db:5"],
+    ]) {
+        let one = passageOf(pair[0], false).ok() ?? { return Check.isTrue(false, pair[0]); };
+        Check.equalText(pair[1], one.rule.view())?;
+    }
+    for (bad in ["", "0", "70000", "a", "/a", "1:2:3:4", "1:-x:2", "1:a b:2", "1:*:2", "x:1", "1:"]) {
+        Check.isTrue(passageOf(bad, true).isErr(), bad)?;
+    }
+    return Ok();
+}
+
+@test
+fn base64GoesBothWays() -> Result<void, TestFailure> {
+    for (text in ["", "a", "ab", "abc", "abcd\u{FF}"]) {
+        let back = fromBase64(toBase64(text.bytes()).view()) ?? { return Check.isTrue(false, text); };
+        Check.equalText(text, StringView.fromUtf8(back[..]) ?? "?")?;
+    }
+    return Check.equalText("YWI=", toBase64("ab".bytes()).view());
 }

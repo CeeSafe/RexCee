@@ -1,0 +1,60 @@
+// Files that a window sends from its computer, for a program here to read. They are in a folder beside the socket, which only the user may
+// enter, until the server starts the next time.
+
+import rex_wire;
+
+/// The longest file that is taken.
+public const MOST_SENT: usize = 64 * 1024 * 1024;
+
+fn sentFolder(socket: StringView) -> String => String.format($"{socket}.files");
+
+/// A name that is one on every system: the last part of a path, without what some system does not take.
+fn fileName(given: StringView) -> String {
+    var from: usize = 0;
+    let bytes = given.bytes();
+    for (i in 0..bytes.length) { if (bytes[i] == '/' || bytes[i] == '\\') { from = i + 1; } }
+    var out = String.create();
+    for (c in given[from..].chars()) {
+        let v = c.value;
+        if (out.length >= 120) { break; }
+        let bad =
+            v < 0x20 ||
+                (v >= 0x7F &&
+                    v < 0xA0) || v == ':' || v == '*' || v == '?' || v == '"' || v == '<' || v == '>' || v == '|';
+        out.appendChar(if (bad) '_' else v);
+    }
+    return if (out.length == 0 || out.view() == "." || out.view() == "..") String.from("file") else out;
+}
+
+fn addTo(path: StringView, bytes: Slice<u8>) -> bool {
+    var file = File.openAppend(path).ok() ?? { return false; };
+    return file.write(bytes).isOk();
+}
+
+/// Takes away what was sent to an earlier server.
+fn dropFiles(socket: StringView) {
+    let folder = sentFolder(socket);
+    let names = Directory.list(folder.view()).ok() ?? { return; };
+    for (i in 0..names.length) {
+        let name = names[i].view();
+        let _ = File.remove(String.format($"{folder}/{name}").view());
+    }
+    let _ = Directory.remove(folder.view());
+}
+
+impl Server {
+    /// An empty file for what is sent, which nobody else can read.
+    fn newFile(borrow this, given: StringView) -> String? {
+        let folder = sentFolder(this.socket.view());
+        let _ = Directory.create(folder.view());
+        if (!onWindows() && File.setPermissions(folder.view(), 0o700).isErr()) { return null; }
+        let name = fileName(given);
+        for (n in 1u32..1000) {
+            let path = if (n == 1) String.format($"{folder}/{name}") else String.format($"{folder}/{n}-{name}");
+            if (File.createNew(path.view()).isErr()) { continue; }
+            if (!onWindows() && File.setPermissions(path.view(), 0o600).isErr()) { return null; }
+            return Some(path);
+        }
+        return null;
+    }
+}

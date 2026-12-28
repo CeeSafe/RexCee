@@ -7,6 +7,8 @@ import rex_model;
 import rex_wire;
 
 struct News {
+    /// Its computer: "" for this one.
+    host: String;
     block: u64;
     title: String;
     text: String;
@@ -39,7 +41,12 @@ fn tellSystem(news: News) {
     let _ = Thread.service("notice", move () => {
         if (Notifications.requestPermission().isErr()) { return; }
         let block = news.block;
-        let id = String.format($"block-{block}");
+        let host = news.host.view();
+        let id = if (host.length > 0) String.format(
+            "block-{}-{}",
+            hashId(host),
+            block,
+        ) else String.format($"block-{block}");
         let _ = Notifications.show(id.view(), shortened(news.title.view(), 256), shortened(news.text.view(), 4096));
     });
 }
@@ -66,7 +73,8 @@ impl App {
         if (this.state.isMuted(block)) { return; }
         this.news.push(News {
             block: block,
-            title: this.titleOfNews(title.view()),
+            host: this.host.clone(),
+            title: titleFrom(this.host.view(), title.view()),
             text: String.from(textAt(message, "text")),
             doing: Doing.Nothing,
         });
@@ -81,7 +89,7 @@ impl App {
         while (this.news.length > 0) {
             let one = this.news.remove(0);
             let away = !this.hasKeys(ui);
-            if (!away && this.shows(one.block)) { continue; }
+            if (!away && one.host.view() == this.host.view() && this.shows(one.block)) { continue; }
             let own = one.doing == Doing.Nothing;
             let sounds = hasState(this.config.soundsFor.view(), one.doing);
             let tells = own || hasState(this.config.noticesFor.view(), one.doing);

@@ -219,6 +219,13 @@ impl Server {
         var blocks = Vector<u64>.create();
         for (b in 0..this.state.blocks.length) { blocks.push(this.state.blocks[b].id); }
         for (block in blocks[..]) {
+            // Nobody asked for the way to another computer again.
+            if (this.state.blockAt(block) is Some(b)) {
+                if (this.state.blocks[b].work.length > 0) {
+                    let _ = this.state.closeBlock(block);
+                    continue;
+                }
+            }
             if (!this.startAnew(block, value.get("sizes"))) {
                 this.log.write(String.format($"b{block} could not come back").view());
                 let _ = this.state.closeBlock(block);

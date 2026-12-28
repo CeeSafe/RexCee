@@ -35,6 +35,10 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | client.do | name, client | that client, else the one used last, is told to do it |
 | client.open | address, client | that window, else the one used last, is told to open an address or a file's whole path. For another computer it opens addresses alone, `http`, `https` and `mailto`, and asks its user first |
 | client.limit | | from now on this connection may only watch, for as long as it lasts |
+| agent.lend | path: the socket of an ssh agent, for blocks that start while the connection holds. They get `SSH_AUTH_SOCK=<socket>.agent`, which leads there | |
+| folder.list | path, `~` for the home folder | path, windows (true there), folders, files: names without control characters |
+| file.begin | name | path of an empty file in `<socket>.files`, windows |
+| file.add | data: base64 of what follows, up to 64 MiB in all | |
 | state.get | | the state |
 | state.watch | | the state as an event, now and with each change |
 | session.create | name, window (its name), and *start* | session, window, block |
@@ -96,3 +100,5 @@ A block's `report` in the state has what its program says: `state`, and if given
 from OSC 7501, the [Program Status Protocol](https://superlogical.com/rex/docs/build/program-status), revision 0.4, from `OSC 9 ; 4` until a
 report of the first kind came, or from `block.report`. Of several records of a block the state has the foremost: blocked before error, working,
 done and idle. It changes four times a second at most. What is done or failed goes when the user types there or marks it as read.
+
+A block that carries ports has `work`: "forward", which `session.create`, `window.create` and `block.split` take. It does not come back after a restart.

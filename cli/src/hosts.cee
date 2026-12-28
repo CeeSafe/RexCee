@@ -3,6 +3,7 @@
 
 import json;
 import rex_config;
+import rex_model;
 import rex_wire;
 
 fn hostNamed(config: borrow Config, name: StringView) -> Result<Host, String> {
@@ -71,30 +72,34 @@ fn copyWords(config: borrow Config, from: StringView, to: StringView) -> Result<
     return Ok(out);
 }
 
-fn portOf(text: StringView) -> u32? {
-    let n = text.parseInt<u32>() ?? { return null; };
-    return if (n >= 1 && n <= 65535) Some(n) else null;
+/// The command that carries a port or a socket, in a block: this program again, which starts ssh anew when the connection drops.
+fn forwardWords(host: borrow Host, passage: StringView, back: bool) -> Result<Vector<String>, String> {
+    let Ok(own) = Process.executable() else { return Err(String.from("it is not known where this program is")); };
+    var out = Vector<String>.create();
+    out.push(own);
+    for (word in ["forward", "--here"]) { out.push(String.from(word)); }
+    if (back) { out.push(String.from("--back")); }
+    out.push(String.from("--"));
+    out.push(host.name.clone());
+    out.push(String.from(passage));
+    return Ok(out);
 }
 
-/// The command that brings a host's port here: `8080`, `8080:80` for another there, or `8080:db:5432` for that of a computer
-/// that the host reaches.
-fn forwardWords(host: borrow Host, ports: StringView) -> Result<Vector<String>, String> {
-    let wrong = "ports are such as 8080, 8080:80 or 8080:db:5432";
-    var parts = Vector<StringView>.create();
-    for (part in ports.split(":")) { parts.push(part); }
-    if (parts.length > 3) { return Err(String.from(wrong)); }
-    let here = portOf(parts[0]) ?? { return Err(String.from(wrong)); };
-    let there = portOf(parts[parts.length - 1]) ?? { return Err(String.from(wrong)); };
-    let target = if (parts.length == 3) parts[1] else "localhost";
-    if (!isAddress(target)) { return Err(String.from(wrong)); }
-    var out = Vector<String>.create();
-    // Only programs on this computer reach it.
-    let rule = String.format($"127.0.0.1:{here}:{target}:{there}");
-    for (word in [
-        sshProgram(), "-N", "-T", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-L", rule.view(), "--",
-        host.address.view(),
-    ]) { out.push(String.from(word)); }
-    return Ok(out);
+/// The blocks that carry something, by their labels.
+fn printForwards(state: borrow State, asJson: bool) {
+    var all = JsonValue.array();
+    for (b in 0..state.blocks.length) {
+        let one = borrow state.blocks[b];
+        if (one.work.view() != "forward") { continue; }
+        let ended = if (one.running) "" else "  (ended)";
+        if (!asJson) { Console.writeLine($"b{one.id}  {one.label}{ended}"); }
+        var out = JsonValue.object();
+        out.insert("block", JsonValue.fromU64(one.id));
+        out.insert("label", JsonValue.string(one.label.view()));
+        out.insert("running", JsonValue.fromBool(one.running));
+        all.push(out);
+    }
+    if (asJson) { printJson(all); }
 }
 
 /// Has the server run a command in a new window of the user's session, or in a new session when there is none.
@@ -103,6 +108,7 @@ fn runBlock(
     command: borrow Vector<String>,
     label: StringView,
     keeps: bool,
+    work: StringView,
 ) -> Result<JsonValue, String> {
     var words = JsonValue.array();
     for (i in 0..command.length) { words.push(JsonValue.string(command[i].view())); }
@@ -112,6 +118,14 @@ fn runBlock(
     params.insert("label", JsonValue.string(label));
     params.insert("name", JsonValue.string(label));
     params.insert("keep", JsonValue.fromBool(keeps));
+    params.insert("work", JsonValue.string(work));
+    var env = JsonValue.array();
+    // The server may have been started without these.
+    for (name in ["REXCEE_SSH", "REXCEE_CONFIG"]) {
+        let value = Environment.variable(name) ?? "";
+        if (value.length > 0) { env.push(JsonValue.string(String.format($"{name}={value}").view())); }
+    }
+    params.insert("env", env);
     let state = server.state()?;
     if (state.sessions.length == 0) { return server.call("session.create", params); }
     let at = state.spotOf(blockFor(state, null)?) ?? { return Err(String.from("no such session")); };

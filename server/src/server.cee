@@ -70,6 +70,11 @@ struct Client {
     commands: Vector<String>;
     /// When its user last did something.
     used: u64;
+    /// The socket of an ssh agent that it lends, or "".
+    agent: String;
+    /// The file that it sends, once it began one, and how much of that came.
+    file: String;
+    sent: usize;
 }
 
 enum Awaited {
@@ -185,6 +190,7 @@ impl Server {
         while (!this.stopping) { this.step(mut waits); }
         // Before the programs are ended, which takes their blocks away.
         this.keep(true);
+        if (this.lendsAgent()) { let _ = File.remove(this.agentPath().view()); }
         for (i in 0..this.clients.length) { this.clients[i].link.flush(); }
         for (i in 0..this.runners.length) { this.runners[i].pty.stop(false); }
         let until = Timer.now() + HANGUP_MS;
@@ -282,7 +288,7 @@ impl Server {
             this.clients.push(Client {
                 id: id, link: Link.over(fd), onlyWatches: false,
                 watches: false, shows: Vector<u64>.create(), place: 0, stuck: 0,
-                session: 0, commands: Vector<String>.create(), used: 0,
+                session: 0, commands: Vector<String>.create(), used: 0, agent: String.create(), file: String.create(), sent: 0,
             });
         }
     }
@@ -304,6 +310,7 @@ impl Server {
             }
             if (this.clients[i].link.broken) {
                 let gone = this.clients.remove(i);
+                if (gone.agent.length > 0) { this.leadToAgent(); }
                 var k: usize = 0;
                 while (k < this.waiters.length) {
                     if (this.waiters[k].client == gone.id) { let _ = this.waiters.remove(k); } else { k += 1; }
@@ -735,6 +742,11 @@ impl Server {
             }
         }
         var environment = environmentFor(block, this.socket.view(), folder.view());
+        if (this.lendsAgent()) {
+            var own = JsonValue.array();
+            own.push(JsonValue.string(String.format("SSH_AUTH_SOCK={}", this.agentPath()).view()));
+            let _ = addVariables(own, mut environment);
+        }
         if (params.get("env") is Some(given)) {
             if (!addVariables(given, mut environment)) { return this.notStarted(block, "env is a list of NAME=value"); }
         }
@@ -745,6 +757,7 @@ impl Server {
         if (this.state.blockAt(block) is Some(at)) {
             let program = if (command.length > 0) command[0].view() else shell.view();
             this.state.blocks[at].title = String.from(nameOf(program));
+            this.state.blocks[at].work = String.from(textAt(params, "work"));
         }
         return Ok(block);
     }
@@ -793,6 +806,31 @@ impl Server {
             marked: false,
         });
         return true;
+    }
+
+    // ---- ssh agents that clients lend ------------------------------------------------------------------------------
+
+    /// One path for all blocks, which leads to the agent there is now: a block may outlive the connection that lent it one.
+    fn agentPath(borrow this) -> String {
+        let socket = this.socket.view();
+        return String.format($"{socket}.agent");
+    }
+
+    fn lendsAgent(borrow this) -> bool {
+        for (i in 0..this.clients.length) { if (this.clients[i].agent.length > 0) { return true; } }
+        return false;
+    }
+
+    /// Has the path lead to the agent that was lent last, else to the server's own, or nowhere.
+    fn leadToAgent(borrow mut this) {
+        var to = String.from(Environment.variable("SSH_AUTH_SOCK") ?? "");
+        for (i in 0..this.clients.length) {
+            if (this.clients[i].agent.length > 0) { to = this.clients[i].agent.clone(); }
+        }
+        let path = this.agentPath();
+        if (to.length == 0 || to.view() == path.view() || !leadTo(path.view(), to.view())) {
+            let _ = File.remove(path.view());
+        }
     }
 
     // ---- clients ---------------------------------------------------------------------------------------------------

@@ -84,10 +84,6 @@ impl App {
                 ui.requestFrame();
             }
         }
-        if (this.host.length == 0 || this.home.isOpen()) { return; }
-        ui.requestFrameAfter(1.0);
-        if (now < this.homeDue) { return; }
-        this.homeDue = now + LOOK_MS;
-        if (serverRuns()) { this.watchHome(); }
+        this.renewParked(mut ui);
     }
 }

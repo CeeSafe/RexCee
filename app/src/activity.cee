@@ -36,24 +36,8 @@ impl App {
     /// A new state came: what programs began to say since the last one is told.
     fn hearReports(borrow mut this, next: borrow State) {
         if (this.isQuick || !this.known) { return; }
-        for (b in 0..next.blocks.length) {
-            let one = borrow next.blocks[b];
-            let doing = one.report.doing;
-            if (doing == Doing.Nothing || doing == Doing.Idle) { continue; }
-            let old = this.state.blockAt(one.id) ?? { continue; };
-            if (this.state.blocks[old].report.doing == doing || next.isMuted(one.id)) { continue; }
-            var line = one.report.line();
-            if (one.report.app.length > 0) { line = String.format("{}: {}", one.report.app, line); }
-            this.news.push(News {
-                block: one.id, title: this.titleOfNews(this.blockTitle(old)), text: line, doing: doing,
-            });
-        }
-    }
-
-    /// Another computer chooses the title, and it is not to pass for this one's.
-    fn titleOfNews(borrow this, title: StringView) -> String {
-        let host = this.host.view();
-        return if (host.length > 0) String.format($"{host}: {title}") else String.from(title);
+        var all = newsBetween(this.state, next, this.host.view());
+        while (all.length > 0) { this.news.push(all.remove(0)); }
     }
 
     /// Whether one more may be told now.
@@ -68,10 +52,19 @@ impl App {
     /// The number at the icon in the Dock: the blocks that want the user, or that something waits in.
     fn countNews(borrow mut this) {
         if (!this.onMac || this.isQuick) { return; }
+        var count = this.countIn(this.state);
+        for (p in 0..this.parked.length) { count += this.countIn(this.parked[p].state); }
+        if (count == this.badge) { return; }
+        this.badge = count;
+        setBadge(count);
+    }
+
+    fn countIn(borrow this, state: borrow State) -> u64 {
         var count: u64 = 0;
-        for (b in 0..this.state.blocks.length) {
-            let one = borrow this.state.blocks[b];
-            if (this.state.isMuted(one.id) || this.config.badgeFor.length == 0) { continue; }
+        if (this.config.badgeFor.length == 0) { return count; }
+        for (b in 0..state.blocks.length) {
+            let one = borrow state.blocks[b];
+            if (state.isMuted(one.id)) { continue; }
             let doing = one.report.doing;
             let counts = if (doing.calls()) hasState(
                 this.config.badgeFor.view(),
@@ -80,9 +73,7 @@ impl App {
                 else one.alert;
             if (counts) { count += 1; }
         }
-        if (count == this.badge) { return; }
-        this.badge = count;
-        setBadge(count);
+        return count;
     }
 
     /// What of a window's blocks matters most.

@@ -94,7 +94,10 @@ The window's sidebar then has the computers, and every command takes one:
     rexcee --host laptop ls                       # or -H, or --host me@laptop.local
     rexcee -H laptop run -- make test
     rexcee cp notes.txt laptop:                   # and back: rexcee cp laptop:notes.txt .
-    rexcee forward laptop 8080                    # its port 8080 here, as long as the window is open
+    rexcee forward laptop 8080                    # its port 8080 here, as long as its window is open
+    rexcee forward laptop /tmp/db.sock:/run/db.sock   # a Unix socket; or a port to a socket, and the other way
+    rexcee forward --back laptop 3000            # port 3000 of this computer there
+    rexcee forwards                              # what is forwarded; `rexcee close NUMBER` ends one
     rexcee hosts                                  # those of the configuration
 
 The system's `ssh` and `scp` do it, with your keys, your `~/.ssh/config` and your known hosts. Connect once with `ssh` before, so that the
@@ -135,6 +138,16 @@ is. `tray = off` in the configuration does without it.
 
 `rexcee config check` tells what is wrong, with its line; `rexcee config reload` has the server and every window read it again. A
 wrong line is passed over, and the others count. `rexcee keys` lists the commands and their keys.
+
+### Several computers at once
+
+The window stays connected to every computer that you showed once, or to all from the start with `connect-hosts = on`: the sidebar has a
+sign at each where something waits, and you are notified. The menu "Computer" adds and removes them, disconnects, and brings ports here or there.
+"New Window in Folder…" and "Write a Path…" list the folders of the computer that shows. "Write the Path of a File of This Computer…" sends
+the file there, up to 64 MB, into a folder that only you can enter, until RexCee's server starts there the next time.
+
+`ssh-agent-for = laptop` lets programs on that computer use the keys of your ssh agent while the window is connected. It is off for all others: whoever
+rules such a computer can log in elsewhere as you in that time.
 
 ### What programs are doing
 

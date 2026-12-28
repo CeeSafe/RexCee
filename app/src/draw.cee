@@ -30,6 +30,10 @@ fn shades(c: Colors, dark: bool) -> TerminalShades {
     return s;
 }
 
+/// What a block is called: by its label, else by its program.
+fn blockName(block: borrow Block) -> StringView =>
+    if (block.label.length > 0) block.label.view() else if (block.title.length > 0) block.title.view() else "shell";
+
 /// The last part of a path, with ~ for the home folder.
 fn shortFolder(folder: StringView) -> StringView {
     if (folder == (Environment.variable(if (onWindows()) "USERPROFILE" else "HOME") ?? "")) { return "~"; }
@@ -75,12 +79,7 @@ impl App {
         return this.blockTitle(b);
     }
 
-    fn blockTitle(borrow this, b: usize) -> StringView {
-        let block = borrow this.state.blocks[b];
-        return if (block.label.length > 0) block.label.view()
-            else if (block.title.length > 0) block.title.view()
-            else "shell";
-    }
+    fn blockTitle(borrow this, b: usize) -> StringView => blockName(this.state.blocks[b]);
 
     fn drawSide(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         let c = this.colors;
@@ -564,6 +563,12 @@ impl App {
             Asking.Theme => "Theme",
             Asking.Goal => "Session, window or block to go to",
             Asking.Beside => "Window to move the block to",
+            Asking.HostName => "Name and address, such as: laptop me@laptop.local",
+            Asking.Ports => "Its port here: 8080, 8080:80, or a socket's path",
+            Asking.PortsBack => "A port of here there: 8080, 8080:80, or a socket's path",
+            Asking.Folder => "Folder for a new window",
+            Asking.Path => "Path to write",
+            Asking.File => "File of this computer",
             Asking.Setting => "Setting",
             Asking.Value => "Nothing for the usual one",
             Asking.Sure =>
@@ -600,6 +605,13 @@ impl App {
         if (this.asking == Asking.Theme && this.listThemes(mut ui, entered)) { ui.requestFrame(); }
         let goes = this.asking == Asking.Goal || this.asking == Asking.Beside;
         if (goes) { this.listGoals(mut ui, entered); }
+        let paths = this.asking == Asking.Folder || this.asking == Asking.Path || this.asking == Asking.File;
+        if (paths) { this.listPaths(mut ui, entered); }
+        let adds = this.asking == Asking.HostName;
+        let ports = this.asking == Asking.Ports || this.asking == Asking.PortsBack;
+        if (entered && adds) { this.addHost(); }
+        if (entered && ports) { this.addForward(); }
+        if (entered && (adds || ports)) { ui.requestFrame(); }
         let own = this.asking == Asking.Setting || this.asking == Asking.Value || this.asking == Asking.Sure;
         if (this.asking == Asking.Setting) {
             this.listSettings(mut ui, entered);
@@ -614,7 +626,8 @@ impl App {
             this.closeField();
             this.perform(act);
             ui.requestFrame();
-        } else if (entered && !goes && !own && this.asking != Asking.Command && this.asking != Asking.Theme) {
+        } else if (entered && !goes && !paths && !adds && !ports && !own &&
+            this.asking != Asking.Command && this.asking != Asking.Theme) {
             this.giveName();
             ui.requestFrame();
         }

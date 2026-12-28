@@ -39,6 +39,14 @@ enum Asking {
     Beside,
     /// What the sidebar is to show.
     Filter,
+    /// Another computer, and what of it is to be here or the other way round.
+    HostName,
+    Ports,
+    PortsBack,
+    /// A folder to go to, a path to write, and a file of this computer.
+    Folder,
+    Path,
+    File,
     /// The caret of the copy mode has the keys; and the next of keys that follow one another is waited for.
     Reading,
     Following,
@@ -60,10 +68,12 @@ struct App {
     again: Again;
     /// Whether the server may have sent more than was heard yet.
     hearsMore: bool;
-    /// When this computer's server is looked for again, while another's sessions show.
-    homeDue: u64;
-    /// This computer's server while another's sessions show: what it tells the window is still heard.
-    home: Line;
+    /// The computers whose sessions do not show.
+    parked: Vector<Parked>;
+    /// All computers are to be connected, once the window can be woken by them.
+    joins: bool;
+    paths: Paths;
+    upload: Upload?;
     waker: WindowWaker?;
     config: Config;
     /// The theme's, which are the config's dark or light ones.
@@ -90,7 +100,7 @@ struct App {
     activity: bool;
     byUrgency: bool;
     asking: Asking;
-    field: [u8; 200];
+    field: [u8; 1000];
     fieldLength: usize;
     fieldEdit: TextEdit;
     chosen: usize;
@@ -173,8 +183,10 @@ impl App {
         lost: String.create(),
         again: Again.none(),
         hearsMore: false,
-        homeDue: 0,
-        home: Line.none(),
+        parked: Vector<Parked>.create(),
+        joins: false,
+        paths: Paths.none(),
+        upload: null,
         waker: null,
         config: Config.usual(),
         colors: Colors.dark(),
@@ -193,7 +205,7 @@ impl App {
         activity: true,
         byUrgency: true,
         asking: Asking.Nothing,
-        field: [0u8; 200],
+        field: [0u8; 1000],
         fieldLength: 0,
         fieldEdit: TextEdit.at(0),
         chosen: 0,
@@ -244,17 +256,13 @@ impl App {
         this.lost = String.create();
         this.onlyWatches = false;
         let waker = this.waker ?? { return; };
-        if (this.config.hostOf(this.host.view()) is Some(i)) {
-            let host = Host {
-                name: this.host.clone(),
-                address: this.config.hosts[i].address.clone(),
-                program: this.config.hosts[i].program.clone(),
-            };
-            if (!this.line.open(waker, Some(borrow host))) {
+        if (this.hostFor(this.host.view()) is Some(host)) {
+            let lends = this.config.lendsTo(host.name.view());
+            if (!this.line.open(waker, Some(borrow host), lends)) {
                 this.lost = String.from("ssh cannot be started");
                 this.again.lost(Timer.now(), true);
             }
-        } else if (!this.line.open(waker, null)) {
+        } else if (!this.line.open(waker, null, false)) {
             this.say("The server cannot be started");
         }
     }
@@ -350,6 +358,7 @@ impl App {
             }
             _ => {}
         }
+        if (this.takePaths(message)) { return; }
         let why = textAt(message, "error");
         if (why.length > 0) { this.say(why); }
         if (this.awaited != 0 && numberAt(message, "id") == Some(this.awaited)) {
@@ -607,16 +616,12 @@ impl App {
             "font-usual" => { this.font = this.config.fontSize; }
             // By way of the server, so that all windows hear of it.
             "config-reload" => {
-                if (this.host.length > 0) {
-                    this.home.ask("config.reload", JsonValue.object());
-                } else {
-                    this.line.ask("config.reload", JsonValue.object());
-                }
+                this.askHome("config.reload", JsonValue.object());
             }
             "host-next" => { this.stepHost(); }
             "quick" => { this.turnsQuick = true; }
             "reconnect" => { this.connectNow(); }
-            _ => { if (!this.performActivity(name)) { this.performPlace(name); } }
+            _ => { if (!this.performActivity(name) && !this.performHosts(name)) { this.performPlace(name); } }
         }
     }
 
@@ -662,7 +667,9 @@ impl App {
         this.fileText = configText();
         this.keysChanged = true;
         // One that was taken out of the file.
-        if (this.host.length > 0 && this.config.hostOf(this.host.view()).isNull()) { this.showHost(""); }
+        if (this.host.length > 0 && this.config.hostOf(this.host.view()).isNull()) { this.leaveHost(); }
+        this.dropParked();
+        if (first) { this.joins = this.config.connectsHosts; }
         if (!bindKeys(mut ui, this.config)) { this.say("Not all keys could be bound"); }
         let wrong = this.config.problems.length;
         if (wrong > 0) {
@@ -703,7 +710,12 @@ impl WindowApp for App {
 
     fn update(borrow mut this, ui: borrow mut Ui) {
         this.hear(mut ui);
-        this.hearHome(mut ui);
+        if (this.joins && this.waker.isSome()) {
+            this.joins = false;
+            this.connectAll();
+        }
+        this.hearParked(mut ui);
+        this.sendFile(mut ui);
         if (this.rereads) {
             this.rereads = false;
             this.configure(mut ui, Config.load(), false);
@@ -746,7 +758,7 @@ impl WindowApp for App {
 
     fn stop(borrow mut this) {
         this.line.close();
-        this.home.close();
+        for (p in 0..this.parked.length) { this.parked[p].line.close(); }
     }
 
     /// Every run of one colour in a terminal is an element or a few.

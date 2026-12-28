@@ -100,6 +100,9 @@ public struct Config {
     /// The key that shows the quick terminal from any program, in `keysOf`'s spelling; "" for none.
     public quickKey: String;
     public hosts: Vector<Host>;
+    public connectsHosts: bool;
+    /// The names of the hosts, between spaces, whose programs may use the keys of the ssh agent here.
+    public agentFor: String;
     /// The user's keys, in the order of the file; the command is "none" for one that is to do nothing.
     keys: Vector<Binding>;
     /// The keys that count after others or in a mode.
@@ -148,6 +151,8 @@ impl Config {
         shell: String.create(),
         quickKey: String.create(),
         hosts: Vector<Host>.create(),
+        connectsHosts: false,
+        agentFor: String.create(),
         keys: Vector<Binding>.create(),
         steps: Vector<Step>.create(),
         problems: Vector<Problem>.create(),
@@ -287,6 +292,12 @@ impl Config {
             program: String.from(if (program.length > 0) program else "rexcee"),
         });
         return null;
+    }
+
+    /// Whether a host's programs may use the keys of the ssh agent here.
+    public fn lendsTo(borrow this, name: StringView) -> bool {
+        for (one in this.agentFor.view().split(" ")) { if (one.length > 0 && one == name) { return true; } }
+        return false;
     }
 
     /// The place of a host by its name.
@@ -491,6 +502,35 @@ fn withLine(text: StringView, name: StringView, value: StringView) -> String {
     return out;
 }
 
+/// Has the user's file name another computer. What is wrong, else null.
+public fn keepHost(name: StringView, address: StringView) -> String? {
+    if (name.contains("\n") || address.contains("\n") || name.contains("=")) {
+        return Some(String.from("that is no name or no address"));
+    }
+    var trial = Config.load();
+    if (trial.takeHost(String.format($"{name} = {address}").view()) is Some(wrong)) { return Some(wrong); }
+    let path = configPath() ?? { return Some(String.from("there is no folder for it")); };
+    let text = if (!isThere(path.view())) sample() else textOf(path.view()) ?? {
+        return Some(String.format($"{path} cannot be read as text"));
+    };
+    return writeWhole(path, withLine(text.view(), String.format($"host {name}").view(), address).view()).err();
+}
+
+/// Takes a computer out of the user's file.
+public fn dropHost(name: StringView) -> String? {
+    let path = configPath() ?? { return Some(String.from("there is no folder for it")); };
+    let text = textOf(path.view()) ?? { return Some(String.format($"{path} cannot be read as text")); };
+    let line = String.format($"host {name}");
+    var out = String.create();
+    var rest = text.view();
+    while (rest.length > 0) {
+        let end = match (rest.indexOf("\n")) { Some(n) => n + 1, null => rest.length };
+        if (!setsThis(rest[..end].trim(), line.view())) { out.append(rest[..end]); }
+        rest = rest[end..];
+    }
+    return writeWhole(path, out.view()).err();
+}
+
 fn setsThis(line: StringView, name: StringView) -> bool =>
     match (line.splitOnce("=")) { Some(halves) => halves.left.trim() == name, null => false };
 
@@ -566,6 +606,11 @@ public fn sample() -> String {
         # and after a space how the command line is called there, if not `rexcee`.
         # host laptop = me@laptop.local
         # host work = work ~/bin/rexcee
+        # The window connects to one as you choose it, or to all as it starts.
+        # connect-hosts = off
+        # Which of them may use the keys of your ssh agent, by name, while the window is connected. Whoever rules such a computer can
+        # then log in elsewhere as you.
+        # ssh-agent-for =
 
         # Keys: `rexcee keys` lists them with the commands' names. `none` leaves the key to the programs.
         # key ctrl-shift-x = split-right

@@ -70,6 +70,57 @@ impl Server {
                 this.clients[client].session = 0;
                 return done();
             }
+            "agent.lend" => {
+                let path = textAt(params, "path");
+                let there = File.kind(path).ok() ?? null;
+                if (!path.startsWith("/") || path.contains("\0") || there != Some(PathKind.Other)) {
+                    return refused("no such socket");
+                }
+                this.clients[client].agent = String.from(path);
+                this.leadToAgent();
+                return done();
+            }
+            "folder.list" => {
+                let folder = wholePath(textAt(params, "path"));
+                let all = entriesOf(folder.view()) ?? { return refused("that folder cannot be read"); };
+                var folders = JsonValue.array();
+                var files = JsonValue.array();
+                for (e in 0..all.length) {
+                    if (all[e].isFolder) {
+                        folders.push(JsonValue.string(all[e].name.view()));
+                    } else {
+                        files.push(JsonValue.string(all[e].name.view()));
+                    }
+                }
+                var out = JsonValue.object();
+                out.insert("path", JsonValue.string(folder.view()));
+                out.insert("windows", JsonValue.fromBool(onWindows()));
+                out.insert("folders", folders);
+                out.insert("files", files);
+                return Answer.Now(out);
+            }
+            "file.begin" => {
+                let path = this.newFile(textAt(params, "name")) ?? { return refused("the file cannot be made there"); };
+                this.clients[client].file = path.clone();
+                this.clients[client].sent = 0;
+                var out = JsonValue.object();
+                out.insert("path", JsonValue.string(path.view()));
+                out.insert("windows", JsonValue.fromBool(onWindows()));
+                return Answer.Now(out);
+            }
+            "file.add" => {
+                if (this.clients[client].file.length == 0) { return refused("no file was begun"); }
+                let bytes = fromBase64(textAt(params, "data")) ?? { return refused("data is base64"); };
+                this.clients[client].sent += bytes.length;
+                let path = this.clients[client].file.clone();
+                let well = this.clients[client].sent <= MOST_SENT && addTo(path.view(), bytes[..]);
+                if (!well) {
+                    let _ = File.remove(path.view());
+                    this.clients[client].file.clear();
+                    return refused("the file cannot be written there");
+                }
+                return done();
+            }
             "state.watch" => {
                 if (this.clients[client].onlyWatches) {
                     var limit = JsonValue.object();

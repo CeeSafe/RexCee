@@ -65,7 +65,7 @@ public enum CaretLook {
     Underline,
 }
 
-public const SETTINGS: usize = 30;
+public const SETTINGS: usize = 32;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -98,6 +98,8 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("activity-order", "Order of Activity", SettingKind.Choice("urgency session")),
     setting("activity-idle", "Idle Programs in Activity", SettingKind.Switch),
     setting("windows-in", "Where Windows Are Listed", SettingKind.Choice("both tabs sidebar")),
+    setting("connect-hosts", "Connect to All Computers at the Start", SettingKind.Switch),
+    setting("ssh-agent-for", "Computers That May Use Your SSH Agent", SettingKind.Text),
     setting("tray", "Icon in the Tray or Menu Bar", SettingKind.Switch),
     setting("session-folder", "Folder of New Sessions", SettingKind.Text),
     setting("shell", "Shell", SettingKind.Text),
@@ -164,6 +166,8 @@ impl Config {
             WindowsIn.Tabs => "tabs",
             WindowsIn.Sidebar => "sidebar",
         }),
+        "connect-hosts" => wordOf(this.connectsHosts),
+        "ssh-agent-for" => this.agentFor.clone(),
         "tray" => wordOf(this.tray),
         "session-folder" => this.sessionFolder.clone(),
         "shell" => this.shell.clone(),
@@ -243,6 +247,8 @@ impl Config {
                     else if (value == "sidebar") WindowsIn.Sidebar
                     else WindowsIn.Both;
             }
+            "connect-hosts" => { this.connectsHosts = on; }
+            "ssh-agent-for" => { this.agentFor = String.from(value); }
             "tray" => { this.tray = on; }
             "session-folder" => {
                 let folder = wholePath(value);

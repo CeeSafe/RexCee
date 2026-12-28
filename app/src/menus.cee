@@ -4,20 +4,20 @@ import ceeui;
 import rex_config;
 
 /// A line of `appMenu`: a menu's title when it begins with a capital, else a command's name; "" parts the items.
-const MENU: [StringView<static>; 110] = [
-    "Session", "session-new", "window-new", "quick", "", "session-rename", "window-rename", "", "window-left", "window-right",
+const MENU: [StringView<static>; 122] = [
+    "Session", "session-new", "window-new", "folder-go", "quick", "", "session-rename", "window-rename", "", "window-left", "window-right",
     "window-to-before", "window-to-next", "session-up", "session-down", "", "session-fold", "sessions-fold", "window-mute", "", "undo-close", "windows-others", "window-close",
     "session-close",
     "Block", "split-right", "split-down", "split-left", "split-up", "split-fit", "float-new", "", "block-zoom", "block-float",
     "balance", "block-rename", "", "push-left", "push-right", "push-up", "push-down", "move-left", "move-right", "block-apart",
-    "block-to", "", "widen-left", "widen-right", "widen-up", "widen-down", "", "copy", "paste", "select-all", "block-clear", "block-reset", "block-number",
+    "block-to", "", "widen-left", "widen-right", "widen-up", "widen-down", "", "copy", "paste", "select-all", "path-insert", "file-insert", "block-clear", "block-reset", "block-number",
     "block-folder", "", "blocks-others", "block-close",
     "Go", "go-to", "go-back", "go-forward", "", "find", "find-before", "find-next", "copy-mode", "", "prompt-before", "prompt-next", "page-up",
     "page-down", "to-first", "to-last", "news-next", "block-unread", "", "focus-next", "focus-before",
     "focus-left", "focus-right", "focus-up", "focus-down", "", "window-next", "window-before", "session-next", "session-before",
-    "host-next",
+    "Computer", "host-next", "hosts-connect", "reconnect", "host-leave", "", "host-add", "host-remove", "", "host-forward", "host-forward-back",
     "View", "palette", "sidebar", "filter", "activity", "activity-order", "", "themes", "settings", "full-screen", "", "font-larger", "font-smaller", "font-usual", "", "config-reload",
-    "config-path", "config-edit", "reconnect",
+    "config-path", "config-edit",
 ];
 
 fn titleOf(name: StringView) -> StringView<static> {

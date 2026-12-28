@@ -1,0 +1,314 @@
+// Folders and files by their names: to go to a folder in a new window, to write a path into a block, and to hand a program on another
+// computer a file of this one. The server of the computer that shows lists its folders; those of this computer are read here.
+
+import ceeui;
+import json;
+import rex_config;
+import rex_model;
+import rex_server;
+import rex_wire;
+
+const MOST_PATHS: usize = 10;
+/// How much of a file goes at a time, and how much may wait.
+const PART: usize = 192 * 1024;
+const MOST_UNSENT: usize = 1024 * 1024;
+
+/// What the field for a path lists.
+struct Paths {
+    /// The folder as it was typed, with its separator at the end; and the request for its list.
+    typed: String;
+    asked: u64;
+    known: bool;
+    windows: bool;
+    /// As its computer calls it.
+    folder: String;
+    folders: Vector<String>;
+    files: Vector<String>;
+}
+
+/// A file on its way to another computer.
+struct Upload {
+    block: u64;
+    name: String;
+    bytes: Vector<u8>;
+    sent: usize;
+    /// Where it is there, once that is known; and the last request.
+    path: String;
+    windows: bool;
+    asked: u64;
+}
+
+impl Paths {
+    fn none() -> Paths => Paths {
+        typed: String.create(), asked: 0, known: false, windows: false, folder: String.create(),
+        folders: Vector<String>.create(), files: Vector<String>.create(),
+    };
+}
+
+/// Where the last part of a path begins.
+fn lastPart(path: StringView) -> usize {
+    var at: usize = 0;
+    let bytes = path.bytes();
+    for (i in 0..bytes.length) { if (bytes[i] == '/' || bytes[i] == '\\') { at = i + 1; } }
+    return at;
+}
+
+/// A path as the shells of its system read it; null for one that no quotes make safe in all of Windows' shells.
+fn pathWord(path: StringView, windows: bool) -> String? {
+    var plain = path.length > 0;
+    for (b in path.bytes()) {
+        let usual =
+            (b >= 'a' && b <= 'z') ||
+                (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '/' || b == '.' || b == '_' ||
+                b == '-' || b == '+' || b >= 0x80 || (windows && (b == '\\' || b == ':'));
+        if (!usual) { plain = false; }
+        if (windows && (b == '"' || b == '$' || b == '`' || b == '%' || b == '!')) { return null; }
+    }
+    return Some(if (plain) String.from(path) else if (windows) String.format($"\"{path}\"") else quoted(path));
+}
+
+impl App {
+    fn openPaths(borrow mut this, asking: Asking) {
+        this.openField(asking);
+        this.paths = Paths.none();
+        if (asking == Asking.File) {
+            this.fillField("~/");
+            return;
+        }
+        let b = this.state.blockAt(this.focusedBlock()) ?? { return; };
+        let folder = this.state.blocks[b].folder.clone();
+        let end: StringView = if (folder.view().contains("\\")) "\\" else "/";
+        let whole = if (folder.view().endsWith(end)) folder else String.format($"{folder}{end}");
+        this.fillField(whole.view());
+    }
+
+    /// Has the folder listed that is typed now.
+    fn askPaths(borrow mut this) {
+        let text = this.fieldText();
+        let folder = String.from(text[..lastPart(text)]);
+        if (folder.length == 0 || folder.view() == this.paths.typed.view()) { return; }
+        this.paths = Paths.none();
+        this.paths.typed = folder.clone();
+        this.chosen = 0;
+        if (this.asking == Asking.File) {
+            let whole = wholePath(folder.view());
+            this.paths.known = true;
+            this.paths.windows = onWindows();
+            this.paths.folder = whole.clone();
+            let all = entriesOf(whole.view()) ?? { return; };
+            for (e in 0..all.length) {
+                if (all[e].isFolder) {
+                    this.paths.folders.push(all[e].name.clone());
+                } else {
+                    this.paths.files.push(all[e].name.clone());
+                }
+            }
+            return;
+        }
+        var params = JsonValue.object();
+        params.insert("path", JsonValue.string(folder.view()));
+        this.paths.asked = this.line.ask("folder.list", params);
+    }
+
+    /// An answer for the list or for a file that is sent. False when it is for neither.
+    fn takePaths(borrow mut this, message: borrow JsonValue) -> bool {
+        let id = numberAt(message, "id") ?? { return false; };
+        let why = textAt(message, "error");
+        if (id != 0 && id == this.paths.asked) {
+            this.paths.asked = 0;
+            this.paths.known = true;
+            let made = message.get("result") ?? { return true; };
+            this.paths.folder = String.from(textAt(made, "path"));
+            this.paths.windows = flagAt(made, "windows");
+            for (key in ["folders", "files"]) {
+                let list = (made.get(key) ?? { continue; }).asArray() ?? { continue; };
+                for (i in 0..list.length) {
+                    let name = list[i].asStr() ?? { continue; };
+                    // It is to be typed into a terminal, and another computer chose it.
+                    if (hasControls(name)) { continue; }
+                    if (key == "folders") {
+                        this.paths.folders.push(String.from(name));
+                    } else {
+                        this.paths.files.push(String.from(name));
+                    }
+                }
+            }
+            return true;
+        }
+        let up = borrow mut this.upload ?? { return false; };
+        if (why.length > 0 && id != 0 && id >= up.asked) {
+            this.upload = null;
+            this.say(why);
+            return true;
+        }
+        if (id != up.asked) { return false; }
+        if (up.path.length == 0) {
+            let made = message.get("result") ?? { return true; };
+            up.path = String.from(textAt(made, "path"));
+            up.windows = flagAt(made, "windows");
+            // The number of the last part comes with that.
+            up.asked = 0xFFFFFFFF;
+            return true;
+        }
+        let gone = this.upload.take() ?? { return true; };
+        this.writePath(gone.block, gone.path.view(), gone.windows);
+        return true;
+    }
+
+    /// Sends on what fits.
+    fn sendFile(borrow mut this, ui: borrow mut Ui) {
+        var line = String.create();
+        if (borrow mut this.upload is Some(up)) {
+            if (up.path.length == 0 || up.sent > up.bytes.length) { return; }
+            while (this.line.unsent() < MOST_UNSENT) {
+                let end = (up.sent + PART).min(up.bytes.length);
+                var params = JsonValue.object();
+                params.insert("data", JsonValue.string(toBase64(up.bytes[up.sent..end]).view()));
+                let asked = this.line.ask("file.add", params);
+                up.sent = end;
+                if (end == up.bytes.length) {
+                    up.asked = asked;
+                    up.sent += 1;
+                    return;
+                }
+            }
+            let percent = up.sent * 100 / up.bytes.length.max(1);
+            line = String.format($"Sending {up.name}: {percent}%");
+            ui.requestFrameAfter(0.02);
+        }
+        if (line.length > 0) { this.say(line.view()); }
+    }
+
+    /// Types a path into a block, and does not press Return.
+    fn writePath(borrow mut this, block: u64, path: StringView, windows: bool) {
+        if (hasControls(path)) { return; }
+        let word = pathWord(path, windows) ?? {
+            this.say("That name has a character that a shell may take for something else");
+            return;
+        };
+        this.line.typeInto(block, String.format($"{word} ").view().bytes());
+    }
+
+    fn beginFile(borrow mut this, path: StringView) {
+        let block = this.focusedBlock();
+        if (block == 0) { return; }
+        if (this.host.length == 0) {
+            this.writePath(block, path, onWindows());
+            return;
+        }
+        if (this.upload.isSome()) {
+            this.say("Another file is on its way");
+            return;
+        }
+        let bytes = fileBytes(path, MOST_SENT) ?? {
+            this.say("That file cannot be read, or has more than 64 MB: use `rexcee cp`");
+            return;
+        };
+        let name = String.from(path[lastPart(path)..]);
+        var params = JsonValue.object();
+        params.insert("name", JsonValue.string(name.view()));
+        let asked = this.line.ask("file.begin", params);
+        this.upload = Some(Upload {
+            block: block, name: name, bytes: bytes, sent: 0, path: String.create(), windows: false, asked: asked,
+        });
+    }
+
+    fn listPaths(borrow mut this, ui: borrow mut Ui, entered: bool) {
+        this.askPaths();
+        let c = this.colors;
+        let text = String.from(this.fieldText());
+        let part = text.view()[lastPart(text.view())..];
+        let onlyFolders = this.asking == Asking.Folder;
+        var names = Vector<String>.create();
+        var folders: usize = 0;
+        for (turn in 0..(if (onlyFolders) 1usize else 2)) {
+            let all = if (turn == 0) borrow this.paths.folders else borrow this.paths.files;
+            for (i in 0..all.length) {
+                let name = all[i].view();
+                // A hidden one shows once its dot is typed.
+                if (name.startsWith(".") && !part.startsWith(".")) { continue; }
+                if (part.length > 0 && placesOf(name, part).length == 0) { continue; }
+                names.push(all[i].clone());
+            }
+            if (turn == 0) { folders = names.length; }
+        }
+        if (names.length == 0) {
+            ui.label(if (!this.paths.known) "…" else "Nothing there is called that", look(13.0, c.quiet));
+        } else {
+            this.chosen = this.chosen.min(names.length - 1);
+            if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % names.length; }
+            if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + names.length - 1) % names.length; }
+        }
+        var clicked: usize? = null;
+        let from = if (this.chosen >= MOST_PATHS) this.chosen + 1 - MOST_PATHS else 0;
+        for (own in from..names.length.min(from + MOST_PATHS)) {
+            let row = String.format($"path-{own}");
+            if (choiceRow(
+                mut ui,
+                c,
+                row.view(),
+                names[own].view(),
+                if (own < folders) "folder" else "",
+                own == this.chosen,
+            )) {
+                clicked = Some(own);
+            }
+        }
+        ui.label(
+            if (onlyFolders) "Tab opens the folder in the list. Return makes a window in it."
+                else "Tab opens a folder. Return writes the path.",
+            look(12.0, c.quiet),
+        );
+        let steps = ui.keyPressed(Key.Tab);
+        let at = clicked ?? this.chosen;
+        // A click goes into a folder, as Tab does.
+        if ((steps || clicked.isSome()) && at < folders) {
+            let end: StringView = if (this.paths.windows) "\\" else "/";
+            let next = String.format("{}{}{}", this.paths.typed, names[at], end);
+            this.fillField(next.view());
+            this.fieldFocus = true;
+            ui.requestFrame();
+            return;
+        }
+        if (!entered && clicked.isNull()) { return; }
+        ui.requestFrame();
+        // The folder itself, or what is chosen in it.
+        var path = this.paths.folder.clone();
+        if (part.length > 0 || clicked.isSome()) {
+            if (at >= names.length) { return; }
+            path.append(names[at].view());
+        }
+        if (path.length == 0) { return; }
+        let (asking, windows) = (this.asking, this.paths.windows);
+        if (asking == Asking.File && (at < folders || part.length == 0) && clicked.isNull()) { return; }
+        let block = this.focusedBlock();
+        this.closeField();
+        match (asking) {
+            Asking.Folder => {
+                var params = sessionParams(this.session);
+                params.insert("folder", JsonValue.string(path.view()));
+                this.line.ask("window.create", params);
+            }
+            Asking.File => { this.beginFile(path.view()); }
+            _ => { this.writePath(block, path.view(), windows); }
+        }
+    }
+}
+
+fn hasControls(text: StringView) -> bool {
+    for (c in text.chars()) { if (c.value < 0x20 || (c.value >= 0x7F && c.value < 0xA0)) { return true; } }
+    return false;
+}
+
+/// A file's bytes; null when it cannot be read, or has more than so many.
+fn fileBytes(path: StringView, most: usize) -> Vector<u8>? {
+    var file = File.openRegular(path).ok() ?? { return null; };
+    var out = Vector<u8>.create();
+    var room = [0u8; 65536];
+    loop {
+        let n = file.read(mut room[..]).ok() ?? { return null; };
+        if (n == 0) { return Some(out); }
+        out.extend(room[..n]);
+        if (out.length > most) { return null; }
+    }
+}
