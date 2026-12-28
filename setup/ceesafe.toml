@@ -1,0 +1,11 @@
+[package]
+name = "rexcee_setup"
+version = "0.1.0"
+kind = "executable"
+windowed = true
+out-of-memory = "panic"
+ceesafec = ">=0.95.127"
+tests = ["tests"]
+
+[dependencies]
+rex_wire = { path = "../wire" }

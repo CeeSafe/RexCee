@@ -1,0 +1,34 @@
+// The user's Path: folders with semicolons between them. All but our own folder stays as it is, to the letter.
+
+fn isFolder(entry: StringView, folder: StringView) -> bool {
+    var one = entry.trim();
+    if (one.length > 1 && one.startsWith("\"") && one.endsWith("\"")) { one = one[1..one.length - 1]; }
+    while (one.endsWith("\\")) { one = one[..one.length - 1]; }
+    return one.equalsIgnoreAsciiCase(folder);
+}
+
+/// The Path with the folder at its end; null when it has it.
+fn withFolder(path: StringView, folder: StringView) -> String? {
+    for (entry in path.split(";")) { if (isFolder(entry, folder)) { return null; } }
+    var out = String.from(path);
+    if (path.length > 0 && !path.endsWith(";")) { out.append(";"); }
+    out.append(folder);
+    return Some(out);
+}
+
+/// The Path without the folder; null when it does not have it.
+fn withoutFolder(path: StringView, folder: StringView) -> String? {
+    var out = String.create();
+    var had = false;
+    var first = true;
+    for (entry in path.split(";")) {
+        if (isFolder(entry, folder)) {
+            had = true;
+            continue;
+        }
+        if (!first) { out.append(";"); }
+        first = false;
+        out.append(entry);
+    }
+    return if (had) Some(out) else null;
+}

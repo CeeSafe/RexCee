@@ -16,3 +16,22 @@ fn theVersionIsRead() -> Result<void, TestFailure> {
     Check.equalText("1.2.3", version.view())?;
     return Check.isTrue(versionOf("name = \"a\"").isNull(), "or none is");
 }
+
+@test
+fn resourcesAreWhole() -> Result<void, TestFailure> {
+    var all = resourcesFor("a", "b", "1.2.3");
+    putEntry(mut all, DATA, 100, "xyz".bytes());
+    // Each entry says how long it is, and the next begins at a multiple of four.
+    var at: usize = 0;
+    var count: usize = 0;
+    var last: usize = 0;
+    while (at + 32 <= all.length) {
+        let length = all[at] as usize | (all[at + 1] as usize << 8) | (all[at + 2] as usize << 16);
+        Check.isTrue(all[at + 4] == 32, "the head's length")?;
+        last = at + 32;
+        at = (at + 32 + length + 3) / 4 * 4;
+        count += 1;
+    }
+    Check.isTrue(at == all.length && count == 11, "nothing between or after them")?;
+    return Check.isTrue(all[last] == 'x' && all[last + 3] == 0, "the last is what was put there");
+}

@@ -24,9 +24,11 @@ What is closed in the window comes back with Undo Close for 15 seconds. To jump 
 `eval "$(rexcee marks zsh)"` in `~/.zshrc`, the same for bash, and `rexcee marks powershell | Out-String | Invoke-Expression` in
 PowerShell's profile.
 
-From a Mac for Windows, with zig as the C compiler: a script that runs `zig cc -target x86_64-windows-gnu "$@"` and the system's
-libraries (`-lws2_32 -lbcrypt -luser32 -lgdi32 …`, for the app also `-Wl,--subsystem,windows`), given as `--cc` to `ceesafec build --target
-windows --arch x86_64`. A new block there is PowerShell, or what `REXCEE_SHELL` names.
+For 64-bit Windows 10 or 11, from a Mac with [zig](https://ziglang.org) as its C compiler, `cd pack && ceesafec build && out/rexcee_pack windows`
+makes `pack/out/windows/RexCee-Setup.exe`. It installs RexCee for the user alone, without an administrator: the window in the Start menu,
+the command `rexcee` in the user's Path, and an entry in the system's list of programs, which removes it. Started again it updates; a
+server that runs goes on with its sessions. `--quiet` asks nothing, and `--to FOLDER` takes another place. It is not signed, so Windows
+warns of a downloaded one. A new block there is PowerShell, or what `REXCEE_SHELL` names.
 
 Session, window and block are numbers, shown as `s2`, `w3` and `b1`, or labels.
 
@@ -38,7 +40,8 @@ Session, window and block are numbers, shown as `s2`, `w3` and `b1`, or labels.
 | server | the poll loop that keeps the terminals, and its methods |
 | cli | `rexcee` |
 | app | the window, with CeeUI |
-| pack | makes RexCee.app, its icon included |
+| pack | makes RexCee.app and RexCee-Setup.exe, their icon included |
+| setup | the installer for Windows, which is the uninstaller too |
 
 The dependencies are paths: `../ceesafe-editor` with its CeeUI submodule, and `../../CeeSafeLibs`. The server, the command line
 and the app use the editor's terminal. **ceesafe-editor is not public yet**, so without access to it only model, config, wire and pack's own code build.

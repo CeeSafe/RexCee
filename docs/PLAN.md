@@ -29,7 +29,7 @@ github.com/CeeSafe.
 | 7 | Set up: a configuration file with keys and themes, `config check` and reload, completion, light theme | done; see below |
 | 8 | macOS: an app bundle with an icon, signing, menus, start at login, address scheme, quick terminal | done, signed for one Mac; see below |
 | 9 | Hosts: `ssh host rexcee pipe` as the socket, in the window and for every command; cp and forward as blocks | done, with the system's ssh; see below |
-| 10 | Windows: ConPTY, live test, the app | done, on x86-64; an installer is open |
+| 10 | Windows: ConPTY, live test, the app | done, on x86-64, with an installer (`setup`) |
 | 11 | Linux as a tested platform | open |
 | 12 | Pairing, private networks | open; needs a threat model first |
 
@@ -61,6 +61,9 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 - The quick terminal's key is macOS's only; elsewhere the command `quick` shows it. It appears at once and does not slide, always at
   the top, 45 % of the screen high. The key is taken by its place on an American keyboard.
 - `rexcee server install` is macOS's only, and was tried up to the file that it writes, not with a login.
+- RexCee-Setup.exe is not signed: a downloaded one is stopped by SmartScreen until the user says otherwise. It is for x86-64 alone.
+- On Windows `rexcee://` addresses open nothing, and the server does not start at login.
+- Removing RexCee on Windows ends its server first. If its window is open then, it asks for that to be closed and to begin again.
 - The configuration is a list of lines and no program: it has no conditions and no keys that run more than one command. The
   font cannot be chosen, only its size.
 - The file is read at the start and when asked, not by itself when it changes.

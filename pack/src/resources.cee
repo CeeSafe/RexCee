@@ -1,0 +1,132 @@
+// What a Windows program carries besides its code: its icon, what it says of itself, and in an installer other files. This is
+// the file that a resource compiler would write (`.res`), which the linker takes.
+
+const ICON: usize = 3;
+const DATA: usize = 10;
+const ICONS: usize = 14;
+const VERSION: usize = 16;
+const MANIFEST: usize = 24;
+
+/// Without this Windows may take a program named setup for one that needs an administrator.
+const AS_THE_USER: StringView<static> =
+    """
+    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+      <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+        <security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security>
+      </trustInfo>
+      <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+        <application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application>
+      </compatibility>
+    </assembly>
+    """;
+
+fn put16(out: borrow mut Vector<u8>, n: usize) {
+    for (shift in [0u32, 8]) { out.push(truncate<u8>((n >> shift) & 0xFF)); }
+}
+
+fn put32(out: borrow mut Vector<u8>, n: usize) {
+    put16(mut out, n & 0xFFFF);
+    put16(mut out, n >> 16);
+}
+
+fn fill4(out: borrow mut Vector<u8>) { while (out.length % 4 != 0) { out.push(0); } }
+
+/// Text as UTF-16 with a zero at its end; ours has no character that takes two units.
+fn putText(out: borrow mut Vector<u8>, text: StringView) {
+    for (c in text.chars()) { put16(mut out, c.value as usize); }
+    put16(mut out, 0);
+}
+
+fn putEntry(out: borrow mut Vector<u8>, kind: usize, number: usize, content: Slice<u8>) {
+    put32(mut out, content.length);
+    put32(mut out, 32);
+    for (n in [0xFFFFusize, kind, 0xFFFF, number]) { put16(mut out, n); }
+    put32(mut out, 0);
+    // Movable, pure and discardable, as compilers write it; English.
+    put16(mut out, 0x1030);
+    put16(mut out, if (kind == DATA) 0 else 0x409);
+    put32(mut out, 0);
+    put32(mut out, 0);
+    out.extend(content);
+    fill4(mut out);
+}
+
+/// A block of the version's tree: its length, its value's length, whether that is text, and its name. The length is written
+/// by `endBlock`.
+fn beginBlock(out: borrow mut Vector<u8>, name: StringView, valueLength: usize, isText: bool) -> usize {
+    fill4(mut out);
+    let at = out.length;
+    put16(mut out, 0);
+    put16(mut out, valueLength);
+    put16(mut out, if (isText) 1 else 0);
+    putText(mut out, name);
+    fill4(mut out);
+    return at;
+}
+
+fn endBlock(out: borrow mut Vector<u8>, at: usize) {
+    let length = out.length - at;
+    out[at] = truncate<u8>(length & 0xFF);
+    out[at + 1] = truncate<u8>((length >> 8) & 0xFF);
+}
+
+fn putVersion(out: borrow mut Vector<u8>, name: StringView, about: StringView, version: StringView) {
+    var parts = [0usize; 4];
+    var i: usize = 0;
+    for (part in version.split(".")) {
+        if (i < 4) { parts[i] = part.parseInt<usize>() ?? 0; }
+        i += 1;
+    }
+    let all = beginBlock(mut out, "VS_VERSION_INFO", 52, false);
+    let (high, low) = ((parts[0] << 16) | parts[1], (parts[2] << 16) | parts[3]);
+    // The signature, then the version of the file and of the product; for Windows NT, a program.
+    for (n in [0xFEEF04BDusize, 0x10000, high, low, high, low, 0x3F, 0, 0x40004, 1, 0, 0, 0]) { put32(mut out, n); }
+    let texts = beginBlock(mut out, "StringFileInfo", 0, true);
+    let table = beginBlock(mut out, "040904B0", 0, true);
+    let file = String.format($"{name}.exe");
+    let pairs = [
+        "CompanyName", "CeeSafe", "FileDescription", about, "FileVersion", version, "InternalName", name, "OriginalFilename",
+        file.view(), "ProductName", "RexCee", "ProductVersion", version,
+    ];
+    for (n in 0..pairs.length / 2) {
+        let value = pairs[n * 2 + 1];
+        let one = beginBlock(mut out, pairs[n * 2], value.length + 1, true);
+        putText(mut out, value);
+        endBlock(mut out, one);
+    }
+    endBlock(mut out, table);
+    endBlock(mut out, texts);
+    let vars = beginBlock(mut out, "VarFileInfo", 0, true);
+    let translation = beginBlock(mut out, "Translation", 4, false);
+    put32(mut out, 0x04B00409);
+    endBlock(mut out, translation);
+    endBlock(mut out, vars);
+    endBlock(mut out, all);
+}
+
+/// The beginning of a file of resources: an empty one, which says that this is the kind with 32 bits.
+fn resourcesFor(name: StringView, about: StringView, version: StringView) -> Vector<u8> {
+    var out = Vector<u8>.create();
+    for (n in [0usize, 32, 0xFFFF, 0xFFFF, 0, 0, 0, 0]) { put32(mut out, n); }
+    let sides = [16usize, 24, 32, 48, 64, 256];
+    var list = Vector<u8>.create();
+    for (n in [0usize, 1, sides.length]) { put16(mut list, n); }
+    for (i in 0..sides.length) {
+        let png = pngOf(drawIcon(sides[i])[..], sides[i]);
+        putEntry(mut out, ICON, i + 1, png[..]);
+        // 256 is written as 0.
+        for (_ in 0..2) { list.push(truncate<u8>(sides[i] & 0xFF)); }
+        put16(mut list, 0);
+        put16(mut list, 1);
+        put16(mut list, 32);
+        put32(mut list, png.length);
+        put16(mut list, i + 1);
+    }
+    putEntry(mut out, ICONS, 1, list[..]);
+    var version16 = Vector<u8>.create();
+    putVersion(mut version16, name, about, version);
+    putEntry(mut out, VERSION, 1, version16[..]);
+    putEntry(mut out, MANIFEST, 1, AS_THE_USER.bytes());
+    return out;
+}

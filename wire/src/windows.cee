@@ -213,11 +213,17 @@ fn windowsKeepStreams() {
     }
 }
 
+/// CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS, and the same with CREATE_NO_WINDOW instead, for a console program that starts
+/// others: they would each open a console otherwise.
+const DETACHED: u32 = 0x1000008;
+const UNSEEN: u32 = 0x9000000;
+
 /// Starts a program without streams or a console, which stays when the job that this one is in ends: that of a login over ssh,
 /// whose programs end with it otherwise. False when the job does not allow that.
 /// Safety: the address is of `CreateProcessW`, whose type this is; the line, the 104 bytes of STARTUPINFOW and the room for
 /// PROCESS_INFORMATION live through the call, and the two handles that it gives are closed here.
-fn windowsStartFree(arguments: Slice<String>) -> bool {
+/// `flags` are DETACHED and what else CreateProcessW takes.
+fn windowsStartFree(arguments: Slice<String>, flags: u32) -> bool {
     if (cfg("target.windows")) {
         let at = kernel("CreateProcessW");
         if (at == 0) { return false; }
@@ -232,9 +238,8 @@ fn windowsStartFree(arguments: Slice<String>) -> bool {
         unsafe {
             let run =
                 at as extern "C" fn(*u16, *mut u16, *mut void, *mut void, i32, CULong, *mut void, *u16, *mut u64, *mut usize,) -> i32;
-            // CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS
             good = run(
-                0 as *u16, line.viewMut().ptr, nobody, nobody, 0, 0x1000008, nobody, 0 as *u16,
+                0 as *u16, line.viewMut().ptr, nobody, nobody, 0, flags as CULong, nobody, 0 as *u16,
                 borrow mut startup[0] as *mut u64, borrow mut started[0] as *mut usize,
             ) != 0;
         }
@@ -614,3 +619,263 @@ impl WindowsPty {
 
 /// STATUS_CONTROL_C_EXIT is what a signal is elsewhere: 1000 and SIGINT.
 fn windowsStatus(code: u32) -> i64 => if (code == 0xC000013A) 1002 else truncate<i32>(code) as i64;
+
+// ---- what an installer needs ---------------------------------------------------------------------------------------
+
+/// The address of a function in one of the system's libraries that may not be loaded yet, or 0.
+/// Safety: the name ends in a zero, and the type is LoadLibraryW's.
+fn loaded(library: StringView, name: StringView) -> usize {
+    let at = kernel("LoadLibraryW");
+    if (at == 0) { return 0; }
+    let wideName = wide(library);
+    unsafe {
+        let load = at as extern "C" fn(*u16) -> usize;
+        if (load(wideName.view().ptr) == 0) { return 0; }
+    }
+    return found(library, name);
+}
+
+/// Text of UTF-16; null when it is none.
+fn narrow(units: Slice<u16>) -> String? {
+    var out = String.create();
+    var i: usize = 0;
+    while (i < units.length) {
+        let n = units[i] as u32;
+        i += 1;
+        if (n < 0xD800 || n > 0xDFFF) {
+            out.appendChar(n);
+            continue;
+        }
+        if (n > 0xDBFF || i >= units.length) { return null; }
+        let low = units[i] as u32;
+        if (low < 0xDC00 || low > 0xDFFF) { return null; }
+        out.appendChar(0x10000 + ((n - 0xD800) << 10) + (low - 0xDC00));
+        i += 1;
+    }
+    return Some(out);
+}
+
+/// A text in the user's part of the registry.
+public enum Setting {
+    /// The text, and whether names between percent signs in it stand for their values.
+    Text(String, bool),
+    Missing,
+    /// It is there but cannot be read, or is no text: not to be written over.
+    Unreadable,
+}
+
+const USER_KEY: usize = 0xFFFFFFFF80000001;
+
+/// Safety: the names end in a zero and live through the call; the room has the size that is given, in bytes. The type is
+/// RegGetValueW's.
+public fn settingOf(key: StringView, name: StringView) -> Setting {
+    let at = loaded("advapi32.dll", "RegGetValueW");
+    if (at == 0) { return Setting.Unreadable; }
+    let (wideKey, wideName) = (wide(key), wide(name));
+    var room = Vector<u16>.create();
+    room.resize(0x8000, 0);
+    var size: u32 = 0x10000;
+    var kind: u32 = 0;
+    var status: i32 = 1;
+    unsafe {
+        let read = at as extern "C" fn(usize, *u16, *u16, u32, *mut u32, *mut u16, *mut u32) -> i32;
+        // RRF_RT_ANY | RRF_NOEXPAND
+        status = read(
+            USER_KEY, wideKey.view()
+                .ptr, wideName.view().ptr, 0x1000FFFF, borrow mut kind as *mut u32, room.viewMut().ptr,
+            borrow mut size as *mut u32,
+        );
+    }
+    // ERROR_FILE_NOT_FOUND; REG_SZ and REG_EXPAND_SZ
+    if (status == 2) { return Setting.Missing; }
+    if (status != 0 || (kind != 1 && kind != 2)) { return Setting.Unreadable; }
+    var end = (size / 2) as usize;
+    while (end > 0 && room[end - 1] == 0) { end -= 1; }
+    let text = narrow(room[..end]) ?? { return Setting.Unreadable; };
+    return Setting.Text(text, kind == 2);
+}
+
+/// Safety: as for `settingOf`; the data has the length that is given. The type is RegSetKeyValueW's, which makes the key too.
+fn writeSetting(key: StringView, name: StringView, kind: u32, data: Slice<u16>) -> bool {
+    let at = loaded("advapi32.dll", "RegSetKeyValueW");
+    if (at == 0) { return false; }
+    let (wideKey, wideName) = (wide(key), wide(name));
+    unsafe {
+        let set = at as extern "C" fn(usize, *u16, *u16, u32, *u16, u32) -> i32;
+        return set(
+            USER_KEY, wideKey.view().ptr, wideName.view().ptr, kind, data.ptr, truncate<u32>(data.length * 2),
+        ) == 0;
+    }
+}
+
+public fn setSetting(key: StringView, name: StringView, text: StringView, expands: bool) -> bool =>
+    writeSetting(key, name, if (expands) 2 else 1, wide(text)[..]);
+
+public fn setNumber(key: StringView, name: StringView, n: u32) -> bool =>
+    writeSetting(key, name, 4, [truncate<u16>(n & 0xFFFF), truncate<u16>(n >> 16)][..]);
+
+/// Removes a key with all in it. One that is not there is as good.
+/// Safety: the name ends in a zero and lives through the call. The type is RegDeleteTreeW's.
+public fn removeSettings(key: StringView) -> bool {
+    let at = loaded("advapi32.dll", "RegDeleteTreeW");
+    // An empty name would be all that the user has.
+    if (at == 0 || key.length == 0) { return false; }
+    let wideKey = wide(key);
+    unsafe {
+        let remove = at as extern "C" fn(usize, *u16) -> i32;
+        let status = remove(USER_KEY, wideKey.view().ptr);
+        return status == 0 || status == 2;
+    }
+}
+
+/// Tells the programs that run, the desktop among them, that the user's environment is another now.
+/// Safety: the text lives through the call, which waits. The type is SendMessageTimeoutW's; the numbers are HWND_BROADCAST,
+/// WM_SETTINGCHANGE and SMTO_ABORTIFHUNG.
+public fn tellEnvironment() {
+    let at = loaded("user32.dll", "SendMessageTimeoutW");
+    if (at == 0) { return; }
+    let what = wide("Environment");
+    var answer: usize = 0;
+    unsafe {
+        let send = at as extern "C" fn(usize, u32, usize, *u16, u32, u32, *mut usize) -> isize;
+        send(0xFFFF, 0x1A, 0, what.view().ptr, 2, 1000, borrow mut answer as *mut usize);
+    }
+}
+
+/// What a message box is for.
+@derive(Equal)
+public enum Asking { Telling, Failing, Choosing }
+
+/// Shows a message and waits. True for OK.
+/// Safety: the texts end in a zero and live through the call. The type is MessageBoxW's.
+public fn askUser(title: StringView, text: StringView, what: Asking) -> bool {
+    let at = loaded("user32.dll", "MessageBoxW");
+    if (at == 0) { return false; }
+    let (wideTitle, wideText) = (wide(title), wide(text));
+    // MB_ICONINFORMATION, MB_ICONERROR, MB_OKCANCEL | MB_ICONQUESTION; MB_SETFOREGROUND
+    let style: u32 = match (what) { Asking.Telling => 0x40, Asking.Failing => 0x10, Asking.Choosing => 0x21 };
+    unsafe {
+        let show = at as extern "C" fn(usize, *u16, *u16, u32) -> i32;
+        return show(0, wideText.view().ptr, wideTitle.view().ptr, style | 0x10000) == 1;
+    }
+}
+
+/// What this program carries under a number (RT_RCDATA), copied.
+/// Safety: a resource stays where it is as long as the program runs, and has the size that the system tells. The types are
+/// those of the four functions.
+public fn carried(number: u32) -> Vector<u8>? {
+    let (find, load, lock, size) =
+        (kernel("FindResourceW"), kernel("LoadResource"), kernel("LockResource"), kernel("SizeofResource"));
+    if (find == 0 || load == 0 || lock == 0 || size == 0) { return null; }
+    var out = Vector<u8>.create();
+    unsafe {
+        let findOne = find as extern "C" fn(usize, usize, usize) -> usize;
+        let sizeOne = size as extern "C" fn(usize, usize) -> u32;
+        let loadOne = load as extern "C" fn(usize, usize) -> usize;
+        let lockOne = lock as extern "C" fn(usize) -> usize;
+        let place = findOne(0, number as usize, 10);
+        if (place == 0) { return null; }
+        let length = sizeOne(0, place);
+        let held = loadOne(0, place);
+        if (held == 0) { return null; }
+        let from = lockOne(held);
+        if (from == 0) { return null; }
+        let bytes: Slice<u8> = Slice.fromRaw(from as *u8, length as usize);
+        out.extend(bytes);
+    }
+    return Some(out);
+}
+
+/// The function at a place in the table of a COM object.
+/// Safety: the object is one, and its interface has as many functions.
+fn method(object: usize, place: usize) -> usize {
+    unsafe {
+        let table = (object as *usize).read();
+        return (table as *usize).add(place).read();
+    }
+}
+
+/// Writes a shortcut, a `.lnk`, to a program.
+/// Safety: the places are those of IUnknown, IShellLinkW and IPersistFile as documented, with their types; the texts end in a
+/// zero and live through the calls; each object is released once, and COM is left as often as entered.
+public fn makeShortcut(path: StringView, program: StringView, folder: StringView, about: StringView) -> bool {
+    let enter = loaded("ole32.dll", "CoInitializeEx");
+    let leave = loaded("ole32.dll", "CoUninitialize");
+    let create = loaded("ole32.dll", "CoCreateInstance");
+    if (enter == 0 || leave == 0 || create == 0) { return false; }
+    // CLSID_ShellLink, IID_IShellLinkW and IID_IPersistFile
+    let class = [0x21401u64, 0x46000000000000C0];
+    let linkKind = [0x214F9u64, 0x46000000000000C0];
+    let fileKind = [0x10Bu64, 0x46000000000000C0];
+    let (widePath, wideProgram, wideFolder, wideAbout) = (wide(path), wide(program), wide(folder), wide(about));
+    var good = false;
+    unsafe {
+        let enterNow = enter as extern "C" fn(usize, u32) -> i32;
+        let leaveNow = leave as extern "C" fn();
+        // COINIT_APARTMENTTHREADED
+        if (enterNow(0, 2) < 0) { return false; }
+        var link: usize = 0;
+        let make = create as extern "C" fn(*u64, usize, u32, *u64, *mut usize) -> i32;
+        if (make(borrow class[0] as *u64, 0, 1, borrow linkKind[0] as *u64, borrow mut link as *mut usize) >= 0) {
+            let setProgram = method(link, 20) as extern "C" fn(usize, *u16) -> i32;
+            let setFolder = method(link, 9) as extern "C" fn(usize, *u16) -> i32;
+            let setAbout = method(link, 7) as extern "C" fn(usize, *u16) -> i32;
+            let set = setProgram(link, wideProgram.view().ptr) >= 0 && setFolder(link, wideFolder.view().ptr) >= 0 &&
+                setAbout(link, wideAbout.view().ptr) >= 0;
+            var file: usize = 0;
+            let ask = method(link, 0) as extern "C" fn(usize, *u64, *mut usize) -> i32;
+            if (set && ask(link, borrow fileKind[0] as *u64, borrow mut file as *mut usize) >= 0) {
+                let save = method(file, 6) as extern "C" fn(usize, *u16, i32) -> i32;
+                good = save(file, widePath.view().ptr, 1) >= 0;
+                let releaseFile = method(file, 2) as extern "C" fn(usize) -> u32;
+                releaseFile(file);
+            }
+            let releaseLink = method(link, 2) as extern "C" fn(usize) -> u32;
+            releaseLink(link);
+        }
+        leaveNow();
+    }
+    return good;
+}
+
+/// Starts a program that goes on without this one and shows no console.
+public fn startApart(arguments: Slice<String>) -> bool =>
+    windowsStartFree(arguments, UNSEEN) || windowsStartFree(arguments, UNSEEN & 0xFEFFFFFF);
+
+/// Gives the window with this title, one of this program, the program's own icon, which the runtime does not
+/// (CEESAFE_FINDINGS.md, 28).
+/// Safety: the window is this program's, and an icon that is loaded as shared is never destroyed. The types are those of the
+/// functions; the numbers are IMAGE_ICON, LR_SHARED, the metrics of the two sizes, GCLP_HICON and GCLP_HICONSM.
+public fn showOwnIcon(title: StringView) {
+    if (!onWindows()) { return; }
+    let find = loaded("user32.dll", "FindWindowExW");
+    let owner = loaded("user32.dll", "GetWindowThreadProcessId");
+    let load = loaded("user32.dll", "LoadImageW");
+    let metric = loaded("user32.dll", "GetSystemMetrics");
+    let set = loaded("user32.dll", "SetClassLongPtrW");
+    let own = kernel("GetModuleHandleW");
+    if (find == 0 || owner == 0 || load == 0 || metric == 0 || set == 0 || own == 0) { return; }
+    let wideTitle = wide(title);
+    unsafe {
+        let moduleOf = own as extern "C" fn(usize) -> usize;
+        let next = find as extern "C" fn(usize, usize, usize, *u16) -> usize;
+        let ownerOf = owner as extern "C" fn(usize, *mut u32) -> u32;
+        let sizeOf = metric as extern "C" fn(i32) -> i32;
+        let loadIcon = load as extern "C" fn(usize, usize, u32, i32, i32, u32) -> usize;
+        let setIcon = set as extern "C" fn(usize, i32, usize) -> usize;
+        let module = moduleOf(0);
+        var window: usize = 0;
+        loop {
+            window = next(0, window, 0, wideTitle.view().ptr);
+            if (window == 0) { return; }
+            var process: u32 = 0;
+            ownerOf(window, borrow mut process as *mut u32);
+            if (process as u64 == Process.id()) { break; }
+        }
+        for (big in [true, false]) {
+            let side = sizeOf(if (big) 11 else 49);
+            let icon = loadIcon(module, 1, 1, side, side, 0x8000);
+            if (icon != 0) { setIcon(window, if (big) -14 else -34, icon); }
+        }
+    }
+}

@@ -157,7 +157,7 @@ public fn startAgain(arguments: borrow Vector<StringView>) -> bool {
         var words = Vector<String>.create();
         words.push(own.clone());
         for (i in 0..arguments.length) { words.push(String.from(arguments[i])); }
-        if (windowsStartFree(words[..])) { return true; }
+        if (windowsStartFree(words[..], DETACHED)) { return true; }
     }
     return Process.spawn(own.view(), arguments, ChildOptions.quiet()).isOk();
 }

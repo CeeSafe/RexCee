@@ -110,6 +110,7 @@ fn runWindows() -> i32 {
     var quickWindow: Window? = if (config.quickKey.length > 0) openQuick() else null;
     if (borrow mut quickWindow is Some(w)) { w.setVisible(false); }
     var window = Window.open("RexCee", WIDTH, HEIGHT).ok() ?? { return cannot("a window cannot be opened"); };
+    showOwnIcon("RexCee");
 
     let room = app.room();
     let capacity = rasterCapacityFor(window);

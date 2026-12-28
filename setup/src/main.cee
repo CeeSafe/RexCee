@@ -1,0 +1,298 @@
+// RexCee-Setup.exe: puts RexCee into the user's own folder of programs, without an administrator, and takes it away again. It
+// carries the two programs in itself (`rexcee_pack windows` puts them there).
+//
+//     RexCee-Setup.exe [--quiet] [--to FOLDER]     install, or update what is there
+//     uninstall.exe --uninstall [--quiet]          a copy of this program, in the folder of RexCee
+
+import rex_wire;
+
+const UNINSTALLER: StringView<static> = "uninstall.exe";
+const FILES: [StringView<static>; 3] = ["rexcee.exe", "rexcee_app.exe", "uninstall.exe"];
+const PROGRAM_KEY: StringView<static> = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\RexCee";
+const ENVIRONMENT_KEY: StringView<static> = "Environment";
+const HOME: StringView<static> = "https://github.com/CeeSafe/RexCee";
+/// What the packer gave them for numbers.
+const VERSION_NUMBER: u32 = 100;
+const COMMAND_NUMBER: u32 = 101;
+const APP_NUMBER: u32 = 102;
+
+fn folderOf(variable: StringView) -> Result<StringView<static>, String> {
+    let value = Environment.variable(variable) ?? "";
+    return if (value.length > 0) Ok(value) else Err(String.format($"{variable} is not known"));
+}
+
+fn shortcutPath() -> Result<String, String> {
+    let data = folderOf("APPDATA")?;
+    return Ok(String.format($"{data}\\Microsoft\\Windows\\Start Menu\\Programs\\RexCee.lnk"));
+}
+
+/// Puts the folder in the user's Path, or takes it out. A Path that cannot be read is left as it is.
+fn changePath(folder: StringView, has: bool) -> bool {
+    var path = String.create();
+    var expands = true;
+    match (settingOf(ENVIRONMENT_KEY, "Path")) {
+        Setting.Text(text, how) => {
+            path = text;
+            expands = how;
+        }
+        Setting.Missing => {}
+        Setting.Unreadable => { return false; }
+    }
+    let new = (if (has) withFolder(path.view(), folder) else withoutFolder(path.view(), folder)) ?? { return true; };
+    if (!setSetting(ENVIRONMENT_KEY, "Path", new.view(), expands)) { return false; }
+    tellEnvironment();
+    return true;
+}
+
+/// What the system's list of programs shows, and what it runs to remove this one.
+fn enlist(folder: StringView, version: StringView, bytes: usize) -> bool {
+    let texts = [
+        "DisplayName", "RexCee", "DisplayVersion", version, "Publisher", "CeeSafe", "InstallLocation", folder, "URLInfoAbout",
+        HOME,
+    ];
+    for (i in 0..texts.length / 2) {
+        if (!setSetting(PROGRAM_KEY, texts[i * 2], texts[i * 2 + 1], false)) { return false; }
+    }
+    let icon = String.format($"{folder}\\rexcee_app.exe");
+    let remove = String.format($"\"{folder}\\{UNINSTALLER}\" --uninstall");
+    let quiet = String.format($"{remove} --quiet");
+    return setSetting(PROGRAM_KEY, "DisplayIcon", icon.view(), false) &&
+        setSetting(PROGRAM_KEY, "UninstallString", remove.view(), false) &&
+        setSetting(PROGRAM_KEY, "QuietUninstallString", quiet.view(), false) &&
+        setNumber(PROGRAM_KEY, "EstimatedSize", truncate<u32>(bytes / 1024)) && setNumber(PROGRAM_KEY, "NoModify", 1) &&
+        setNumber(PROGRAM_KEY, "NoRepair", 1);
+}
+
+fn bytesOf(path: StringView) -> Vector<u8>? {
+    var file = File.open(path).ok() ?? { return null; };
+    var out = Vector<u8>.create();
+    var buffer = [0u8; 65536];
+    loop {
+        let count = file.read(mut buffer[..]).ok() ?? { return null; };
+        if (count == 0) { return Some(out); }
+        out.extend(buffer[..count]);
+    }
+}
+
+fn versionText() -> String {
+    let bytes = carried(VERSION_NUMBER) ?? Vector<u8>.create();
+    return String.from(StringView.fromUtf8(bytes[..]) ?? "");
+}
+
+/// Where it is installed, or "".
+fn installedAt() -> String => match (settingOf(PROGRAM_KEY, "InstallLocation")) {
+    Setting.Text(folder, _) => folder,
+    _ => String.create(),
+};
+
+/// What the user is told after it, or "".
+fn install(folder: StringView) -> Result<String, String> {
+    let damaged = String.from("this installer carries no programs; fetch it again");
+    let (command, app) = (carried(COMMAND_NUMBER), carried(APP_NUMBER));
+    let commandBytes = command ?? { return Err(damaged); };
+    let appBytes = app ?? { return Err(damaged); };
+    let own = Process.executable().ok() ?? { return Err(String.from("this program's place is not known")); };
+    let self = bytesOf(own.view()) ?? { return Err(String.from("this program cannot be read")); };
+    if (!makeFolder(folder)) { return Err(String.format($"{folder} cannot be made")); }
+    sweep(folder);
+    var told = String.create();
+    let first = place(folder, "rexcee.exe", commandBytes[..])?;
+    let second = place(folder, "rexcee_app.exe", appBytes[..])?;
+    place(folder, UNINSTALLER, self[..])?;
+    if (first || second) {
+        told.append(
+            "RexCee was running and still is, with its sessions. The new version is used once it is started anew.\n\n",
+        );
+    }
+    let bytes = commandBytes.length + appBytes.length + self.length;
+    if (!enlist(folder, versionText().view(), bytes)) { return Err(String.from("the registry cannot be written")); }
+    let program = String.format($"{folder}\\rexcee_app.exe");
+    let home = Environment.variable("USERPROFILE") ?? "";
+    if (!makeShortcut(shortcutPath()?.view(), program.view(), home, "Terminals that stay")) {
+        told.append("The Start menu has no entry: that could not be made.\n\n");
+    }
+    if (!changePath(folder, true)) {
+        told.append("Your Path could not be changed, so terminals do not find the command rexcee.\n\n");
+    }
+    return Ok(told);
+}
+
+/// Ends the server and waits until none of our programs runs.
+fn endAll(folder: StringView) -> bool {
+    if (!runs(folder)) { return true; }
+    let _ = startApart([String.format($"{folder}\\rexcee.exe"), String.from("server"), String.from("stop")][..]);
+    for (_ in 0..50) {
+        Thread.sleep(100);
+        if (!runs(folder)) { return true; }
+    }
+    return false;
+}
+
+fn lastPlace() -> String? {
+    let rooms = Environment.variable("TEMP") ?? { return null; };
+    let id = Process.id();
+    // With a space, so that it is quoted, whatever else the folder's name has in it.
+    return Some(String.format($"{rooms}\\rexcee uninstall {id}.exe"));
+}
+
+/// Moves this program out of the folder, since it cannot remove itself while it runs.
+fn leave(folder: StringView) {
+    let own = Process.executable().ok() ?? { return; };
+    let path = String.format($"{folder}\\{UNINSTALLER}");
+    if (!own.view().equalsIgnoreAsciiCase(path.view())) {
+        let _ = File.remove(path.view());
+        return;
+    }
+    if (lastPlace() is Some(last)) { let _ = File.rename(path.view(), last.view()); }
+}
+
+/// Has this program removed a moment after it ended, from where `leave` moved it. So it is the last to be done: a message may
+/// stay open for long.
+fn removeSelf() {
+    let last = lastPlace() ?? { return; };
+    if (!isThere(last.view())) { return; }
+    var words = Vector<String>.create();
+    for (word in [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "ping",
+        "-n",
+        "4",
+        "127.0.0.1",
+        ">nul",
+        "&",
+        "del",
+    ]) { words.push(String.from(word)); }
+    words.push(last.clone());
+    let _ = startApart(words[..]);
+}
+
+fn uninstall(folder: StringView) -> Result<String, String> {
+    if (!endAll(folder)) {
+        return Err(String.from("RexCee is still open. Close its window, then remove it once more."));
+    }
+    sweep(folder);
+    for (name in ["rexcee.exe", "rexcee_app.exe"]) {
+        let path = String.format($"{folder}\\{name}");
+        if (isThere(path.view()) && File.remove(path.view()).isErr()) {
+            return Err(String.format($"{path} cannot be removed"));
+        }
+    }
+    var told = String.create();
+    if (!changePath(folder, false)) { told.append("Your Path could not be changed and still names its folder.\n\n"); }
+    let shortcut = shortcutPath()?;
+    if (isThere(shortcut.view())) { let _ = File.remove(shortcut.view()); }
+    if (!removeSettings(PROGRAM_KEY)) { told.append("The system's list of programs still has it.\n\n"); }
+    leave(folder);
+    // Only when nothing else is in it.
+    let _ = Directory.remove(folder);
+    return Ok(told);
+}
+
+/// What the program was asked for.
+struct Wish {
+    removes: bool;
+    quiet: bool;
+    folder: String;
+}
+
+fn wishOf(words: Slice<String>) -> Wish? {
+    var wish = Wish { removes: false, quiet: false, folder: String.create() };
+    var i: usize = 0;
+    while (i < words.length) {
+        match (words[i].view()) {
+            "--uninstall" => { wish.removes = true; }
+            "--quiet" => { wish.quiet = true; }
+            "--to" => {
+                i += 1;
+                if (i >= words.length) { return null; }
+                wish.folder = words[i].clone();
+                while (wish.folder.view().endsWith("\\")) {
+                    wish.folder = String.from(wish.folder.view()[..wish.folder.length - 1]);
+                }
+                // A whole path, and no folder that would have to be guessed in the Path.
+                let bytes = wish.folder.view().bytes();
+                if (bytes.length < 4 || bytes[1] != ':' || bytes[2] != '\\') { return null; }
+                for (b in bytes) { if (b == ';' || b == '"' || b == '/') { return null; } }
+            }
+            _ => { return null; }
+        }
+        i += 1;
+    }
+    return Some(wish);
+}
+
+fn say(wish: borrow Wish, text: StringView, what: Asking) -> bool {
+    if (!wish.quiet) { return askUser("RexCee", text, what); }
+    if (what != Asking.Choosing && text.length > 0) { Console.writeErrorLine(text); }
+    return true;
+}
+
+fn act(wish: borrow Wish) -> Result<bool, String> {
+    let before = installedAt();
+    if (wish.removes) {
+        if (before.length == 0) { return Err(String.from("RexCee is not installed.")); }
+        let question = "Remove RexCee?\n\nSessions that still run end. Your configuration stays.";
+        if (!say(wish, question, Asking.Choosing)) { return Ok(false); }
+        let told = uninstall(before.view())?;
+        say(wish, String.format($"{told}RexCee is removed.").view(), Asking.Telling);
+        removeSelf();
+        return Ok(true);
+    }
+    var folder = wish.folder.clone();
+    if (folder.length == 0 && before.length > 0) { folder = before.clone(); }
+    if (folder.length == 0) {
+        let local = folderOf("LOCALAPPDATA")?;
+        folder = String.format($"{local}\\Programs\\RexCee");
+    }
+    if (before.length > 0 && !before.view().equalsIgnoreAsciiCase(folder.view())) {
+        return Err(String.format($"RexCee is installed in {before}. Remove it there first."));
+    }
+    let version = versionText();
+    let verb: StringView = if (before.length > 0) "Update" else "Install";
+    let question = String.format(
+        $"{verb} RexCee {version}?\n\nIt is for you alone, in\n{folder}\n\nIt gets an entry in the Start menu, and its command rexcee works in new terminals.",
+    );
+    if (!say(wish, question.view(), Asking.Choosing)) { return Ok(false); }
+    let told = install(folder.view())?;
+    if (wish.quiet) {
+        say(wish, told.view(), Asking.Telling);
+        return Ok(true);
+    }
+    if (say(wish, String.format($"{told}RexCee {version} is installed. Open it now?").view(), Asking.Choosing)) {
+        // Its terminals are to find the command too: what this program started with does not have it yet.
+        let path = Environment.variable("PATH") ?? "";
+        if (withFolder(path, folder.view()) is Some(new)) { let _ = Environment.setVariable("PATH", new.view()); }
+        let _ = startApart([String.format($"{folder}\\rexcee_app.exe")][..]);
+    }
+    return Ok(true);
+}
+
+fn main() -> i32 {
+    var words = Vector<String>.create();
+    var i: usize = 1;
+    while (Process.argument(i) is Some(word)) {
+        words.push(String.from(word));
+        i += 1;
+    }
+    if (!onWindows()) {
+        Console.writeErrorLine("rexcee_setup: this is for Windows");
+        return 1;
+    }
+    let wish = wishOf(words[..]) ?? {
+        let help = "RexCee-Setup.exe [--quiet] [--to FOLDER]\nuninstall.exe --uninstall [--quiet]";
+        var quiet = false;
+        for (j in 0..words.length) { if (words[j].view() == "--quiet") { quiet = true; } }
+        // Nobody may be there to close a message.
+        if (quiet) { Console.writeErrorLine(help); } else { askUser("RexCee", help, Asking.Failing); }
+        return 2;
+    };
+    return match (act(wish)) {
+        Ok(_) => 0,
+        Err(why) => {
+            say(wish, why.view(), Asking.Failing);
+            1
+        }
+    };
+}

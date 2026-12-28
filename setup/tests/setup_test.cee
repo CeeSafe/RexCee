@@ -1,0 +1,44 @@
+const OURS: StringView<static> = "C:\\Users\\a b\\Programs\\RexCee";
+
+@test
+fn theFolderIsAddedOnce() -> Result<void, TestFailure> {
+    let one = withFolder("%X%\\bin;C:\\tools", OURS) ?? String.create();
+    Check.equalText("%X%\\bin;C:\\tools;C:\\Users\\a b\\Programs\\RexCee", one.view())?;
+    Check.isTrue(withFolder(one.view(), OURS).isNull(), "not twice")?;
+    Check.isTrue(withFolder("c:\\users\\A B\\programs\\rexcee\\;D:\\", OURS).isNull(), "nor written otherwise")?;
+    Check.isTrue(withFolder("\"C:\\Users\\a b\\Programs\\RexCee\"", OURS).isNull(), "nor quoted")?;
+    Check.equalText("C:\\x;C:\\Users\\a b\\Programs\\RexCee", (withFolder("C:\\x;", OURS) ?? String.create()).view())?;
+    return Check.equalText(OURS, (withFolder("", OURS) ?? String.create()).view());
+}
+
+@test
+fn theRestOfThePathStays() -> Result<void, TestFailure> {
+    let before = "C:\\x;;%Y%;";
+    let with = withFolder(before, OURS) ?? String.create();
+    Check.equalText("C:\\x;;%Y%", (withoutFolder(with.view(), OURS) ?? String.create()).view())?;
+    Check.isTrue(withoutFolder(before, OURS).isNull(), "nothing to take out")?;
+    let only = withoutFolder(OURS, OURS) ?? String.from("?");
+    return Check.equalText("", only.view());
+}
+
+@test
+fn onlyOwnFilesAreLeftOvers() -> Result<void, TestFailure> {
+    for (name in ["rexcee.exe.new", "rexcee_app.exe.old-12", "uninstall.exe.old-1"]) { Check.isTrue(isLeft(name), name)?; }
+    for (name in ["rexcee.exe", "notes.old-1", "rexcee.exe.txt", ""]) { Check.isTrue(!isLeft(name), name)?; }
+    return Ok();
+}
+
+fn wish(words: Slice<StringView>) -> Wish? {
+    var all = Vector<String>.create();
+    for (word in words) { all.push(String.from(word)); }
+    return wishOf(all[..]);
+}
+
+@test
+fn theWordsAreUnderstood() -> Result<void, TestFailure> {
+    let one = wish(["--quiet", "--to", "D:\\a b\\"][..]) ?? { return Check.isTrue(false, "a folder"); };
+    Check.isTrue(one.quiet && !one.removes, "quietly")?;
+    Check.equalText("D:\\a b", one.folder.view())?;
+    for (bad in ["here", "D:", "D:\\", "D:\\a;b", "\\\\server\\x"]) { Check.isTrue(wish(["--to", bad][..]).isNull(), bad)?; }
+    return Check.isTrue(wish(["--to"][..]).isNull() && wish(["/S"][..]).isNull(), "others are refused");
+}

@@ -246,3 +246,26 @@ Microsoft's sshd ends all that a login started when the login ends. Its job lets
 
 Wanted: a choice in `ChildOptions` for a program that is to outlive this one.
 Instead: `windowsStartFree` in wire/src/windows.cee.
+
+## 28. A window on Windows has no icon of its own
+
+The runtime gives each window the system's icon for any program (`IDI_APPLICATION`), also when the program carries one. `Window` has no
+way to set it.
+
+Wanted: the program's first icon, if it has one.
+Instead: `showOwnIcon` in wire/src/windows.cee.
+
+## 29. A program for Windows cannot be given an icon, a version or a manifest
+
+`ceesafec build` takes `.c` files but no `.res`, and the manifest has no keys for what a Windows program says of itself. `--cc` takes one
+program without arguments, so libraries for a cross-build cannot be added either. ceeui-pack does not make anything for Windows.
+
+Wanted: `icon`, `version` and `resources` under `[target.windows]`, and a `--link-arg`.
+Instead: the package `pack` writes a `.res` and a script around `zig cc` that adds it.
+
+## 30. The registry, shortcuts and message boxes
+
+lib/std has none of them, and an installer needs all three.
+
+Wanted: a library of CeeSafe's for the registry and shell links.
+Instead: `settingOf`, `setSetting`, `makeShortcut` and `askUser` in wire/src/windows.cee.

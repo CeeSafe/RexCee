@@ -1,0 +1,73 @@
+// The files in the folder of RexCee. Windows does not let a program that runs be written over or removed, but it can be renamed:
+// so an update leaves the server that runs, and its sessions, alone. The next one to start is the new one.
+
+/// `File.status` is not there on Windows (CEESAFE_FINDINGS.md, 18).
+fn isThere(path: StringView) -> bool => match (File.kind(path)) { Ok(kind) => kind.isSome(), Err(_) => true };
+
+fn write(path: StringView, bytes: Slice<u8>) -> Result<void, String> {
+    let failed = String.format($"{path} cannot be written");
+    var file = File.create(path).ok() ?? { return Err(failed); };
+    return if (file.write(bytes).isOk()) Ok() else Err(failed);
+}
+
+/// Puts a file in its place. True when the one before still runs, and was put aside.
+fn place(folder: StringView, name: StringView, bytes: Slice<u8>) -> Result<bool, String> {
+    let path = String.format($"{folder}\\{name}");
+    let new = String.format($"{path}.new");
+    write(new.view(), bytes)?;
+    var aside = false;
+    if (isThere(path.view()) && File.remove(path.view()).isErr()) {
+        let id = Process.id();
+        let old = String.format($"{path}.old-{id}");
+        if (File.rename(path.view(), old.view()).isErr()) {
+            let _ = File.remove(new.view());
+            return Err(String.format($"{path} is in use and cannot be replaced"));
+        }
+        aside = true;
+    }
+    if (File.rename(new.view(), path.view()).isErr()) { return Err(String.format($"{path} cannot be written")); }
+    return Ok(aside);
+}
+
+/// Whether a name is one that was put aside, or that an installation left when it was cut off.
+fn isLeft(name: StringView) -> bool {
+    for (own in FILES) {
+        if (name.length <= own.length || !name.startsWith(own)) { continue; }
+        let rest = name[own.length..];
+        if (rest == ".new" || rest.startsWith(".old-")) { return true; }
+    }
+    return false;
+}
+
+/// Removes what was put aside, as far as it does not run any more.
+fn sweep(folder: StringView) {
+    let Ok(names) = Directory.list(folder) else { return; };
+    for (i in 0..names.length) {
+        if (!isLeft(names[i].view())) { continue; }
+        let name = names[i].view();
+        let _ = File.remove(String.format($"{folder}\\{name}").view());
+    }
+}
+
+/// Whether a program of the folder runs, one that was put aside too: only then it cannot be written to.
+fn runs(folder: StringView) -> bool {
+    let Ok(names) = Directory.list(folder) else { return false; };
+    for (i in 0..names.length) {
+        let name = names[i].view();
+        // This program is the uninstaller itself.
+        if (name.startsWith(UNINSTALLER) || !(name == FILES[0] || name == FILES[1] || isLeft(name))) { continue; }
+        let path = String.format($"{folder}\\{name}");
+        if (File.openWith(path.view(), OpenOptions.of().read().write()).isErr()) { return true; }
+    }
+    return false;
+}
+
+/// Makes a folder, and those it is in.
+fn makeFolder(path: StringView) -> bool {
+    if (isThere(path)) { return true; }
+    let bytes = path.bytes();
+    var end = path.length;
+    while (end > 0 && bytes[end - 1] != '\\') { end -= 1; }
+    if (end > 3 && !makeFolder(path[..end - 1])) { return false; }
+    return Directory.create(path).isOk();
+}

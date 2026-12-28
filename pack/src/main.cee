@@ -2,6 +2,7 @@
 // ceeui-pack makes a Mac's app too, but one without an icon, without addresses and with one program (CEESAFE_FINDINGS.md, 21).
 //
 //     rexcee_pack [--identity NAME]    the identity to sign with; without one it is signed for this Mac alone
+//     rexcee_pack windows              out/windows/RexCee-Setup.exe instead, on any computer that has zig
 
 const APP: StringView<static> = "out/RexCee.app";
 const IDENTIFIER: StringView<static> = "io.github.ceesafe.rexcee";
@@ -20,16 +21,15 @@ fn write(path: StringView, bytes: Slice<u8>) -> Result<void, String> {
     return if (file.write(bytes).isOk()) Ok() else Err(String.format($"{path} cannot be written"));
 }
 
-fn textOf(path: StringView) -> String? {
+fn bytesOf(path: StringView) -> Vector<u8>? {
     var file = File.open(path).ok() ?? { return null; };
     var bytes = Vector<u8>.create();
     var buffer = [0u8; 4096];
     loop {
         let count = file.read(mut buffer[..]).ok() ?? { return null; };
-        if (count == 0) { break; }
+        if (count == 0) { return Some(bytes); }
         bytes.extend(buffer[..count]);
     }
-    return Some(String.from(StringView.fromUtf8(bytes[..]) ?? { return null; }));
 }
 
 /// The version that the app's manifest names.
@@ -41,6 +41,15 @@ fn versionOf(manifest: StringView) -> String? {
         return Some(String.from((quotedText.right.splitOnce("\"") ?? { return null; }).left));
     }
     return null;
+}
+
+fn appVersion() -> Result<String, String> {
+    let wrong = String.from("this is to be run in RexCee's folder `pack`");
+    let manifest = bytesOf("../app/ceesafe.toml") ?? { return Err(wrong); };
+    let version = versionOf(
+        StringView.fromUtf8(manifest[..]) ?? "",
+    ) ?? { return Err(String.from("the app has no version")); };
+    return Ok(version);
 }
 
 fn infoFor(version: StringView) -> String => String.format(
@@ -83,10 +92,7 @@ fn build(folder: StringView, program: StringView) -> Result<void, String> {
 }
 
 fn pack(identity: StringView) -> Result<void, String> {
-    let manifest = textOf("../app/ceesafe.toml") ?? {
-        return Err(String.from("this is to be run in RexCee's folder `pack`"));
-    };
-    let version = versionOf(manifest.view()) ?? { return Err(String.from("the app has no version")); };
+    let version = appVersion()?;
     let programs = String.format($"{APP}/Contents/MacOS");
     let resources = String.format($"{APP}/Contents/Resources");
     run("rm", ["-rf", APP][..])?;
@@ -110,10 +116,18 @@ fn pack(identity: StringView) -> Result<void, String> {
 
 fn main() -> i32 {
     var identity = String.create();
+    if (Process.argument(1) == Some("windows") && Process.argument(2).isNull()) {
+        if (packWindows() is Err(why)) {
+            Console.writeErrorLine($"rexcee_pack: {why}");
+            return 1;
+        }
+        Console.writeLine($"{WINDOWS}/RexCee-Setup.exe");
+        return 0;
+    }
     if (Process.argument(1) is Some(first)) {
         let name = Process.argument(2) ?? "";
         if (first != "--identity" || name.length == 0) {
-            Console.writeErrorLine("rexcee_pack [--identity NAME]");
+            Console.writeErrorLine("rexcee_pack [--identity NAME] | windows");
             return 2;
         }
         identity = String.from(name);

@@ -1,0 +1,41 @@
+// RexCee-Setup.exe for 64-bit Windows, from a computer that has zig: that brings a C compiler and the system's libraries.
+
+const WINDOWS: StringView<static> = "out/windows";
+const LIBRARIES: StringView<static> =
+    "-lws2_32 -lbcrypt -luser32 -lgdi32 -lshell32 -lole32 -luuid -lcomdlg32 -limm32 -ldwmapi -lwinmm -ladvapi32 -luserenv -lsecur32 -lcrypt32 -ldxgi -ld3d11 -ld3dcompiler_47 -loleaut32";
+
+/// Builds a package into a program that carries the resources.
+fn buildWindows(folder: StringView, program: StringView, windowed: bool, resources: Slice<u8>) -> Result<void, String> {
+    let kept = String.format($"{WINDOWS}/{program}.res");
+    write(kept.view(), resources)?;
+    // ceesafec takes one program for `--cc`, and has no way to add a file of resources (CEESAFE_FINDINGS.md, 29).
+    let system: StringView = if (windowed) "-Wl,--subsystem,windows" else "";
+    let compiler = String.format($"{WINDOWS}/{program}-cc");
+    let script = String.format(
+        $"#!/bin/sh\nexec zig cc -target x86_64-windows-gnu \"$@\" \"$\{0%-cc\}.res\" {system} {LIBRARIES}\n",
+    );
+    write(compiler.view(), script.view().bytes())?;
+    run("chmod", ["+x", compiler.view()][..])?;
+    let line = String.format(
+        $"here=$PWD && cd '../{folder}' && ceesafec build --target windows --arch x86_64 --cc \"$here/{compiler}\" -o \"$here/{WINDOWS}/{program}.exe\"",
+    );
+    return run("sh", ["-c", line.view()][..]);
+}
+
+fn packWindows() -> Result<void, String> {
+    let version = appVersion()?;
+    run("rm", ["-rf", WINDOWS][..])?;
+    run("mkdir", ["-p", WINDOWS][..])?;
+    buildWindows("cli", "rexcee", false, resourcesFor("rexcee", "RexCee's command line", version.view())[..])?;
+    buildWindows("app", "rexcee_app", true, resourcesFor("rexcee_app", "RexCee", version.view())[..])?;
+    var all = resourcesFor("RexCee-Setup", "RexCee Setup", version.view());
+    putEntry(mut all, DATA, 100, version.view().bytes());
+    let programs = ["rexcee", "rexcee_app"];
+    for (i in 0..programs.length) {
+        let name = programs[i];
+        let path = String.format($"{WINDOWS}/{name}.exe");
+        let bytes = bytesOf(path.view()) ?? { return Err(String.format($"{path} cannot be read")); };
+        putEntry(mut all, DATA, 101 + i, bytes[..]);
+    }
+    return buildWindows("setup", "RexCee-Setup", true, all[..]);
+}
