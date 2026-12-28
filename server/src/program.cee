@@ -1,5 +1,6 @@
 // How programs are started in blocks: by the user's shell, with an environment of their own.
 
+import json;
 import rex_wire;
 
 /// `cfg` is for conditions of statements alone.
@@ -107,4 +108,42 @@ fn environmentFor(block: u64, socket: StringView, folder: StringView) -> Vector<
     out.push(String.format($"REXCEE_BLOCK={block}"));
     out.push(String.format($"REXCEE_SOCKET={socket}"));
     return out;
+}
+
+/// The file of a program: a path as it is, seen from `folder`, or a name that is looked for in PATH. On Windows the system
+/// finds it.
+fn programAt(name: StringView, folder: StringView) -> String? {
+    if (onWindows()) { return Some(String.from(name)); }
+    if (name.contains("/")) {
+        let path = if (name.startsWith("/")) String.from(name) else String.format($"{folder}/{name}");
+        return if ((File.kind(path.view()).ok() ?? null) == Some(PathKind.File)) Some(path) else null;
+    }
+    if (name.length == 0) { return null; }
+    for (place in (Environment.variable("PATH") ?? "/usr/bin:/bin").split(":")) {
+        let path = String.format($"{place}/{name}");
+        if (place.length > 0 && (File.kind(path.view()).ok() ?? null) == Some(PathKind.File)) { return Some(path); }
+    }
+    return null;
+}
+
+/// Adds variables, each `NAME=value`, in place of those of the same name. False for one that is none, or that tells a block
+/// who it is.
+fn addVariables(given: borrow JsonValue, out: borrow mut Vector<String>) -> bool {
+    let all = given.asArray() ?? { return false; };
+    for (i in 0..all.length) {
+        let one = all[i].asStr() ?? { return false; };
+        let at = one.indexOf("=") ?? { return false; };
+        if (at == 0 || one.contains("\0") || one.startsWith("REXCEE_BLOCK=") || one.startsWith("REXCEE_SOCKET=")) {
+            return false;
+        }
+        var k: usize = 0;
+        while (k < out.length) {
+            let had = out[k].view();
+            let same = if (onWindows()) had.length > at && had[..at + 1].equalsIgnoreAsciiCase(one[..at + 1])
+                else had.startsWith(one[..at + 1]);
+            if (same) { let _ = out.remove(k); } else { k += 1; }
+        }
+        out.push(String.from(one));
+    }
+    return true;
 }

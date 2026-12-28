@@ -1,0 +1,134 @@
+// What a block shows as a page of HTML, from the text with colours that the server gives.
+
+import rex_config;
+
+/// How the signs that follow look: all that the server's text sets.
+@derive(Equal)
+struct Dress {
+    fore: u32?;
+    back: u32?;
+    bold: bool;
+    dim: bool;
+    italic: bool;
+    under: bool;
+    inverse: bool;
+    hidden: bool;
+    struck: bool;
+
+    fn plain() -> Dress => Dress {
+        fore: null, back: null, bold: false, dim: false, italic: false, under: false, inverse: false, hidden: false, struck: false,
+    };
+}
+
+/// One of the 256 colours, 0xRRGGBB: the theme's 16, a cube of 6 by 6 by 6, and 24 greys.
+fn numberedColor(colors: borrow Colors, number: u32) -> u32 {
+    if (number < 16) { return colors.numbered[number as usize] >> 8; }
+    if (number >= 232) {
+        let grey = 8 + (number - 232) * 10;
+        return grey << 16 | grey << 8 | grey;
+    }
+    let steps = [0u32, 95, 135, 175, 215, 255];
+    let n = (number - 16) as usize;
+    return steps[n / 36 % 6] << 16 | steps[n / 6 % 6] << 8 | steps[n % 6];
+}
+
+/// Takes the numbers between `ESC [` and `m`.
+fn takeDress(numbers: StringView, colors: borrow Colors, dress: borrow mut Dress) {
+    var all = Vector<u32>.create();
+    for (one in numbers.split(";")) { all.push(one.parseInt<u32>() ?? 0); }
+    var i: usize = 0;
+    while (i < all.length) {
+        let n = all[i];
+        match (n) {
+            0 => { dress = Dress.plain(); }
+            1 => { dress.bold = true; }
+            2 => { dress.dim = true; }
+            3 => { dress.italic = true; }
+            4 => { dress.under = true; }
+            7 => { dress.inverse = true; }
+            8 => { dress.hidden = true; }
+            9 => { dress.struck = true; }
+            _ => {}
+        }
+        if (n == 38 || n == 48) {
+            var color: u32? = null;
+            if (i + 2 < all.length && all[i + 1] == 5) {
+                color = Some(numberedColor(colors, all[i + 2].min(255)));
+                i += 2;
+            } else if (i + 4 < all.length && all[i + 1] == 2) {
+                color = Some(all[i + 2].min(255) << 16 | all[i + 3].min(255) << 8 | all[i + 4].min(255));
+                i += 4;
+            }
+            if (n == 38) { dress.fore = color; } else { dress.back = color; }
+        }
+        i += 1;
+    }
+}
+
+fn styleOf(dress: Dress, colors: borrow Colors) -> String {
+    var out = String.create();
+    var fore = dress.fore;
+    var back = dress.back;
+    if (dress.inverse) {
+        fore = Some(dress.back ?? colors.paper >> 8);
+        back = Some(dress.fore ?? colors.ink >> 8);
+    }
+    if (fore is Some(c)) { out.append(String.format($"color:#{c:06x};").view()); }
+    if (back is Some(c)) { out.append(String.format($"background:#{c:06x};").view()); }
+    if (dress.bold) { out.append("font-weight:bold;"); }
+    if (dress.dim) { out.append("opacity:.6;"); }
+    if (dress.italic) { out.append("font-style:italic;"); }
+    if (dress.under && dress.struck) {
+        out.append("text-decoration:underline line-through;");
+    } else if (dress.under || dress.struck) {
+        out.append(if (dress.under) "text-decoration:underline;" else "text-decoration:line-through;");
+    }
+    if (dress.hidden) { out.append("visibility:hidden;"); }
+    return out;
+}
+
+public fn htmlOf(text: StringView, colors: borrow Colors) -> String {
+    let (paper, ink) = (colors.paper >> 8, colors.ink >> 8);
+    var out = String.format(
+        $"<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>RexCee</title></head>\n<body style=\"background:#{paper:06x};color:#{ink:06x}\">\n<pre style=\"font-family:ui-monospace,Menlo,Consolas,monospace\">",
+    );
+    var dress = Dress.plain();
+    var opened = false;
+    var rest = text;
+    loop {
+        let at = rest.indexOf("\u{1B}[") ?? rest.length;
+        addEscaped(rest[..at], mut out);
+        if (at == rest.length) { break; }
+        rest = rest[at + 2..];
+        var end: usize = 0;
+        while (end < rest.length && (rest.bytes()[end] < 0x40 || rest.bytes()[end] > 0x7E)) { end += 1; }
+        if (end == rest.length) { break; }
+        if (rest.bytes()[end] == 'm') {
+            takeDress(rest[..end], colors, mut dress);
+            if (opened) { out.append("</span>"); }
+            opened = dress != Dress.plain();
+            if (opened) {
+                let style = styleOf(dress, colors);
+                out.append(String.format($"<span style=\"{style}\">").view());
+            }
+        }
+        rest = rest[end + 1..];
+    }
+    if (opened) { out.append("</span>"); }
+    out.append("</pre>\n</body></html>\n");
+    return out;
+}
+
+fn addEscaped(text: StringView, out: borrow mut String) {
+    for (c in text.chars()) {
+        if (c.value == '<') {
+            out.append("&lt;");
+        } else if (c.value == '>') {
+            out.append("&gt;");
+        } else if (c.value == '&') {
+            out.append("&amp;");
+        } else if (c.value != '\r') {
+            out.appendChar(c.value);
+        }
+    }
+}

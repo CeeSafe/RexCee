@@ -20,7 +20,7 @@ refused, and `state.watch` first gives `{"event": "limit"}`.
 A request is `{"id", "method", "params"}`; its answer `{"id", "result"}` or `{"id", "error": "text"}`. Without being asked the
 server sends `{"event": "state", "state"}` to those who watch, and `{"event": "size", "block", "columns", "rows"}` to those who
 show the block. Those who watch also get `{"event": "notice", "block", "title", "text"}` for what a program tells its user (OSC 9
-and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A size comes before the output that was written for it.
+and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A window may be told `{"event": "open", "address"}`. A size comes before the output that was written for it.
 
 `way` is `left`, `right`, `up` or `down`. `ratio` is the first part's share, 0.5 if left out.
 
@@ -31,13 +31,15 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A size 
 | config.reload | | the server reads the configuration again, and those who watch get `{"event": "config"}` |
 | state.undo | | block: the first of what was closed last with `undo` and is back |
 | client.show | session (that the user has before them, or 0), commands (a list of names) | |
-| client.list | | the clients that gave commands: client, session, commands |
-| client.do | name | the client used last is told to do it |
+| client.list | all | the clients that gave commands, or all: client, session, commands, shows (blocks), idle (seconds since it was used), limited, asks (it is the one that asks) |
+| client.do | name, client | that client, else the one used last, is told to do it |
+| client.open | address, client | that window, else the one used last, is told to open an address or a file's whole path. For another computer it opens addresses alone, `http`, `https` and `mailto`, and asks its user first |
 | client.limit | | from now on this connection may only watch, for as long as it lasts |
 | state.get | | the state |
 | state.watch | | the state as an event, now and with each change |
 | session.create | name, window (its name), and *start* | session, window, block |
 | session.rename, session.close | session; name | |
+| session.wait, window.wait | session, or window; for (milliseconds) | nothing, once it is gone; `late` when `for` was over first |
 | session.move | session, place (from 0, among the sessions) | |
 | window.create | session, name, focus, and *start* | session, window, block |
 | window.rename, window.focus, window.close, window.balance | window; name | |
@@ -57,7 +59,8 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A size 
 | block.widen | block, way, amount (0.05) | |
 | block.rename, block.close | block; name | |
 | block.write | block, text | |
-| block.capture | block | text, with the rows that scrolled away |
+| block.capture | block, format | text, with the rows that scrolled away, a line for each that a program wrote; with the format `ansi` with its colours, but for a program that fills the screen |
+| block.status | block | columns, rows, kept (rows, with the past), seconds, fills (whether its program fills the screen), shown (by how many clients) |
 | block.wait | block; text, or quiet (milliseconds); for (milliseconds) | its exit status, once it ended; with text or quiet nothing, once it shows the text or wrote nothing for so long; `late` when `for` was over first |
 | block.show, block.hide | block | show sends what is on it, then its output |
 | block.size | block, columns, rows | |
@@ -68,7 +71,10 @@ and `block.close` the window's other blocks. Those who show a block that was cle
 something that no user had before them, and `alert`, when it rang the bell or told something then.
 
 *start*: `command` (a list of texts; else the login shell), `folder`, `label`, `keep` (whether the block stays when the program
-ended).
+ended), `env` (a list of `NAME=value`), `shell` (that starts it; `none` for the program alone).
+
+The server writes what it did into `<socket>.log`: when it started and stopped, clients and blocks by their numbers, and why a program did
+not start. What is typed, written or run is not in it. A log of more than 1 MiB begins anew at the next start.
 
 A block has one size, the one asked for last. The server's terminal answers a program's questions; a client drops its own
 terminal's answers, or the program would get two.

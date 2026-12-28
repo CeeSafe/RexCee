@@ -1,0 +1,42 @@
+// What the server did, a line each, in a file beside its socket. What is typed, what programs write and what they are called is
+// not in it.
+
+import rex_wire;
+
+/// A log that is longer when the server starts begins anew.
+const MOST_LOG: u64 = 1024 * 1024;
+
+public fn logPath(socket: StringView) -> String => String.format($"{socket}.log");
+
+struct Log {
+    file: File?;
+}
+
+impl Log {
+    fn none() -> Log => Log { file: null };
+
+    fn open(socket: StringView) -> Log {
+        let path = logPath(socket);
+        var length: u64 = 0;
+        if (File.open(path.view()) is Ok(old)) { length = old.length().ok() ?? 0; }
+        if (length > MOST_LOG) { let _ = File.remove(path.view()); }
+        let file = File.openAppend(path.view()).ok();
+        if (!onWindows()) { let _ = File.setPermissions(path.view(), 0o600); }
+        return Log { file: file };
+    }
+
+    fn write(borrow mut this, what: StringView) {
+        let file = borrow mut this.file ?? { return; };
+        var line = String.create();
+        if (Clock.now().utc() is Some(now)) {
+            line.append(
+                match (now.formatted("yyyy-MM-dd HH:mm:ss")) { Ok(text) => text, Err(_) => String.create() }.view(),
+            );
+        }
+        line.append(" ");
+        // A line stays one, whatever a client sends.
+        for (c in what.chars()) { line.appendChar(if (c.value < 0x20) ' ' as u32 else c.value); }
+        line.append("\n");
+        let _ = file.write(line.view().bytes());
+    }
+}

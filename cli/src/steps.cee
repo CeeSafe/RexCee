@@ -1,0 +1,79 @@
+// Several calls in one, `rexcee api -`: a list of {"method", "params"}. A text "$1.block" in the parameters is what the first
+// one's answer has as `block`.
+
+import json;
+import rex_model;
+import rex_wire;
+
+/// What a text like "$2.window" stands for; null for any other text. An error for a step or a field that is not there.
+fn meant(text: StringView, answers: Slice<JsonValue>) -> Result<JsonValue?, String> {
+    if (!text.startsWith("$")) { return Ok(null); }
+    let at = text.indexOf(".") ?? { return Ok(null); };
+    let number = text[1..at].parseInt<usize>() ?? { return Ok(null); };
+    let field = text[at + 1..];
+    if (number == 0 || number > answers.length) {
+        return Err(String.format($"{text}: there is no such step before this"));
+    }
+    let value = answers[number - 1].get(field) ?? { return Err(String.format($"{text}: its answer has no {field}")); };
+    return Ok(Some(value.clone()));
+}
+
+/// The parameters with what they refer to put in.
+public fn filled(value: borrow JsonValue, answers: Slice<JsonValue>) -> Result<JsonValue, String> {
+    if (value.asStr() is Some(text)) {
+        if (meant(text, answers)? is Some(found)) { return Ok(found); }
+        return Ok(value.clone());
+    }
+    if (value.asArray() is Some(all)) {
+        var out = JsonValue.array();
+        for (i in 0..all.length) { out.push(filled(all[i], answers)?); }
+        return Ok(out);
+    }
+    if (value.asObject() is Some(object)) {
+        var out = JsonValue.object();
+        for (i in 0..object.length()) { out.insert(object.keyAt(i), filled(object.valueAt(i), answers)?); }
+        return Ok(out);
+    }
+    return Ok(value.clone());
+}
+
+fn allInput() -> Vector<u8> {
+    var out = Vector<u8>.create();
+    var room = [0u8; 65536];
+    loop {
+        let count = Console.read(mut room[..]).ok() ?? 0;
+        if (count == 0) { return out; }
+        out.extend(room[..count]);
+    }
+}
+
+/// Does the steps of the input one after another, up to the first that is refused. Writes the answers as a list.
+fn performSteps(server: borrow mut Caller) -> Result<i32, String> {
+    let Ok(given) = Json.parse(allInput()[..]) else { return Err(text("the input is no JSON")); };
+    let steps = given.asArray() ?? { return Err(text("the input is no list of steps")); };
+    var answers = Vector<JsonValue>.create();
+    var wrong: String? = null;
+    for (i in 0..steps.length) {
+        let number = i + 1;
+        var params = JsonValue.object();
+        if (steps[i].get("params") is Some(own)) {
+            match (filled(own, answers[..])) {
+                Ok(whole) => { params = whole; }
+                Err(why) => {
+                    wrong = Some(String.format($"step {number}: {why}"));
+                    break;
+                }
+            }
+        }
+        match (server.call(textAt(steps[i], "method"), params)) {
+            Ok(answer) => { answers.push(answer); }
+            Err(why) => {
+                wrong = Some(String.format($"step {number}: {why}"));
+                break;
+            }
+        }
+    }
+    printJson(JsonValue.Array(answers));
+    if (wrong is Some(why)) { return Err(why); }
+    return Ok(0);
+}

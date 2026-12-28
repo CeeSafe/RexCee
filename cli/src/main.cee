@@ -44,6 +44,19 @@ fn main() -> i32 {
 
 fn named(name: StringView, value: StringView, help: StringView) -> Arg => Arg.named(name).valueName(value).help(help);
 fn target() -> Arg => named("block", "BLOCK", "The block, by its number or label; yours if left out").short('b');
+/// What says which block: itself, or the one with the focus of a window or a session.
+fn targets(command: borrow mut Command) -> Result<void, ArgError> {
+    command.option(target())?;
+    command.option(sessionOption())?;
+    return command.option(
+        named(
+            "window",
+            "WINDOW",
+            "The window, by its number or name; with --session also by its place, from 1",
+        ).short('w'),
+    );
+}
+
 fn sessionOption() -> Arg =>
     named("session", "SESSION", "The session, by its number or name; yours if left out").short('s');
 fn flagOf(name: StringView, help: StringView) -> Arg => Arg.named(name).flag().help(help);
@@ -55,6 +68,10 @@ fn starting(command: borrow mut Command) -> Result<void, ArgError> {
     command.option(named("folder", "DIR", "The folder to start in").short('c'))?;
     command.option(named("label", "LABEL", "The new block's label"))?;
     command.option(flagOf("keep-open", "Keep the block when its program ends"))?;
+    command.option(
+        named("env", "NAME", "Set NAME=VALUE for it, or hand on this shell's NAME; may be given often").many(),
+    )?;
+    command.option(named("shell", "SHELL", "The shell that starts it; none for the program alone"))?;
     command.option(flagOf("no-focus", "Leave the focus where it is"))?;
     command.option(jsonOption())?;
     return command.argument(
@@ -87,7 +104,7 @@ fn commandLine() -> Result<Command, ArgError> {
     all.subcommand(run)?;
 
     var split = Command.create("split", "Run a program beside a block")?;
-    split.option(target())?;
+    targets(mut split)?;
     split.option(named("way", "WAY", "Where the new block goes").choices(ways[..]).defaultValue("right"))?;
     split.option(named("ratio", "PERCENT", "The new block's part").defaultValue("50"))?;
     split.option(flagOf("wait", "Wait for the program, and end as it does"))?;
@@ -95,60 +112,86 @@ fn commandLine() -> Result<Command, ArgError> {
     all.subcommand(split)?;
 
     var send = Command.create("send", "Type text into a block")?;
-    send.option(target())?;
+    targets(mut send)?;
     send.option(jsonOption())?;
     send.option(flagOf("enter", "Press Return after it"))?;
     send.argument(Arg.named("text").required().help("The text, as it is"))?;
     all.subcommand(send)?;
 
     var keys = Command.create("send-key", "Press keys in a block")?;
-    keys.option(target())?;
+    targets(mut keys)?;
     keys.option(jsonOption())?;
     keys.argument(Arg.named("keys").many().required().help("Such as enter, ctrl+c, alt+b, up or f5"))?;
     all.subcommand(keys)?;
 
     var capture = Command.create("capture", "Print what a block shows, and its past")?;
-    capture.option(target())?;
+    targets(mut capture)?;
     capture.option(jsonOption())?;
+    capture.option(
+        named("format", "FORMAT", "How").choices(["text", "ansi", "html"][..]).defaultValue("text"),
+    )?;
     capture.option(flagOf("trim", "Without the empty lines at the end"))?;
     all.subcommand(capture)?;
 
-    var wait = Command.create("wait", "Wait for a block's program to end, for a text, or for quiet")?;
-    wait.option(target())?;
+    var wait = Command.create("wait", "Wait for a program, a window or a session to end, for a text, or for quiet")?;
+    targets(mut wait)?;
     wait.option(jsonOption())?;
+    wait.argument(Arg.named("what").help("A session, a window or a block, by its number or name"))?;
     wait.option(named("text", "TEXT", "Until the block shows this"))?;
     wait.option(named("quiet", "TIME", "Until it has written nothing for so long").conflictsWith("text"))?;
     wait.option(named("for", "TIME", "Give up after so long, with the status 124; such as 500ms, 10s or 2m"))?;
     all.subcommand(wait)?;
 
     var focus = Command.create("focus", "Focus a block, or the one beside it")?;
-    focus.option(target())?;
+    targets(mut focus)?;
     focus.option(jsonOption())?;
     focus.argument(Arg.named("way").choices(ways[..]).help("The one that way"))?;
     all.subcommand(focus)?;
 
     var zoom = Command.create("zoom", "Let a block fill its window, or no longer")?;
-    zoom.option(target())?;
+    targets(mut zoom)?;
     zoom.option(jsonOption())?;
     zoom.option(flagOf("on", "Fill it"))?;
     zoom.option(flagOf("off", "Fill it no longer").conflictsWith("on"))?;
     all.subcommand(zoom)?;
 
     var moving = Command.create("move", "Move a block beside another")?;
-    moving.option(target())?;
+    targets(mut moving)?;
     moving.option(jsonOption())?;
     moving.argument(Arg.named("way").required().choices(ways[..]).help("The side it goes to"))?;
     moving.argument(Arg.named("beside").required().help("The other block"))?;
     all.subcommand(moving)?;
 
+    var place = Command.create("place", "Put a window or a session in another place")?;
+    place.option(jsonOption())?;
+    place.option(named("in", "SESSION", "Another session for the window"))?;
+    place.argument(Arg.named("what").required().help("The window or the session"))?;
+    place.argument(Arg.named("at").defaultValue("last").help("Its place among the others, from 1, or first or last"))?;
+    all.subcommand(place)?;
+
+    var inspect = Command.create("inspect", "Print all about a session, a window or a block")?;
+    inspect.option(jsonOption())?;
+    inspect.argument(Arg.named("what").help("Its number or name; your block if left out"))?;
+    all.subcommand(inspect)?;
+
+    var clients = Command.create("clients", "List the windows and programs that are connected")?;
+    clients.option(jsonOption())?;
+    all.subcommand(clients)?;
+
+    var opening = Command.create("open", "Open an address or a file on the computer where the window is")?;
+    opening.option(named("client", "NUMBER", "The window, as `clients` lists it").short('C'))?;
+    opening.option(jsonOption())?;
+    opening.argument(Arg.named("addresses").many().required().help("Such as https://example.com or notes.pdf"))?;
+    all.subcommand(opening)?;
+
     var swap = Command.create("swap", "Swap two blocks")?;
-    swap.option(target())?;
+    targets(mut swap)?;
     swap.option(jsonOption())?;
     swap.argument(Arg.named("with").required().help("The other block"))?;
     all.subcommand(swap)?;
 
     var resize = Command.create("resize", "Move the edge of a block")?;
-    resize.option(target())?;
+    targets(mut resize)?;
     resize.option(jsonOption())?;
     resize.argument(Arg.named("way").required().choices(ways[..]).help("Where the edge goes"))?;
     resize.argument(Arg.named("percent").defaultValue("5").help("How far"))?;
@@ -171,7 +214,7 @@ fn commandLine() -> Result<Command, ArgError> {
     all.subcommand(undo)?;
 
     var float = Command.create("float", "Run a program over the other blocks, or let a block float")?;
-    float.option(target())?;
+    targets(mut float)?;
     float.option(flagOf("this", "Let the block itself float, or no longer"))?;
     float.option(named("area", "X,Y,W,H", "Where, in percent of the window"))?;
     float.option(flagOf("wait", "Wait for the program, and end as it does"))?;
@@ -179,7 +222,7 @@ fn commandLine() -> Result<Command, ArgError> {
     all.subcommand(float)?;
 
     var notify = Command.create("notify", "Tell the user something, as from a block")?;
-    notify.option(target())?;
+    targets(mut notify)?;
     notify.option(named("title", "TITLE", "Its title").short('t'))?;
     notify.option(jsonOption())?;
     notify.argument(Arg.named("text").required().help("What to tell"))?;
@@ -187,6 +230,7 @@ fn commandLine() -> Result<Command, ArgError> {
 
     var act = Command.create("do", "Have the open window do what its commands do")?;
     act.option(flagOf("list", "Print the names of the commands"))?;
+    act.option(named("client", "NUMBER", "The window, as `clients` lists it").short('C'))?;
     act.option(jsonOption())?;
     act.argument(Arg.named("commands").many().help("Their names, done in this order"))?;
     all.subcommand(act)?;
@@ -195,7 +239,7 @@ fn commandLine() -> Result<Command, ArgError> {
     all.subcommand(events)?;
 
     var api = Command.create("api", "Call a method of the server")?;
-    api.argument(Arg.named("method").required().help("Such as state.get"))?;
+    api.argument(Arg.named("method").required().help("Such as state.get, or - for a list of steps from the input"))?;
     api.argument(Arg.named("params").defaultValue("{}").help("A JSON object"))?;
     all.subcommand(api)?;
 
@@ -224,8 +268,12 @@ fn commandLine() -> Result<Command, ArgError> {
     completion.argument(Arg.named("shell").required().choices(["zsh", "bash", "fish", "powershell"][..]))?;
     all.subcommand(completion)?;
 
-    var server = Command.create("server", "Run or stop the server, or have it start at login (macOS)")?;
-    server.argument(Arg.named("what").required().choices(["run", "status", "stop", "install", "uninstall"][..]))?;
+    var server = Command.create("server", "Run or stop the server, print its log, or have it start at login (macOS)")?;
+    server.argument(
+        Arg.named("what").required().choices(["run", "status", "stop", "log", "install", "uninstall"][..]),
+    )?;
+    server.option(named("lines", "NUMBER", "How many lines of the log").defaultValue("200"))?;
+    server.option(flagOf("follow", "Go on with what the log gets"))?;
     all.subcommand(server)?;
 
     var hosts = Command.create("hosts", "List the other computers of the configuration")?;
@@ -407,21 +455,46 @@ fn find(state: borrow State, name: StringView) -> Result<Found, String> {
 /// The block that a command is for: the one it names, that it runs in, or the only session's focused one.
 fn blockFor(state: borrow State, name: StringView?) -> Result<u64, String> {
     if (name is Some(given)) {
-        let found = find(state, given)?;
-        return match (found.kind) {
-            Kind.Block => Ok(found.id),
-            Kind.Window => match (state.windowAt(found.id)) {
-                Some(at) => Ok(state.sessions[at.session].windows[at.window].focused),
-                null => Err(text("no such window")),
-            },
-            Kind.Session => focusedOf(state, found.id),
-        };
+        return blockIn(state, find(state, given)?);
     }
     let own = (Environment.variable("REXCEE_BLOCK") ?? "").parseInt<u64>() ?? 0;
     if (state.blockAt(own).isSome()) { return Ok(own); }
     if (state.sessions.length == 1) { return focusedOf(state, state.sessions[0].id); }
     return Err(text(if (state.sessions.length == 0) "there are no sessions" else "which block? Give one with -b"));
 }
+
+/// The block that the options of `targets` say.
+fn targetFor(state: borrow State, m: borrow Matches) -> Result<u64, String> {
+    if (m.value("block") is Some(given)) { return blockFor(state, Some(given)); }
+    let inside = m.value("session");
+    let window = m.value("window") ?? { return blockFor(state, inside); };
+    if (inside is Some(name)) {
+        let at = state.spotOf(blockFor(state, Some(name))?) ?? { return Err(text("no such session")); };
+        let session = borrow state.sessions[at.session];
+        for (w in 0..session.windows.length) {
+            let place = w + 1;
+            let id = session.windows[w].id;
+            if (String.format($"{place}").view() == window || String.format($"w{id}").view() == window ||
+                (window.length > 0 && session.windows[w].label.view() == window)) {
+                return Ok(session.windows[w].focused);
+            }
+        }
+        return Err(String.format($"{name} has no window {window}"));
+    }
+    let found = find(state, window)?;
+    if (!(found.kind is Kind.Window)) { return Err(String.format($"{window} is no window")); }
+    return blockIn(state, found);
+}
+
+/// A block, or that with the focus of what was found.
+fn blockIn(state: borrow State, found: Found) -> Result<u64, String> => match (found.kind) {
+    Kind.Block => Ok(found.id),
+    Kind.Window => match (state.windowAt(found.id)) {
+        Some(at) => Ok(state.sessions[at.session].windows[at.window].focused),
+        null => Err(text("no such window")),
+    },
+    Kind.Session => focusedOf(state, found.id),
+};
 
 fn focusedOf(state: borrow State, session: u64) -> Result<u64, String> {
     let s = state.sessionAt(session) ?? { return Err(text("no such session")); };
@@ -549,6 +622,18 @@ fn startOf(m: borrow Matches, isAway: bool) -> Result<JsonValue, String> {
         out.insert("folder", JsonValue.string(whole.view()));
     }
     out.insert("label", JsonValue.string(m.value("label") ?? ""));
+    if (m.value("shell") is Some(shell)) { out.insert("shell", JsonValue.string(shell)); }
+    let Ok(given) = m.values("env") else { return Err(text("not enough memory")); };
+    var variables = JsonValue.array();
+    for (one in given[..]) {
+        if (one.contains("=")) {
+            variables.push(JsonValue.string(one));
+            continue;
+        }
+        let own = Environment.variable(one) ?? { return Err(String.format($"this shell has no variable {one}")); };
+        variables.push(JsonValue.string(String.format($"{one}={own}").view()));
+    }
+    out.insert("env", variables);
     out.insert("keep", JsonValue.fromBool(m.flag("keep-open")));
     out.insert("focus", JsonValue.fromBool(!m.flag("no-focus")));
     return Ok(out);
@@ -726,6 +811,10 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         if (what == "run") {
             return match (serve()) { Ok() => Ok(0), Err(why) => Err(text(why.message())) };
         }
+        if (what == "log") {
+            let lines = (m.value("lines") ?? "").parseInt<usize>() ?? { return Err(text("--lines is a number")); };
+            return printLog(lines.max(1), m.flag("follow"));
+        }
         if (what == "install") {
             let path = startAtLogin()?;
             Console.writeLine($"the server starts at each login from now on: {path}");
@@ -784,6 +873,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             }
         }
         "api" => {
+            if (m.value("method") == Some("-")) { return performSteps(mut server); }
             let Ok(params) = Json.parse(
                 (m.value("params") ?? "{}").bytes(),
             ) else { return Err(text("params is no JSON")); };
@@ -801,6 +891,21 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             printMade(m, back);
             return Ok(0);
         }
+        "clients" => {
+            let clients = allClients(mut server)?;
+            if (m.flag("json")) { printJson(clients); } else { printClients(clients); }
+            return Ok(0);
+        }
+        "open" => {
+            let Ok(names) = m.values("addresses") else { return Err(text("not enough memory")); };
+            for (one in names[..]) {
+                var params = JsonValue.object();
+                params.insert("address", JsonValue.string(openable(one, isAway)?.view()));
+                putClient(m, mut params)?;
+                tell(m, server.call("client.open", params)?);
+            }
+            return Ok(0);
+        }
         "do" => {
             if (m.flag("list")) {
                 let clients = server.call("client.list", JsonValue.object())?;
@@ -812,6 +917,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             for (one in names[..]) {
                 var params = JsonValue.object();
                 params.insert("name", JsonValue.string(one));
+                putClient(m, mut params)?;
                 tell(m, server.call("client.do", params)?);
             }
             return Ok(0);
@@ -842,7 +948,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         }
         "split" => {
             var params = startOf(m, isAway)?;
-            params.insert("block", JsonValue.fromU64(blockFor(state, m.value("block"))?));
+            params.insert("block", JsonValue.fromU64(targetFor(state, m)?));
             params.insert("way", JsonValue.string(m.value("way") ?? "right"));
             params.insert("ratio", JsonValue.fromF64(percent(m, "ratio")?));
             let made = server.call("block.split", params)?;
@@ -850,7 +956,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             return waitIfAsked(mut server, m, made);
         }
         "float" => {
-            let block = blockFor(state, m.value("block"))?;
+            let block = targetFor(state, m)?;
             var area: Area? = null;
             if (m.value("area") is Some(given)) {
                 area = Some(areaOf(given) ?? { return Err(text("an area is four percentages: such as 10,10,80,50")); });
@@ -875,6 +981,51 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             let made = server.call("window.float", params)?;
             printMade(m, made);
             return waitIfAsked(mut server, m, made);
+        }
+        "place" => {
+            let found = find(state, m.value("what") ?? "")?;
+            let given = m.value("at") ?? "last";
+            let place: u64 = if (given == "first") 0 else if (given == "last") 999 else placeOf(given)?;
+            var params = JsonValue.object();
+            params.insert("place", JsonValue.fromU64(place));
+            params.insert(kindName(found.kind), JsonValue.fromU64(found.id));
+            match (found.kind) {
+                Kind.Block => { return Err(text("a block is moved with `move`")); }
+                Kind.Session => {
+                    if (m.value("in").isSome()) { return Err(text("only a window goes to another session")); }
+                    tell(m, server.call("session.move", params)?);
+                }
+                Kind.Window => {
+                    if (m.value("in") is Some(there)) {
+                        let to = state.spotOf(
+                            blockFor(state, Some(there))?,
+                        ) ?? { return Err(text("no such session")); };
+                        params.insert("session", JsonValue.fromU64(state.sessions[to.session].id));
+                    }
+                    tell(m, server.call("window.move", params)?);
+                }
+            }
+            return Ok(0);
+        }
+        "inspect" => {
+            let found = if (m.value("what") is Some(asked)) find(state, asked)?
+                else Found { kind: Kind.Block, id: blockFor(state, null)? };
+            let about = aboutOf(mut server, state, found)?;
+            if (m.flag("json")) { printJson(about); } else { printFields(about); }
+            return Ok(0);
+        }
+        "wait" => {
+            if (m.value("what") is Some(asked)) {
+                let found = find(state, asked)?;
+                let forEnd = m.value("text").isNull() && m.value("quiet").isNull();
+                var params = JsonValue.object();
+                if (!forEnd || found.kind is Kind.Block) {
+                    params = blockParams(blockIn(state, found)?);
+                    return waitOn(mut server, m, "block.wait", params);
+                }
+                params.insert(kindName(found.kind), JsonValue.fromU64(found.id));
+                return waitOn(mut server, m, if (found.kind is Kind.Window) "window.wait" else "session.wait", params);
+            }
         }
         "rename" => {
             let found = find(state, m.value("what") ?? "")?;
@@ -905,7 +1056,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         _ => {}
     }
 
-    let block = blockFor(state, m.value("block"))?;
+    let block = targetFor(state, m)?;
     var params = blockParams(block);
     match (name) {
         "send" => {
@@ -925,22 +1076,24 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             tell(m, server.call("block.write", params)?);
         }
         "capture" => {
+            let format = m.value("format") ?? "text";
+            if (format != "text") { params.insert("format", JsonValue.string("ansi")); }
             let shown = server.call("block.capture", params)?;
             let whole = textAt(shown, "text");
+            if (format == "html" && !m.flag("json")) {
+                let config = Config.load();
+                Console.write(
+                    htmlOf(whole.trimEnd(), if (config.look == Look.Light) config.light else config.dark).view(),
+                );
+                return Ok(0);
+            }
             if (m.flag("json")) {
                 printJson(shown);
                 return Ok(0);
             }
             if (m.flag("trim")) { Console.writeLine(whole.trimEnd()); } else { Console.write(whole); }
         }
-        "wait" => {
-            if (m.value("text") is Some(given)) { params.insert("text", JsonValue.string(given)); }
-            putTime(m, "quiet", mut params)?;
-            putTime(m, "for", mut params)?;
-            let answer = server.call("block.wait", params)?;
-            tell(m, answer);
-            return Ok(statusOf(answer));
-        }
+        "wait" => { return waitOn(mut server, m, "block.wait", params); }
         "notify" => {
             params.insert("title", JsonValue.string(m.value("title") ?? ""));
             params.insert("text", JsonValue.string(m.value("text") ?? ""));
@@ -971,6 +1124,29 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         _ => { return Err(text("what? See --help")); }
     }
     return Ok(0);
+}
+
+fn waitOn(server: borrow mut Caller, m: borrow Matches, method: StringView, about: JsonValue) -> Result<i32, String> {
+    var params = about;
+    if (m.value("text") is Some(given)) { params.insert("text", JsonValue.string(given)); }
+    putTime(m, "quiet", mut params)?;
+    putTime(m, "for", mut params)?;
+    let answer = server.call(method, params)?;
+    tell(m, answer);
+    return Ok(statusOf(answer));
+}
+
+/// Which window is to do it, where one is named.
+fn putClient(m: borrow Matches, params: borrow mut JsonValue) -> Result<void, String> {
+    let given = m.value("client") ?? { return Ok(); };
+    params.insert("client", JsonValue.fromU64(given.parseInt<u64>() ?? { return Err(text("a client is a number")); }));
+    return Ok();
+}
+
+fn placeOf(given: StringView) -> Result<u64, String> {
+    let place = given.parseInt<u64>() ?? 0;
+    if (place == 0) { return Err(text("a place is a number from 1, or first or last")); }
+    return Ok(place.min(1000) - 1);
 }
 
 fn waitIfAsked(server: borrow mut Caller, m: borrow Matches, made: borrow JsonValue) -> Result<i32, String> {

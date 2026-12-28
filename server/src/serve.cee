@@ -33,7 +33,11 @@ public fn serve() -> Result<void, ServeError> {
     let Ok(listener) = listenAt(path.view()) else { return Err(ServeError.NoSocket); };
     becomeServer();
     var server = Server.create(listener, path.view());
+    server.log = Log.open(path.view());
+    let process = Process.id();
+    server.log.write(String.format($"RexCee {VERSION} started, process {process}").view());
     server.run();
+    server.log.write("stopped");
     let _ = File.remove(path.view());
     return Ok();
 }

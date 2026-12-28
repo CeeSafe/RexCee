@@ -19,6 +19,15 @@ Either starts a server when none runs. The command line in short:
     rexcee send --enter 'ls'      # types into a block
     rexcee capture --trim         # what a block shows
     rexcee wait --text ready --for 30s    # or --quiet 2s, or for its end
+    rexcee wait work              # until the session or window of this name is gone
+    rexcee capture -s work -w 2 --format html > screen.html
+    rexcee run --env STAGE=test --shell none -- ./check
+    rexcee place logs first --in work     # a window's or a session's place
+    rexcee inspect logs           # all about a session, a window or a block
+    rexcee clients                # the windows that are connected
+    rexcee open https://example.com       # on the computer where the window is; another computer's asks first
+    rexcee server log --follow
+    rexcee api - < steps.json     # [{"method", "params"}, …]; "$1.block" is what the first one answered
     rexcee float -- htop          # over the others
     rexcee do split-right find    # what the window's commands do; do --list has their names
     rexcee ls                     # --json has the answer as JSON; events and api always do

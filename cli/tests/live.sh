@@ -56,6 +56,30 @@ beside=$("$bin" split -b "$apart" --no-focus -- cat)
 "$bin" api block.apart "{\"block\":${beside#b}}" >/dev/null; is "a block gets its own window" 0 $?
 "$bin" api block.apart "{\"block\":${beside#b}}" >/dev/null 2>&1; is "but one alone has it" 1 $?
 "$bin" do nothing >/dev/null 2>&1; is "no window does anything" 1 $?
+"$bin" run -s daily -n vars --no-focus --keep-open --env GREET='a b' --env FAR_AWAY=1 --wait -- sh -c 'echo "[$GREET$FAR_AWAY]"' >/dev/null
+has "variables are handed on" "[a b1]" "$("$bin" capture -w vars --trim)"
+"$bin" run -s daily --env REXCEE_BLOCK=9 -- true >/dev/null 2>&1; is "but not who a block is" 1 $?
+"$bin" run -s daily -n bare --no-focus --keep-open --shell none --wait -- sh -c 'exit 5' >/dev/null; is "a program needs no shell" 5 $?
+"$bin" run -s daily --shell none -- no-such-program >/dev/null 2>&1; is "one that is not there is an error" 1 $?
+"$bin" run -s daily -n red --no-focus --keep-open --wait -- printf '\033[31mred\033[0m <plain>' >/dev/null
+has "a capture has colours" "$(printf '\033')[0;38;5;1mred" "$("$bin" capture -w red --format ansi)"
+has "or is a page" ">red</span> &lt;plain&gt;" "$("$bin" capture -w red --format html)"
+"$bin" place red first; has "a window goes to the first place" "place      1" "$("$bin" inspect red)"
+is "which counts in its session" red "$("$bin" capture -s daily -w 1 --trim | cut -c1-3)"
+"$bin" place red --in work; has "and to another session" "red" "$("$bin" ls | sed -n '/work/,/daily/p')"
+"$bin" place red 0 >/dev/null 2>&1; is "there is no place 0" 1 $?
+{ sleep 0.6; "$bin" close red; } & "$bin" wait red --for 5s; is "a window's end is waited for" 0 $?
+"$bin" new -n brief -- sleep 1 >/dev/null; "$bin" wait brief --for 5s; is "so is a session's" 0 $?
+"$bin" wait daily --for 200ms; is "but not for ever" 124 $?
+steps='[{"method":"session.create","params":{"name":"steps","folder":"/tmp","command":["cat"]}},{"method":"block.split","params":{"block":"$1.block","folder":"/tmp","command":["cat"]}},{"method":"window.rename","params":{"window":"$2.window","name":"made"}}]'
+echo "$steps" | "$bin" api - >/dev/null; is "steps are done in one call" 0 $?
+has "each with what the others made" '"label":"made"' "$("$bin" ls --json)"
+"$bin" close steps
+is "the first that is wrong ends them" "[{}]" "$(echo '[{"method":"config.reload"},{"method":"nothing"},{"method":"config.reload"}]' | "$bin" api - 2>/dev/null)"
+"$bin" open https://example.com >/dev/null 2>&1; is "no window opens anything" 1 $?
+"$bin" open no-such-file >/dev/null 2>&1; is "nor what is nothing" 1 $?
+has "the log has what was started" "started" "$("$bin" server log --lines 500)"
+case "$("$bin" server log)" in *GREET*|*example*) is "but nothing of what it was" 0 1;; *) echo "ok   but nothing of what it was";; esac
 is "JSON answers" "{\"block\":${over#b}}" "$("$bin" focus -b "$over" --json)"
 "$bin" config check >/dev/null; is "no file is no mistake" 0 $?
 is "a file is written" "$dir/config" "$("$bin" config init)"

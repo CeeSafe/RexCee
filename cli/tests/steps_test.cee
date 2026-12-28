@@ -1,0 +1,30 @@
+import json;
+import rex_config;
+
+@test
+fn stepsReferToAnswers() -> Result<void, TestFailure> {
+    let Ok(first) = Json.parse("{\"block\": 7, \"name\": \"x\"}".bytes()) else { return Check.isTrue(false, "JSON"); };
+    let Ok(params) = Json.parse("{\"block\": \"$1.block\", \"list\": [\"$1.name\", \"$5\", \"a\"]}".bytes()) else {
+        return Check.isTrue(false, "JSON");
+    };
+    var answers = Vector<JsonValue>.create();
+    answers.push(first);
+    let Ok(whole) = filled(params, answers[..]) else { return Check.isTrue(false, "it is filled"); };
+    let Ok(bytes) = Json.encode(whole) else { return Check.isTrue(false, "JSON"); };
+    Check.equalText("{\"block\":7,\"list\":[\"x\",\"$5\",\"a\"]}", StringView.fromUtf8(bytes[..]) ?? "")?;
+    for (wrong in ["\"$2.block\"", "\"$1.nothing\"", "\"$0.block\""]) {
+        let Ok(value) = Json.parse(wrong.bytes()) else { return Check.isTrue(false, "JSON"); };
+        Check.isTrue(filled(value, answers[..]).isErr(), wrong)?;
+    }
+    return Ok();
+}
+
+@test
+fn aCaptureBecomesAPage() -> Result<void, TestFailure> {
+    let page = htmlOf("a<b\r\n\u{1B}[0;1;38;5;1mred\u{1B}[0m & \u{1B}[0;7;38;2;1;2;3mx", Colors.dark());
+    let red = Colors.dark().numbered[1] >> 8;
+    Check.isTrue(page.view().contains("a&lt;b\n"), "signs are escaped")?;
+    let wanted = String.format($"<span style=\"color:#{red:06x};font-weight:bold;\">red</span> &amp; ");
+    Check.isTrue(page.view().contains(wanted.view()), "colours are the theme's")?;
+    return Check.isTrue(page.view().contains("background:#010203;\">x</span></pre>"), "what is inverse is that");
+}

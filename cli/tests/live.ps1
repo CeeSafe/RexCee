@@ -54,8 +54,18 @@ Until 'a new block has the shell' { (& $bin capture -b $other --trim) -match 'Mi
 Set-Alias rexcee $bin
 & $bin completion powershell | Out-String | Invoke-Expression
 $offers = (TabExpansion2 'rexcee.exe split --w' 20).CompletionMatches
-Is 'PowerShell completes' '--way --wait' "$($offers.CompletionText)"
+Is 'PowerShell completes' '--window --way --wait' "$($offers.CompletionText)"
 & $bin server run 2>$null | Out-Null; Is 'no second server' 1 $LASTEXITCODE
+& $bin run -n vars --no-focus --keep-open --env GREET=hello --wait -- cmd /c "echo [%GREET%]" | Out-Null
+Is "variables are handed on" $true ((& $bin capture -w vars --trim) -join "`n").Contains("[hello]")
+& $bin run -n bare --no-focus --keep-open --shell none --wait -- cmd /c "exit 5" | Out-Null; Is "a program needs no shell" 5 $LASTEXITCODE
+& $bin place vars first; Is "a window goes to the first place" $true ((& $bin inspect vars) -join "`n").Contains("place      1")
+Is "a capture is a page" $true ((& $bin capture -w vars --format html) -join "`n").Contains("<pre")
+& $bin wait vars --for 200ms; Is "a window is waited for, but not for ever" 124 $LASTEXITCODE
+$made = '[{"method":"session.create","params":{"name":"steps"}},{"method":"window.rename","params":{"window":"$1.window","name":"made"}}]' | & $bin api -
+Is "steps are done in one call" 0 $LASTEXITCODE
+& $bin close steps
+Is "the log has what was started" $true ((& $bin server log) -join "`n").Contains("started")
 & $bin server stop | Out-Null
 Until 'the server ended' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }
 Remove-Item $env:REXCEE_CONFIG -ErrorAction SilentlyContinue

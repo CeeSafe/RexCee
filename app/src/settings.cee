@@ -167,13 +167,28 @@ impl App {
     fn listAnswers(borrow mut this, ui: borrow mut Ui, entered: bool) {
         if (ui.keyHit(Key.Down) || ui.keyHit(Key.Up)) { this.chosen = 1 - this.chosen.min(1); }
         var taken: usize? = if (entered) Some(this.chosen.min(1)) else null;
-        let titles: [StringView<static>; 2] = ["Close It", "Keep It"];
+        let opens = this.opening.length > 0;
+        let titles: [StringView<static>; 2] = if (opens) ["Open It Here", "Do Not"] else ["Close It", "Keep It"];
+        if (opens) {
+            // Its beginning tells where it leads, and a long one would run out of the card.
+            let address = this.opening.view();
+            var most = address.length.min(70);
+            while (most > 0 && most < address.length && (address.bytes()[most] & 0xC0) == 0x80) { most -= 1; }
+            let more = if (most < address.length) "…" else "";
+            let shown = address[..most];
+            ui.labelFormat($"{shown}{more}", look(12.0, this.colors.quiet));
+        }
         for (i in 0..2usize) {
             if (choiceRow(mut ui, this.colors, titles[i], titles[i], "", i == this.chosen)) { taken = Some(i); }
         }
         let answer = taken ?? { return; };
+        let address = this.opening.clone();
         this.closeField();
         ui.requestFrame();
+        if (opens) {
+            if (answer == 0 && !openOutside(address.view())) { this.say("It cannot be opened"); }
+            return;
+        }
         if (this.closing.take() is Some(one)) { if (answer == 0) { this.line.ask(one.method.view(), one.params); } }
     }
 
@@ -186,5 +201,26 @@ impl App {
             if (letter.bytes()[0] < 'a') { continue; }
             if (ui.action(metaName(letter, true).view())) { this.tiles[i].view.pressMeta(letter.bytes()[0] - 32); }
         }
+    }
+}
+
+impl App {
+    /// Opens what a program asked for. One on another computer may only ask, and only for an address: a file's path means
+    /// nothing here, or another file.
+    fn openFor(borrow mut this, address: StringView) {
+        if (this.host.length == 0) {
+            let isFile = (File.kind(address).ok() ?? null).isSome() && !address.startsWith("-");
+            if ((!isFile && !isOpenable(address)) || !openOutside(address)) { this.say("It cannot be opened"); }
+            return;
+        }
+        if (!isOpenable(address)) {
+            this.say("That file is on the other computer: copy it with `rexcee cp`");
+            return;
+        }
+        // One question at a time, and none in the middle of another list.
+        if (this.asking != Asking.Nothing) { return; }
+        this.openField(Asking.Sure);
+        this.opening = String.from(address);
+        this.chosen = 1;
     }
 }

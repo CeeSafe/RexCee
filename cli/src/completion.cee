@@ -143,6 +143,8 @@ fn offersFor(before: Slice<StringView>, current: StringView, state: borrow State
         for (value in options[i].values[..]) { all.push(offer(value.view(), "")); }
         if (options[i].name.view() == "--host") { addHosts(mut all); }
         if (options[i].name.view() == "--block") { addTargets(state, "b", mut all); }
+        if (options[i].name.view() == "--window") { addTargets(state, "w", mut all); }
+        if (options[i].name.view() == "--in") { addTargets(state, "s", mut all); }
         if (options[i].name.view() == "--session") { addTargets(state, "s", mut all); }
         return fitting(all, current);
     }

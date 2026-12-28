@@ -1,0 +1,33 @@
+// Opening an address or a file with the program that the system has for it.
+
+/// Whether a text is an address that a browser or a mail program opens. No other schemes: some have programs do things.
+public fn isOpenable(text: StringView) -> bool {
+    for (b in text.bytes()) { if (b <= 0x20 || b == 0x7F || b == '"') { return false; } }
+    for (scheme in ["https://", "http://", "mailto:"]) {
+        if (text.length > scheme.length && text[..scheme.length].equalsIgnoreAsciiCase(scheme)) { return true; }
+    }
+    return false;
+}
+
+/// Has the system open it. Whether that was started. `what` is an address or a file's whole path.
+public fn openOutside(what: StringView) -> bool {
+    if (onWindows()) {
+        var words = Vector<String>.create();
+        for (one in ["rundll32.exe", "url.dll,FileProtocolHandler", what]) { words.push(String.from(one)); }
+        return startApart(words[..]);
+    }
+    var arguments = Vector<StringView>.create();
+    arguments.push(what);
+    var program: StringView = "xdg-open";
+    if (cfg("target.macos")) { program = "/usr/bin/open"; }
+    return match (Process.spawn(program, arguments, ChildOptions.quiet())) {
+        Ok(started) => {
+            let _ = Thread.service("opening", move () => {
+                var child = started;
+                let _ = child.wait();
+            });
+            true
+        }
+        Err(_) => false,
+    };
+}

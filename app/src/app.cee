@@ -127,6 +127,8 @@ struct App {
     after: String;
     /// The setting whose text is asked for.
     changing: String;
+    /// An address that another computer wants opened here, until the user says so.
+    opening: String;
     /// What waits for the user to say whether it is to close.
     closing: Closing?;
     /// The file as it was read last, and when it is looked at again.
@@ -209,6 +211,7 @@ impl App {
         reading: null,
         after: String.create(),
         changing: String.create(),
+        opening: String.create(),
         closing: null,
         fileText: String.create(),
         fileDue: 0,
@@ -329,6 +332,10 @@ impl App {
                 if (this.host.length == 0) { this.perform(textAt(message, "name")); }
                 return;
             }
+            "open" => {
+                this.openFor(textAt(message, "address"));
+                return;
+            }
             _ => {}
         }
         let why = textAt(message, "error");
@@ -441,6 +448,7 @@ impl App {
     }
 
     fn openField(borrow mut this, asking: Asking) {
+        this.opening.clear();
         if (asking != Asking.Reading) { this.endReading(); }
         this.asking = asking;
         this.fieldLength = 0;
@@ -450,6 +458,7 @@ impl App {
     }
 
     fn closeField(borrow mut this) {
+        this.opening.clear();
         if (this.asking == Asking.Find) { this.endFind(); }
         this.endReading();
         if (this.asking == Asking.Theme) { this.looksAnew = true; }

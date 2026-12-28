@@ -354,3 +354,21 @@ fn functionKeysOfTheAppStayThere() -> Result<void, TestFailure> {
     keepFunctionKeys(mut out, config.bindings(true)[..]);
     return Check.equalText("one\u{1B}[15~", StringView.fromUtf8(out[..]) ?? "?");
 }
+
+@test
+fn anotherComputerOnlyAsksToOpen() -> Result<void, TestFailure> {
+    var app = appWithBlock();
+    app.openFor("file:///etc/passwd");
+    Check.isTrue(app.asking == Asking.Nothing, "no other schemes")?;
+    app.host = String.from("far");
+    app.openFor("/etc/passwd");
+    Check.isTrue(app.asking == Asking.Nothing, "a file there is none here")?;
+    app.openFor("https://example.com/a b");
+    Check.isTrue(app.asking == Asking.Nothing, "an address has no spaces")?;
+    app.openFor("https://example.com/a");
+    Check.isTrue(app.asking == Asking.Sure && app.chosen == 1, "the user is asked, and no is the first answer")?;
+    app.openFor("https://example.com/b");
+    Check.equalText("https://example.com/a", app.opening.view())?;
+    app.closeField();
+    return Check.isTrue(app.opening.length == 0, "it is forgotten");
+}

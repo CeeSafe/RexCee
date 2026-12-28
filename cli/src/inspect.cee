@@ -1,0 +1,165 @@
+// What there is to know of one session, window or block, and of those that are connected; and the server's log.
+
+import json;
+import rex_model;
+import rex_server;
+import rex_wire;
+
+fn number(value: u64) -> JsonValue => JsonValue.fromU64(value);
+
+fn aboutOf(server: borrow mut Caller, state: borrow State, found: Found) -> Result<JsonValue, String> {
+    var out = JsonValue.object();
+    out.insert("kind", JsonValue.string(kindName(found.kind)));
+    out.insert("id", number(found.id));
+    let block = blockIn(state, found)?;
+    let at = state.spotOf(block) ?? { return Err(text("no such block")); };
+    let session = borrow state.sessions[at.session];
+    let window = borrow session.windows[at.window];
+    match (found.kind) {
+        Kind.Block => {
+            let b = borrow state.blocks[state.blockAt(block) ?? { return Err(text("no such block")); }];
+            out.insert("label", JsonValue.string(b.label.view()));
+            out.insert("program", JsonValue.string(b.title.view()));
+            out.insert("folder", JsonValue.string(b.folder.view()));
+            out.insert("session", number(session.id));
+            out.insert("window", number(window.id));
+            out.insert("focused", JsonValue.fromBool(window.focused == block));
+            out.insert("floating", JsonValue.fromBool(window.floatAt(block).isSome()));
+            out.insert("zoomed", JsonValue.fromBool(window.zoomed == block));
+            out.insert("running", JsonValue.fromBool(b.running));
+            if (!b.running) { out.insert("exit", JsonValue.fromI64(b.exit)); }
+            let status = server.call("block.status", blockParams(block))?;
+            if (status.asObject() is Some(all)) {
+                for (i in 0..all.length()) { out.insert(all.keyAt(i), all.valueAt(i).clone()); }
+            }
+        }
+        Kind.Window => {
+            out.insert("label", JsonValue.string(window.label.view()));
+            out.insert("session", number(session.id));
+            out.insert("place", number(at.window as u64 + 1));
+            out.insert("active", JsonValue.fromBool(session.active == window.id));
+            out.insert("focused", number(window.focused));
+            out.insert("zoomed", number(window.zoomed));
+            var blocks = JsonValue.array();
+            for (id in window.blocks()[..]) { blocks.push(number(id)); }
+            out.insert("blocks", blocks);
+        }
+        Kind.Session => {
+            out.insert("label", JsonValue.string(session.label.view()));
+            out.insert("place", number(at.session as u64 + 1));
+            out.insert("active", number(session.active));
+            var windows = JsonValue.array();
+            for (w in 0..session.windows.length) { windows.push(number(session.windows[w].id)); }
+            out.insert("windows", windows);
+            var blocks = JsonValue.array();
+            for (id in state.blocksOfSession(session.id)[..]) { blocks.push(number(id)); }
+            out.insert("blocks", blocks);
+            let clients = allClients(mut server)?;
+            var before = JsonValue.array();
+            if (clients.asArray() is Some(all)) {
+                for (i in 0..all.length) {
+                    if (numberAt(all[i], "session") == Some(session.id)) {
+                        before.push(number(numberAt(all[i], "client") ?? 0));
+                    }
+                }
+            }
+            out.insert("clients", before);
+        }
+    }
+    return Ok(out);
+}
+
+fn allClients(server: borrow mut Caller) -> Result<JsonValue, String> {
+    var params = JsonValue.object();
+    params.insert("all", JsonValue.fromBool(true));
+    return server.call("client.list", params);
+}
+
+/// A value as a person reads it: a text without its quotes, a list with commas.
+fn shownValue(value: borrow JsonValue) -> String {
+    if (value.asStr() is Some(own)) { return text(own); }
+    if (value.asArray() is Some(all)) {
+        var out = String.create();
+        for (i in 0..all.length) {
+            if (i > 0) { out.append(", "); }
+            out.append(shownValue(all[i]).view());
+        }
+        return out;
+    }
+    let Ok(bytes) = Json.encode(value) else { return String.create(); };
+    return text(StringView.fromUtf8(bytes[..]) ?? "");
+}
+
+fn printFields(value: borrow JsonValue) {
+    let all = value.asObject() ?? { return; };
+    for (i in 0..all.length()) {
+        let (name, shown) = (all.keyAt(i), shownValue(all.valueAt(i)));
+        Console.writeLine($"{name:<10} {shown}");
+    }
+}
+
+fn printClients(clients: borrow JsonValue) {
+    let all = clients.asArray() ?? { return; };
+    for (i in 0..all.length) {
+        // The one that asks is this program itself.
+        if (flagAt(all[i], "asks")) { continue; }
+        let id = numberAt(all[i], "client") ?? 0;
+        let session = numberAt(all[i], "session") ?? 0;
+        let where = if (session > 0) String.format($"looks at s{session}") else text("is not looked at");
+        let limited = if (flagAt(all[i], "limited")) "  (may only watch)" else "";
+        let idle = if (numberAt(
+            all[i],
+            "idle",
+        ) is Some(time)) String.format($"  used {time} s ago") else String.create();
+        Console.writeLine($"{id}  {where}{idle}{limited}");
+    }
+}
+
+/// Prints the log's last lines, and with `follows` what comes, until this is stopped.
+fn printLog(count: usize, follows: bool) -> Result<i32, String> {
+    let socket = socketPath() ?? { return Err(text("there is no folder for its socket")); };
+    let path = logPath(socket.view());
+    var file = File.open(path.view()).ok() ?? { return Err(String.format($"there is no log yet: {path}")); };
+    var whole = Vector<u8>.create();
+    var room = [0u8; 65536];
+    loop {
+        let read = file.read(mut room[..]).ok() ?? 0;
+        if (read == 0) { break; }
+        whole.extend(room[..read]);
+    }
+    var from = whole.length;
+    var lines: usize = 0;
+    while (from > 0) {
+        if (whole[from - 1] == '\n' && from < whole.length) {
+            lines += 1;
+            if (lines == count) { break; }
+        }
+        from -= 1;
+    }
+    Console.writeBytes(whole[from..]);
+    while (follows) {
+        let read = file.read(mut room[..]).ok() ?? 0;
+        if (read > 0) {
+            Console.writeBytes(room[..read]);
+            Console.flush();
+        } else {
+            Thread.sleep(250);
+        }
+    }
+    return Ok(0);
+}
+
+/// What `open` was given, as a window can open it: an address, or a file's whole path.
+fn openable(given: StringView, isAway: bool) -> Result<String, String> {
+    let there = (File.kind(given).ok() ?? null).isSome();
+    if (!there && isOpenable(given)) { return Ok(text(given)); }
+    if (!there) { return Err(String.format($"neither a file nor an address: {given}")); }
+    if (isAway) { return Err(text("a file has to be there first: see `rexcee cp`")); }
+    let bytes = given.bytes();
+    if (given.startsWith("/") || (onWindows() && (given.startsWith("\\") || (bytes.length > 1 && bytes[1] == ':')))) {
+        return Ok(text(given));
+    }
+    let Ok(here) = Directory.current() else { return Err(text("there is no folder here")); };
+    let mark: StringView = if (onWindows()) "\\" else "/";
+    return Ok(String.format($"{here}{mark}{given}"));
+}

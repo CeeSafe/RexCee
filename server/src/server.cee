@@ -68,6 +68,9 @@ enum Awaited {
     Text(String),
     /// That it writes nothing for so many milliseconds.
     Quiet(u64),
+    /// That the window, or the session, of this number is gone.
+    Window(u64),
+    Session(u64),
 }
 
 /// A client that waits for a program.
@@ -121,6 +124,7 @@ public struct Server {
     looked: u64;
     began: u64;
     stopping: bool;
+    log: Log;
 }
 
 enum Answer {
@@ -156,6 +160,7 @@ impl Server {
         looked: 0,
         began: Timer.now(),
         stopping: false,
+        log: Log.none(),
     };
 
     /// Runs until it is told to stop.
@@ -228,6 +233,8 @@ impl Server {
         for (i in 0..known) {
             if (waits.reads(this.clients[i].place)) { this.hearClient(i); }
         }
+        // What a client closed just now, another may wait for.
+        this.answerWaiters();
         this.markSeen();
         this.tellState();
         this.serveClients();
@@ -238,6 +245,7 @@ impl Server {
             let fd = acceptFrom(this.listener) ?? { return; };
             let id = this.nextClient;
             this.nextClient += 1;
+            this.log.write(String.format($"client {id} came").view());
             this.clients.push(Client {
                 id: id, link: Link.over(fd), onlyWatches: false,
                 watches: false, shows: Vector<u64>.create(), place: 0, stuck: 0,
@@ -432,14 +440,17 @@ impl Server {
             if (this.waiters[k].what is Awaited.Quiet(time)) {
                 if (this.runnerOf(this.waiters[k].block) is Some(i)) { quiet = now >= this.runners[i].heard + time; }
             }
+            var gone = false;
+            if (this.waiters[k].what is Awaited.Window(id)) { gone = this.state.windowAt(id).isNull(); }
+            if (this.waiters[k].what is Awaited.Session(id)) { gone = this.state.sessionAt(id).isNull(); }
             let late = this.waiters[k].until != 0 && now >= this.waiters[k].until;
-            if (!quiet && !late) {
+            if (!quiet && !gone && !late) {
                 k += 1;
                 continue;
             }
             let waiter = this.waiters.remove(k);
             var out = JsonValue.object();
-            if (!quiet) { out.insert("late", JsonValue.fromBool(true)); }
+            if (!quiet && !gone) { out.insert("late", JsonValue.fromBool(true)); }
             this.answer(waiter.client, waiter.request, Answer.Now(out));
         }
     }
@@ -598,6 +609,12 @@ impl Server {
     }
 
     /// A new block with its program, in no window yet.
+    fn notStarted(borrow mut this, block: u64, why: StringView) -> Result<u64, String> {
+        let _ = this.state.closeBlock(block);
+        this.log.write(String.format($"b{block} not started: {why}").view());
+        return Err(String.from(why));
+    }
+
     fn start(borrow mut this, params: borrow JsonValue, from: u64) -> Result<u64, String> {
         var command = Vector<String>.create();
         if (params.get("command") is Some(given)) {
@@ -625,18 +642,37 @@ impl Server {
             rows = this.runners[i].terminal.rowCount();
         }
         let block = this.state.newBlock(textAt(params, "label"), folder.view());
-        let shell = userShell(this.shell.view());
-        let arguments = shellArguments(shell.view(), command[..]);
-        let environment = environmentFor(block, this.socket.view(), folder.view());
+        var shell = userShell(this.shell.view());
+        var arguments = shellArguments(shell.view(), command[..]);
+        let asked = textAt(params, "shell");
+        if (asked.length > 0) {
+            if (asked == "none" && command.length == 0) {
+                return this.notStarted(block, "without a shell a program is needed");
+            }
+            let wanted = if (asked == "none") command[0].view() else asked;
+            shell = programAt(wanted, folder.view()) ?? {
+                return this.notStarted(block, String.format($"no such program: {wanted}").view());
+            };
+            if (asked == "none") {
+                arguments.clear();
+                for (i in 0..command.length) { arguments.push(command[i].clone()); }
+            } else {
+                arguments = shellArguments(shell.view(), command[..]);
+            }
+        }
+        var environment = environmentFor(block, this.socket.view(), folder.view());
+        if (params.get("env") is Some(given)) {
+            if (!addVariables(given, mut environment)) { return this.notStarted(block, "env is a list of NAME=value"); }
+        }
         let pty = Pty.start(shell.view(), arguments[..], environment[..], folder.view(), columns, rows) ?? {
-            let _ = this.state.closeBlock(block);
-            return Err(String.from("it cannot be started"));
+            return this.notStarted(block, "it cannot be started");
         };
         // Until it is seen who has the terminal, which the system does not tell of another user's program.
         if (this.state.blockAt(block) is Some(at)) {
             let program = if (command.length > 0) command[0].view() else shell.view();
             this.state.blocks[at].title = String.from(nameOf(program));
         }
+        this.log.write(String.format($"b{block} started").view());
         this.runners.push(Runner {
             block: block,
             pty: pty,

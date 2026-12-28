@@ -528,7 +528,8 @@ impl App {
             Asking.Beside => "Window to move the block to",
             Asking.Setting => "Setting",
             Asking.Value => "Nothing for the usual one",
-            Asking.Sure => "Close it, with its programs?",
+            Asking.Sure =>
+                if (this.opening.length > 0) "The other computer wants this opened" else "Close it, with its programs?",
             _ => "What to do",
         };
         let before = this.fieldLength;
@@ -537,7 +538,8 @@ impl App {
         );
         // The click that opened the field ends outside of it, for which the field gives the keys away.
         if (opened) { ui.setFocus(hashId("field")); }
-        if (this.fieldLength != before) { this.chosen = 0; }
+        // What another computer asks for is not agreed to by what the user was typing just then.
+        if (this.fieldLength != before && this.opening.length == 0) { this.chosen = 0; }
         var act: StringView<static> = "";
         if (this.asking == Asking.Command) {
             let all = offered(this.fieldText());

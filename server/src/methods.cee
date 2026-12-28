@@ -136,18 +136,37 @@ impl Server {
             "client.list" => {
                 var out = JsonValue.array();
                 for (c in 0..this.clients.length) {
-                    if (this.clients[c].commands.length == 0) { continue; }
+                    // Without `all`, those alone that have a window of this computer.
+                    if (this.clients[c].commands.length == 0 && !flagAt(params, "all")) { continue; }
                     var commands = JsonValue.array();
                     for (n in this.clients[c].commands[..]) { commands.push(JsonValue.string(n.view())); }
                     var each = JsonValue.object();
                     each.insert("client", JsonValue.fromU64(this.clients[c].id));
                     each.insert("session", JsonValue.fromU64(this.clients[c].session));
                     each.insert("commands", commands);
+                    var shows = JsonValue.array();
+                    for (b in this.clients[c].shows[..]) { shows.push(JsonValue.fromU64(b)); }
+                    each.insert("shows", shows);
+                    let used = this.clients[c].used;
+                    if (used > 0) { each.insert("idle", JsonValue.fromU64((Timer.now() - used) / 1000)); }
+                    each.insert("limited", JsonValue.fromBool(this.clients[c].onlyWatches));
+                    each.insert("asks", JsonValue.fromBool(c == client));
                     out.push(each);
                 }
                 return Answer.Now(out);
             }
-            "client.do" => { return this.haveDone(textAt(params, "name")); }
+            "client.do" => { return this.haveDone(textAt(params, "name"), numberAt(params, "client")); }
+            "client.open" => { return this.haveOpened(textAt(params, "address"), numberAt(params, "client")); }
+            "window.wait" => {
+                let window = numberAt(params, "window") ?? 0;
+                if (this.state.windowAt(window).isNull()) { return refused("no such window"); }
+                return this.waitFor(client, request, 0, Awaited.Window(window), params);
+            }
+            "session.wait" => {
+                let session = numberAt(params, "session") ?? 0;
+                if (this.state.sessionAt(session).isNull()) { return refused("no such session"); }
+                return this.waitFor(client, request, 0, Awaited.Session(session), params);
+            }
             "session.rename" => {
                 let at = this.state.sessionAt(
                     numberAt(params, "session") ?? 0,
@@ -310,10 +329,24 @@ impl Server {
                 )) done() else refused("its program has ended");
             }
             "block.capture" => {
+                if (textAt(params, "format") == "ansi" && !this.runners[i].terminal.fillsScreen()) {
+                    let shown = this.runners[i].terminal.recording(PAST_SHOWN, MOST_CAPTURED);
+                    return textAnswer(shown.view());
+                }
                 let end = this.runners[i].terminal.rowsKept();
                 let part = this.runners[i].terminal.partBefore(end, end);
+                return textAnswer(part.text.view());
+            }
+            "block.status" => {
                 var out = JsonValue.object();
-                out.insert("text", JsonValue.string(part.text.view()));
+                out.insert("columns", JsonValue.fromU64(this.runners[i].terminal.width() as u64));
+                out.insert("rows", JsonValue.fromU64(this.runners[i].terminal.rowCount() as u64));
+                out.insert("kept", JsonValue.fromU64(this.runners[i].terminal.rowsKept() as u64));
+                out.insert("seconds", JsonValue.fromU64((Timer.now() - this.runners[i].started) / 1000));
+                out.insert("fills", JsonValue.fromBool(this.runners[i].terminal.fillsScreen()));
+                var shown: u64 = 0;
+                for (c in 0..this.clients.length) { if (this.showsBlock(c, block)) { shown += 1; } }
+                out.insert("shown", JsonValue.fromU64(shown));
                 return Answer.Now(out);
             }
             "block.wait" => {
@@ -332,15 +365,7 @@ impl Server {
                     let at = this.state.blockAt(block) ?? { return refused("no such block"); };
                     return exitOf(this.state.blocks[at].exit);
                 }
-                let most = numberAt(params, "for") ?? 0;
-                this.waiters.push(Waiter {
-                    client: this.clients[client].id,
-                    request: request,
-                    block: block,
-                    what: what,
-                    until: if (most == 0) 0 else Timer.now() + most.min(1000000000),
-                });
-                return Answer.Later;
+                return this.waitFor(client, request, block, what, params);
             }
             "block.show" => {
                 if (!this.showsBlock(client, block)) { this.clients[client].shows.push(block); }
@@ -405,10 +430,11 @@ impl Server {
     }
 
     /// Has the client that was used last do something by its name.
-    fn haveDone(borrow mut this, name: StringView) -> Answer {
+    fn haveDone(borrow mut this, name: StringView, wanted: u64?) -> Answer {
         var best: usize? = null;
         var any = false;
         for (c in 0..this.clients.length) {
+            if (wanted is Some(id)) { if (this.clients[c].id != id) { continue; } }
             for (n in this.clients[c].commands[..]) {
                 any = true;
                 if (n.view() != name) { continue; }
@@ -422,6 +448,53 @@ impl Server {
         this.clients[c].link.send(out);
         return done();
     }
+}
+
+impl Server {
+    fn waitFor(
+        borrow mut this,
+        client: usize,
+        request: u64,
+        block: u64,
+        what: Awaited,
+        params: borrow JsonValue,
+    ) -> Answer {
+        let most = numberAt(params, "for") ?? 0;
+        this.waiters.push(Waiter {
+            client: this.clients[client].id,
+            request: request,
+            block: block,
+            what: what,
+            until: if (most == 0) 0 else Timer.now() + most.min(1000000000),
+        });
+        return Answer.Later;
+    }
+
+    /// Has the window that was used last open an address or a file; that decides whether to ask its user.
+    fn haveOpened(borrow mut this, address: StringView, wanted: u64?) -> Answer {
+        if (address.length == 0) { return refused("what is to be opened?"); }
+        var best: usize? = null;
+        for (c in 0..this.clients.length) {
+            if (wanted is Some(id)) { if (this.clients[c].id != id) { continue; } }
+            if (this.clients[c].used == 0) { continue; }
+            if (best.isNull() || this.clients[c].used > this.clients[best!].used) { best = Some(c); }
+        }
+        let c = best ?? { return refused("no window is open"); };
+        var out = JsonValue.object();
+        out.insert("event", JsonValue.string("open"));
+        out.insert("address", JsonValue.string(address));
+        this.clients[c].link.send(out);
+        return done();
+    }
+}
+
+/// How long a capture with its colours may be.
+const MOST_CAPTURED: usize = 32 * 1024 * 1024;
+
+fn textAnswer(text: StringView) -> Answer {
+    var out = JsonValue.object();
+    out.insert("text", JsonValue.string(text));
+    return Answer.Now(out);
 }
 
 fn madeOf(session: u64, window: u64, block: u64) -> Answer {
