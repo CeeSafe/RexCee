@@ -31,7 +31,7 @@ github.com/CeeSafe.
 | 9 | Hosts: `ssh host rexcee pipe` as the socket, in the window and for every command; cp and forward as blocks | done, with the system's ssh; see below |
 | 10 | Windows: ConPTY, live test, the app | done, on x86-64, with an installer (`setup`) |
 | 11 | Linux as a tested platform | done, on Ubuntu 24.04: the command line on x86-64 and ARM, the window on ARM |
-| 12 | Pairing, private networks | designed, not built: docs/PAIRING.md, which advises ssh with a key for RexCee alone |
+| 12 | Pairing, private networks | done as `rexcee pair`: ssh with a key for RexCee alone, or for looking on; no listener of our own (docs/PAIRING.md) |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.
@@ -55,6 +55,8 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   computer's do. `rexcee do` on a host does not reach the window (docs/PAIRING.md). A connection that ends is not made again by itself.
 - The quick terminal and addresses are this computer's only.
 - The way was tried from macOS to Windows 11 and to Ubuntu 24.04, not to another Mac, nor from Linux.
+- `rexcee pair` was tried on macOS and Linux with OpenSSH. On Windows it shows an administrator the line to add; for other users it was
+  never tried there. A device that is removed keeps the connection that it has.
 - `rexcee forward` brings a host's port here, not the other way round.
 - RexCee.app is signed for the Mac it was made on. For others it needs a Developer ID (`rexcee_pack --identity`) and Apple's
   notaries, which was not tried. It has no updates of its own.
@@ -87,4 +89,5 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 | `python3 ../CeeUI/tools/window_png.py --step … app/out/rexcee_app out.png` | the window, with clicks and typing |
 | `cd pack && ceesafec build && out/rexcee_pack` | that the bundle is made and its signature holds |
 | `ceesafec build --target linux --arch x86_64 --cc …` in cli | that Linux still compiles |
+| `cli/tests/pair.sh` | paired devices and those that only watch, with an sshd of its own |
 | `app/tests/linux.sh FOLDER`, on Linux | the window with real keys and clicks, on a display that nobody sees |

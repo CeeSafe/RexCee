@@ -241,7 +241,20 @@ fn commandLine() -> Result<Command, ArgError> {
     forward.argument(Arg.named("ports").required().help("Such as 8080, 8080:80, or 8080:db:5432 for one it reaches"))?;
     all.subcommand(forward)?;
 
-    all.subcommand(Command.create("pipe", "Hand this computer's server on to a RexCee that came over ssh")?)?;
+    var pair = Command.create(
+        "pair",
+        "Let another device reach RexCee here over ssh, with a key that opens nothing else",
+    )?;
+    pair.option(flagOf("watch", "It may look on, but type and change nothing"))?;
+    pair.option(flagOf("yes", "Do not ask"))?;
+    pair.argument(Arg.named("what").required().choices(["add", "list", "remove"][..]))?;
+    pair.argument(Arg.named("name").help("What to call the device"))?;
+    pair.argument(Arg.named("key").help("Its public key: a file that ends in .pub, the key itself, or - to read it"))?;
+    all.subcommand(pair)?;
+
+    var pipe = Command.create("pipe", "Hand this computer's server on to a RexCee that came over ssh")?;
+    pipe.option(flagOf("watch", "Hand it on for looking alone"))?;
+    all.subcommand(pipe)?;
     return Ok(all);
 }
 
@@ -629,7 +642,16 @@ fn percent(m: borrow Matches, name: StringView) -> Result<f64, String> {
 
 /// Commands that need no server, or are about this computer.
 fn isLocal(name: StringView) -> bool {
-    for (one in ["marks", "completion", "keys", "hosts", "pipe", "cp", "forward"]) { if (one == name) { return true; } }
+    for (one in [
+        "marks",
+        "completion",
+        "keys",
+        "hosts",
+        "pipe",
+        "cp",
+        "forward",
+        "pair",
+    ]) { if (one == name) { return true; } }
     return false;
 }
 
@@ -669,8 +691,22 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             printHosts(Config.load(), m.flag("json"));
             return Ok(0);
         }
+        "pair" => {
+            let device = m.value("name") ?? "";
+            return match (whatServer) {
+                "add" => addDevice(device, m.value("key") ?? "", m.flag("watch"), m.flag("yes")),
+                "remove" => removeDevice(device),
+                _ => listDevices(),
+            };
+        }
         "pipe" => {
-            let own = Caller.open(true)?;
+            var own = Caller.open(true)?;
+            // Before the other side can say anything. A server that does not know of it refuses, and there is no connection.
+            if (m.flag("watch") && own.call("client.limit", JsonValue.object()).isErr()) {
+                return Err(
+                    text("the server that runs here is older and cannot limit a connection: it has to be started anew"),
+                );
+            }
             return match (servePipe(own.link.fd.twin())) { Ok() => Ok(0), Err(why) => Err(why) };
         }
         "config" => { if (m.value("what") != Some("reload")) { return configure(m); } }

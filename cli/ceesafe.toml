@@ -1,12 +1,13 @@
 [package]
 name = "rexcee"
-version = "0.1.0"
+version = "0.2.0"
 kind = "executable"
 out-of-memory = "panic"
 ceesafec = ">=0.95.127"
 tests = ["tests"]
 
 [dependencies]
+encoding = { path = "../../../CeeSafeLibs/encoding" }
 args = { path = "../../../CeeSafeLibs/args" }
 json = { path = "../../../CeeSafeLibs/json" }
 rex_config = { path = "../config" }

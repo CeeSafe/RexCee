@@ -13,6 +13,10 @@ name = "code_terminal"
 source = "path+../../ceesafe-editor/terminal"
 
 [[package]]
+name = "encoding"
+source = "path+../../../CeeSafeLibs/encoding"
+
+[[package]]
 name = "json"
 source = "path+../../../CeeSafeLibs/json"
 

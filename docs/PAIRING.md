@@ -1,6 +1,6 @@
 # Pairing: threat model and design
 
-Phase 12 of docs/PLAN.md. Nothing in here is built. It asks how a device could reach RexCee without the user setting up ssh, what could
+Phase 12 of docs/PLAN.md. Way A below is built, with looking on alone; B and C are not. It asks how a device could reach RexCee without the user setting up ssh, what could
 go wrong, and whether that is worth it.
 
 ## The advice in short
@@ -8,10 +8,10 @@ go wrong, and whether that is worth it.
 **Do not build a listener of our own now.** Whoever may speak to RexCee's server has a shell, and the CeeSafe libraries that would guard
 the door say themselves that they are not to protect anything yet. ssh does the job for every device that RexCee runs on.
 
-What is worth doing instead, in this order:
+What was done instead:
 
-1. `rexcee pair`: makes adding a device to ssh easy, with a key that can do nothing but RexCee.
-2. A view-only way in, which is the one thing that ssh alone cannot give.
+1. `rexcee pair` makes adding a device to ssh easy, with a key that can do nothing but RexCee.
+2. With `--watch` the device may only look on, which is the one thing that ssh alone cannot give.
 
 A listener of our own is to be looked at again when the conditions at the end are met.
 
@@ -25,7 +25,8 @@ A listener of our own is to be looked at again when the conditions at the end ar
 | That sessions go on | `server.stop` ends all of them |
 | What the user believes they see | Someone who types in the wrong computer's shell does the harm themselves |
 
-The protocol has no lesser rights: a client may do all of it. So "may connect" and "may run anything as the user" are the same.
+A client may do all of it, unless its connection was limited to looking on. So but for those, "may connect" and "may run anything as the
+user" are the same.
 
 ## Who is trusted today
 
@@ -79,23 +80,28 @@ Not looked at: how the terminal takes damaged or hostile output. It is memory-sa
 
 ## The ways it could be done
 
-### A. ssh, made easy (advised)
+### A. ssh, made easy (built)
 
-`rexcee pair` on the computer to be reached takes the public key of the other device, shows its fingerprint, and once the user agrees
+`rexcee pair add NAME KEY` on the computer to be reached takes the public key of the other device, shows its fingerprint, and once the user agrees
 adds one line to `~/.ssh/authorized_keys`:
 
-    restrict,command="/path/to/rexcee pipe" ssh-ed25519 AAAA… rexcee: laptop
+    restrict,command="/path/to/rexcee pipe" ssh-ed25519 AAAA… rexcee:laptop
 
 - `restrict` takes away forwarding of ports, agents and X11, and a terminal of ssh's own. `command` lets the key do nothing but RexCee.
-- That is order, not a wall: who may type into a block has a shell. A wall needs `rexcee pipe --watch`, where the server takes only
-  `state.get`, `state.watch`, `block.show`, `block.hide` and `block.capture` from that client, and no input. The server must hold to it,
-  not the pipe or the window. What such a device sees is still all that the blocks show.
-- `rexcee pair list` and `rexcee pair remove NAME` touch only lines that end in `rexcee: NAME`. The file is written anew beside the old
-  one and put in its place, so that a failure does not lock the user out.
+- That is order, not a wall: who may type into a block has a shell. A wall is `--watch`: the line then runs `rexcee pipe --watch`, which has
+  the server limit the connection before the device can say anything. The server holds to it, not the pipe or the window: it answers
+  five methods, listed in docs/PROTOCOL.md, drops input and refuses all else, what is new included. A server of an older version does not
+  know the limit, and then there is no connection. What such a device sees is still all that the blocks show, with what scrolled away.
+- One that looks on can have a program that fills the screen draw itself anew, as any that shows a block does. It changes nothing else.
+- `rexcee pair list` and `rexcee pair remove NAME` touch only lines that are ours: they begin with the `command` above and end in
+  `rexcee:NAME`. The file is written anew beside the old one and put in its place, so that a failure does not lock the user out. One that
+  is a link is left alone.
+- A key that is in the file already is refused: ssh takes the first line that fits, which could be one that opens everything.
+- Removing a device does not end the connection that it has.
 - `cp` and `forward` need a usual key; with this one they are refused.
-- The computer must run sshd. RexCee says so when it does not, and never turns it on itself.
+- The computer must run sshd. RexCee says so, and never turns it on itself.
 - On Windows the keys of administrators are in a file for the whole computer (`administrators_authorized_keys`). `rexcee pair` leaves
-  that alone and says what to do.
+  that alone, and shows the line to put there.
 
 New trust: none. New code that guards something: the writing of one line, and the list of what a watcher may do.
 
@@ -136,21 +142,20 @@ All of these:
 
 1. ceetls had a review from outside, its findings are fixed, and it no longer says not to use it; or the project takes OpenSSL.
 2. There is a device that A cannot serve and that someone wants to use, which means a phone app.
-3. View-only clients exist and are tested, so that a device need not get everything.
+3. Looking on alone, which is there now, has been in use for a while.
 4. The terminal and the frames were fuzzed with hostile input.
 5. Someone other than its author has reviewed the pairing itself.
 
-## How the advised steps would be checked
+## How it is checked
 
 | Step | Checks |
 |---|---|
 | What was closed | `app/tests/hosts_test.cee`: a host that sends `do` changes nothing in the window, and its notices carry its name |
-| `rexcee pair` | On a scratch file: adding, adding twice, removing, lines of others left to the letter, a file without a last line end, no file, a key that is none, a name with a quote or a line end in it |
-| The key | Against a real sshd: another command, a forwarded port and a terminal are refused |
-| View-only | Every method of docs/PROTOCOL.md is tried by a watcher, and all but the five are refused; so is input. A new method is refused until someone allows it |
+| `rexcee pair` | `cli/tests/pair_test.cee`: adding, adding twice, removing, lines of others left to the letter, a file without a last line end, a key that is none, a name with a quote or a line end in it |
+| The key | `cli/tests/pair.sh`, against a real sshd: another command and a forwarded port are refused |
+| Looking on | `cli/tests/pair.sh` tries every method of docs/PROTOCOL.md as a watcher, and all but the five are refused. Typing into the window was tried by hand |
 
 ## Questions for the user
 
 1. Is A enough, or is a phone app wanted? Everything about B hangs on that.
-2. Is view-only of use to you, for instance to let someone look on? Else step 2 can wait.
-3. Does the rule "no C" also hold for security, should B come before ceetls is reviewed? The advice is to wait rather than to break it.
+2. Does the rule "no C" also hold for security, should B come before ceetls is reviewed? The advice is to wait rather than to break it.

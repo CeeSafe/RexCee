@@ -1,0 +1,285 @@
+// Lets another device reach RexCee over ssh with a key that opens nothing else: a line of the user's `authorized_keys`, which ssh's
+// server reads (docs/PAIRING.md). Lines that are not from here are never changed. A mistake in this file can let someone in, or
+// lock the user out, so what is odd is refused rather than guessed.
+
+import encoding;
+import rex_wire;
+
+const KEY_KINDS: [StringView<static>; 7] = [
+    "ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa", "sk-ssh-ed25519@openssh.com",
+    "sk-ecdsa-sha2-nistp256@openssh.com",
+];
+const OURS: StringView<static> = "restrict,command=\"";
+const MARK: StringView<static> = " rexcee:";
+/// A file that is longer is no list of keys.
+const MOST_KEYS: usize = 1024 * 1024;
+
+struct PublicKey {
+    kind: String;
+    /// The key itself, as Base64.
+    body: String;
+    /// What `ssh-keygen -l` shows.
+    print: String;
+}
+
+/// Reads a public key: its kind, the key and maybe a remark. Options before it are refused, since they would come into the file.
+fn keyOf(text: StringView) -> Result<PublicKey, String> {
+    let whole = text.trim();
+    if (whole.contains("PRIVATE KEY")) {
+        return Err(String.from("this is the private key, which must stay where it is: give the one that ends in .pub"));
+    }
+    if (whole.contains("\n") || whole.contains("\r")) { return Err(String.from("one public key is one line")); }
+    let wrong = "this is no public key: one begins with ssh-ed25519, ssh-rsa or the like";
+    let halves = whole.splitOnce(" ") ?? { return Err(String.from(wrong)); };
+    var known = false;
+    for (kind in KEY_KINDS) { if (kind == halves.left) { known = true; } }
+    if (!known) { return Err(String.from(wrong)); }
+    let rest = halves.right.trim();
+    let body = match (rest.splitOnce(" ")) { Some(more) => more.left, null => rest };
+    var blob = Vector<u8>.create();
+    if (Base64.decode(body.bytes(), mut blob).isErr()) { return Err(String.from("the key is damaged")); }
+    // The key says its own kind first: four bytes of length, then the name.
+    let kind = halves.left.bytes();
+    var same = blob.length > 4 + kind.length + 4 && blob[..].readBE<u32>(0) as usize == kind.length;
+    if (same) { for (i in 0..kind.length) { if (blob[4 + i] != kind[i]) { same = false; } } }
+    if (!same) { return Err(String.from("the key is damaged")); }
+    let sum = Sha256.of(blob[..]);
+    var print = Vector<u8>.create();
+    Base64.encode(sum[..], mut print);
+    var shown = StringView.fromUtf8(print[..]) ?? "";
+    while (shown.endsWith("=")) { shown = shown[..shown.length - 1]; }
+    return Ok(PublicKey {
+        kind: String.from(halves.left), body: String.from(body), print: String.format($"SHA256:{shown}"),
+    });
+}
+
+fn isDeviceName(name: StringView) -> bool {
+    if (name.length == 0 || name.length > 40) { return false; }
+    for (b in name.bytes()) {
+        let plain =
+            (b >= 'a' && b <= 'z') ||
+                (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.';
+        if (!plain) { return false; }
+    }
+    return true;
+}
+
+/// The line for a key. Null when the program's place cannot be written safely in it.
+fn pairLine(program: StringView, key: borrow PublicKey, name: StringView, watches: bool) -> String? {
+    for (b in program.bytes()) { if (b < 0x20 || b == '"' || b == '\'' || b == '%' || b == 0x7F) { return null; } }
+    let quote: StringView = if (onWindows()) "\\\"" else "'";
+    let limit: StringView = if (watches) " --watch" else "";
+    let (kind, body) = (key.kind.view(), key.body.view());
+    return Some(String.format($"{OURS}{quote}{program}{quote} pipe{limit}\" {kind} {body}{MARK}{name}"));
+}
+
+/// The device's name, when the line is one of ours.
+fn deviceOf(line: StringView) -> StringView? {
+    let one = line.trim();
+    if (!one.startsWith(OURS)) { return null; }
+    let bytes = one.bytes();
+    var at = one.length;
+    while (at > 0 && bytes[at - 1] != ' ') { at -= 1; }
+    if (at == 0 || !one[at - 1..].startsWith(MARK)) { return null; }
+    let name = one[at - 1 + MARK.length..];
+    return if (isDeviceName(name)) Some(name) else null;
+}
+
+/// The file with a line more. Refused when the name is taken, or the key is in the file already, whatever for.
+fn withDevice(file: StringView, line: StringView, key: borrow PublicKey, name: StringView) -> Result<String, String> {
+    var number: usize = 0;
+    for (one in file.split("\n")) {
+        number += 1;
+        if (one.trim().startsWith("#")) { continue; }
+        if (deviceOf(one) == Some(name)) {
+            return Err(String.format($"{name} is paired already: `rexcee pair remove {name}` first"));
+        }
+        // Another line with this key would open more than this one, or less, whichever comes first.
+        for (word in one.split(" ")) {
+            if (word.trim() == key.body.view()) {
+                return Err(
+                    String.format(
+                        $"this key is in the file already, in line {number}: use a key of its own for RexCee",
+                    ),
+                );
+            }
+        }
+    }
+    var out = String.from(file);
+    if (file.length > 0 && !file.endsWith("\n")) { out.append("\n"); }
+    out.append(line);
+    out.append("\n");
+    return Ok(out);
+}
+
+/// The file without a device's line; null when it has none.
+fn withoutDevice(file: StringView, name: StringView) -> String? {
+    var out = String.create();
+    var had = false;
+    var rest = file;
+    while (rest.length > 0) {
+        let bytes = rest.bytes();
+        var end: usize = 0;
+        while (end < bytes.length && bytes[end] != '\n') { end += 1; }
+        if (end < bytes.length) { end += 1; }
+        if (deviceOf(rest[..end]) == Some(name)) { had = true; } else { out.append(rest[..end]); }
+        rest = rest[end..];
+    }
+    return if (had) Some(out) else null;
+}
+
+// ---- the file ------------------------------------------------------------------------------------------------------
+
+fn sshFolder() -> Result<String, String> {
+    let home = Environment.variable(if (onWindows()) "USERPROFILE" else "HOME") ?? "";
+    if (home.length == 0) { return Err(String.from("there is no home folder")); }
+    return Ok(String.format($"{home}/.ssh"));
+}
+
+/// Whether Windows' sshd looks elsewhere for this user's keys: for administrators it has one file for the whole computer.
+fn isAdministrator() -> bool {
+    if (!onWindows()) { return false; }
+    var words = Vector<StringView>.create();
+    words.push("/groups");
+    let Ok(said) = Process.capture("whoami", words, null) else { return true; };
+    return (StringView.fromUtf8(said.stdout[..]) ?? "S-1-5-32-544").contains("S-1-5-32-544");
+}
+
+fn readKeys(path: StringView) -> Result<String, String> {
+    match (File.kind(path)) {
+        Ok(null) => { return Ok(String.create()); }
+        Ok(Some(PathKind.File)) => {}
+        _ => { return Err(String.format($"{path} is no file that can be read")); }
+    }
+    let failed = String.format($"{path} cannot be read");
+    var file = File.open(path).ok() ?? { return Err(failed); };
+    var bytes = Vector<u8>.create();
+    var buffer = [0u8; 4096];
+    loop {
+        let count = file.read(mut buffer[..]).ok() ?? { return Err(failed); };
+        if (count == 0) { break; }
+        bytes.extend(buffer[..count]);
+        if (bytes.length > MOST_KEYS) { return Err(String.format($"{path} is too long for a list of keys")); }
+    }
+    return Ok(String.from(StringView.fromUtf8(bytes[..]) ?? {
+        return Err(String.format($"{path} has bytes that are no text; it is left alone"));
+    }));
+}
+
+/// Writes the file anew beside the old one, and puts it in its place at once: whoever logs in meanwhile finds one or the other.
+fn writeKeys(folder: StringView, text: StringView) -> Result<void, String> {
+    let path = String.format($"{folder}/authorized_keys");
+    if (!onWindows() && File.readSymbolicLink(path.view()).isOk()) {
+        return Err(String.format($"{path} is a link to another file; it is left alone"));
+    }
+    let failed = String.format($"{path} cannot be written");
+    if (File.kind(folder).ok() == Some(null)) {
+        if (Directory.create(folder).isErr()) { return Err(failed); }
+        if (!onWindows() && File.setPermissions(folder, 0o700).isErr()) { return Err(failed); }
+    }
+    let id = Process.id();
+    let new = String.format($"{path}.rexcee-{id}");
+    var file = File.create(new.view()).ok() ?? { return Err(failed); };
+    let written = (onWindows() || File.setPermissions(new.view(), 0o600).isOk()) && file.write(text.bytes()).isOk() &&
+        file.syncAll().isOk() && File.rename(new.view(), path.view()).isOk();
+    if (!written) {
+        let _ = File.remove(new.view());
+        return Err(failed);
+    }
+    return Ok();
+}
+
+// ---- the command ---------------------------------------------------------------------------------------------------
+
+/// The key that is named: itself, a file's, or with `-` what comes in.
+fn givenKey(given: StringView) -> Result<PublicKey, String> {
+    if (given == "-") {
+        var line = String.create();
+        let Ok(true) = Console.readLine(mut line) else { return Err(String.from("no key came")); };
+        return keyOf(line.view());
+    }
+    if (given.contains(" ")) { return keyOf(given); }
+    if (File.kind(given).ok() == Some(null)) { return Err(String.format($"there is no file {given}")); }
+    return keyOf(readKeys(given)?.view());
+}
+
+fn addDevice(name: StringView, given: StringView, watches: bool, agreed: bool) -> Result<i32, String> {
+    if (!isDeviceName(name)) {
+        return Err(String.from("a device's name is of letters, digits, `-`, `_` and `.`, at most 40"));
+    }
+    if (given.length == 0) {
+        return Err(String.from("give the device's public key: the file, the key itself, or - to read it"));
+    }
+    if (given == "-" && !agreed) {
+        return Err(String.from("with - there is nobody to ask: compare the key, then add --yes"));
+    }
+    let key = givenKey(given)?;
+    let Ok(program) = Process.executable() else { return Err(String.from("this program's place is not known")); };
+    let line = pairLine(program.view(), key, name, watches) ?? {
+        return Err(String.format($"ssh cannot be told of a program in this place: {program}"));
+    };
+    if (isAdministrator()) {
+        Console.writeErrorLine(
+            "You are an administrator here, and Windows keeps the keys of all of those in one file. rexcee leaves it",
+        );
+        Console.writeErrorLine(
+            "alone; put this line into C:\\ProgramData\\ssh\\administrators_authorized_keys yourself:",
+        );
+        Console.writeLine($"{line}");
+        return Ok(1);
+    }
+    let folder = sshFolder()?;
+    let path = String.format($"{folder}/authorized_keys");
+    let _ = withDevice(readKeys(path.view())?.view(), line.view(), key, name)?;
+    if (!agreed) {
+        let may: StringView = if (watches) "see all that your terminals show, and type nothing"
+            else "use your terminals as you do, which means everything you may do here";
+        Console.writeLine($"{name}  {key.kind}\n{key.print}\n");
+        Console.writeLine(
+            $"With this key it can {may}. On the device, `ssh-keygen -l -f KEY.pub` shows the same number.",
+        );
+        Console.write("Pair it? [y/N] ");
+        Console.flush();
+        var answer = String.create();
+        let read = Console.readLine(mut answer).ok() ?? false;
+        if (!read || !answer.view().trim().equalsIgnoreAsciiCase("y")) {
+            Console.writeLine("Nothing was changed.");
+            return Ok(1);
+        }
+    }
+    // Read once more: the user may have thought for long.
+    let text = withDevice(readKeys(path.view())?.view(), line.view(), key, name)?;
+    writeKeys(folder.view(), text.view())?;
+    let user = Environment.variable(if (onWindows()) "USERNAME" else "USER") ?? "you";
+    Console.writeLine(
+        $"{name} is paired. This computer has to let ssh in; on a Mac that is Remote Login, in the settings for sharing.",
+    );
+    Console.writeLine($"In the configuration there:  host NAME = {user}@THIS-COMPUTER");
+    return Ok(0);
+}
+
+fn listDevices() -> Result<i32, String> {
+    let folder = sshFolder()?;
+    let text = readKeys(String.format($"{folder}/authorized_keys").view())?;
+    for (line in text.view().split("\n")) {
+        let name = deviceOf(line) ?? { continue; };
+        let rights: StringView = if (line.contains(" pipe --watch\" ")) "watches" else "all";
+        var print = String.from("?");
+        for (kind in KEY_KINDS) {
+            let parts = line.splitOnce(String.format($"\" {kind} ").view()) ?? { continue; };
+            let rest = parts.right;
+            if (keyOf(String.format($"{kind} {rest}").view()) is Ok(key)) { print = key.print.clone(); }
+        }
+        Console.writeLine($"{name}  {rights}  {print}");
+    }
+    return Ok(0);
+}
+
+fn removeDevice(name: StringView) -> Result<i32, String> {
+    let folder = sshFolder()?;
+    let text = readKeys(String.format($"{folder}/authorized_keys").view())?;
+    let left = withoutDevice(text.view(), name) ?? { return Err(String.format($"no device is paired as {name}")); };
+    writeKeys(folder.view(), left.view())?;
+    Console.writeLine($"{name} cannot connect any more. A connection that it has goes on until it ends.");
+    return Ok(0);
+}

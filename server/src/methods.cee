@@ -9,6 +9,17 @@ import rex_wire;
 /// The size of a terminal, at most.
 const MOST_CELLS: u64 = 1000;
 
+/// What a client that only watches may ask. All else is refused, and so is a method that is new until it is put here.
+fn isForWatchers(method: StringView) -> bool {
+    for (one in ["state.get", "state.watch", "block.show", "block.hide", "block.capture"]) {
+        if (one == method) { return true; }
+    }
+    return false;
+}
+
+/// What a window tells of itself as it goes along. From one that only watches it is passed over without a word.
+fn isPassedOver(method: StringView) -> bool => method == "client.show" || method == "block.size";
+
 impl Server {
     fn perform(
         borrow mut this,
@@ -45,7 +56,19 @@ impl Server {
                 return done();
             }
             "state.get" => { return Answer.Now(this.state.toJson()); }
+            "client.limit" => {
+                // There is no way back, so whoever asks first can hand the connection on.
+                this.clients[client].onlyWatches = true;
+                this.clients[client].commands.clear();
+                this.clients[client].session = 0;
+                return done();
+            }
             "state.watch" => {
+                if (this.clients[client].onlyWatches) {
+                    var limit = JsonValue.object();
+                    limit.insert("event", JsonValue.string("limit"));
+                    this.clients[client].link.send(limit);
+                }
                 this.clients[client].watches = true;
                 let event = this.stateEvent();
                 this.clients[client].link.send(event);

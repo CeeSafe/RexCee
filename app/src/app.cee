@@ -39,6 +39,8 @@ struct App {
     line: Line;
     /// The name of the computer whose sessions show; "" for this one.
     host: String;
+    /// The connection may only look on: what the user types there is not sent.
+    onlyWatches: bool;
     /// Why its connection ended, or "".
     lost: String;
     /// This computer's server while another's sessions show: what it tells the window is still heard.
@@ -120,6 +122,7 @@ impl App {
     fn create() -> App => App {
         line: Line.none(),
         host: String.create(),
+        onlyWatches: false,
         lost: String.create(),
         home: Line.none(),
         waker: null,
@@ -172,6 +175,7 @@ impl App {
         this.known = false;
         this.told = null;
         this.lost = String.create();
+        this.onlyWatches = false;
         let waker = this.waker ?? { return; };
         if (this.config.hostOf(this.host.view()) is Some(i)) {
             let host = Host {
@@ -251,6 +255,10 @@ impl App {
             "config" => {
                 // This window has this computer's.
                 if (this.host.length == 0) { this.rereads = true; }
+                return;
+            }
+            "limit" => {
+                this.onlyWatches = true;
                 return;
             }
             "do" => {

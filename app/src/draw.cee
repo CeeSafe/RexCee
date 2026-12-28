@@ -378,6 +378,7 @@ impl App {
         }
         let name = String.format($"terminal-{block}");
         let laid = ui.boxOfHash(hashId(name.view())).isSome();
+        var types = false;
         let tile = borrow mut this.tiles[i];
         tile.view.fontSize = this.font;
         tile.view.shades = shades(this.colors, this.isDark);
@@ -386,6 +387,7 @@ impl App {
         if (tile.out.length > 0) {
             this.line.typeInto(block, tile.out[..]);
             tile.out.clear();
+            types = true;
         }
         if (laid && (tile.view.columns != tile.columns || tile.view.rows != tile.rows)) {
             tile.columns = tile.view.columns;
@@ -395,6 +397,7 @@ impl App {
             params.insert("rows", JsonValue.fromU64(tile.rows as u64));
             this.line.ask("block.size", params);
         }
+        if (types && this.onlyWatches) { this.say("You may only watch here"); }
     }
 
     /// The edges between blocks, which can be dragged.

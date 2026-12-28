@@ -94,6 +94,7 @@ impl App {
             ui.open(Style.box().w(Size.fixed(6.0)).h(Size.fixed(6.0)).rounded(Radius.Full).bg(color));
             ui.close();
             ui.label(title, look(13.0, if (shown) c.ink else c.quiet));
+            if (shown && this.onlyWatches) { ui.label("view only", look(11.0, c.quiet)); }
             ui.close();
             let _ = ui.access(hashId(id.view()), AccessRole.Button, title.bytes());
             if (ui.clicked(id.view())) { to = Some(i); }

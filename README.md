@@ -85,6 +85,15 @@ The window's sidebar then has the computers, and every command takes one:
 The system's `ssh` and `scp` do it, with your keys, your `~/.ssh/config` and your known hosts. Connect once with `ssh` before, so that the
 computer is known; the window cannot ask for a password. Sessions there go on when the connection ends.
 
+A device can have a key that opens RexCee and nothing else. Make one there (`ssh-keygen -t ed25519 -f ~/.ssh/rexcee`, and name it with
+`IdentityFile` in its `~/.ssh/config`), bring `rexcee.pub` over, and on the computer that is to be reached:
+
+    rexcee pair add tablet rexcee.pub             # shows the key and asks
+    rexcee pair add tv rexcee.pub --watch         # may look on, but type and change nothing
+    rexcee pair list                              # and remove NAME
+
+Who may type into a terminal has all your rights there; only `--watch` takes them away (docs/PAIRING.md).
+
 ## Configuration
 
 `rexcee config init` writes a file with all that can be set, each line a comment; `rexcee config path` says where it is:

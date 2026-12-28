@@ -13,6 +13,10 @@ A unix socket, `~/Library/Application Support/RexCee/server.sock` (on Windows `%
 From another computer the same frames go through ssh: `rexcee pipe` there starts the server if need be, writes the line `RexCee pipe 1`,
 and from then on hands on what comes and goes. What a login script writes before that line is passed over.
 
+`rexcee pipe --watch` first has the server limit the connection (`client.limit`), so that it answers `state.get`, `state.watch`,
+`block.show`, `block.hide` and `block.capture` alone. `client.show` and `block.size` have no effect then, input is dropped, all else is
+refused, and `state.watch` first gives `{"event": "limit"}`.
+
 A request is `{"id", "method", "params"}`; its answer `{"id", "result"}` or `{"id", "error": "text"}`. Without being asked the
 server sends `{"event": "state", "state"}` to those who watch, and `{"event": "size", "block", "columns", "rows"}` to those who
 show the block. Those who watch also get `{"event": "notice", "block", "title", "text"}` for what a program tells its user (OSC 9
@@ -29,6 +33,7 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A size 
 | client.show | session (that the user has before them, or 0), commands (a list of names) | |
 | client.list | | the clients that gave commands: client, session, commands |
 | client.do | name | the client used last is told to do it |
+| client.limit | | from now on this connection may only watch, for as long as it lasts |
 | state.get | | the state |
 | state.watch | | the state as an event, now and with each change |
 | session.create | name, window (its name), and *start* | session, window, block |

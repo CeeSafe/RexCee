@@ -47,6 +47,8 @@ struct Runner {
 struct Client {
     id: u64;
     link: Link;
+    /// It may look on and do nothing else, for as long as it is connected.
+    onlyWatches: bool;
     /// It gets the state with every change.
     watches: bool;
     /// The blocks whose output it gets.
@@ -235,7 +237,8 @@ impl Server {
             let id = this.nextClient;
             this.nextClient += 1;
             this.clients.push(Client {
-                id: id, link: Link.over(fd), watches: false, shows: Vector<u64>.create(), place: 0, stuck: 0,
+                id: id, link: Link.over(fd), onlyWatches: false,
+                watches: false, shows: Vector<u64>.create(), place: 0, stuck: 0,
                 session: 0, commands: Vector<String>.create(), used: 0,
             });
         }
@@ -676,6 +679,7 @@ impl Server {
             let frame = this.clients[i].link.next() ?? { return; };
             match (frame.kind) {
                 FrameKind.Input => {
+                    if (this.clients[i].onlyWatches) { continue; }
                     this.clients[i].used = Timer.now();
                     this.typeInto(frame.block, frame.bytes[..]);
                 }
@@ -688,7 +692,10 @@ impl Server {
                     let nothing = JsonValue.object();
                     let request = numberAt(message, "id") ?? 0;
                     let params = message.get("params") ?? borrow nothing;
-                    let answer = this.perform(i, request, textAt(message, "method"), params);
+                    let method = textAt(message, "method");
+                    let answer = if (!this.clients[i].onlyWatches || isForWatchers(method)) this.perform(
+                        i, request, method, params,
+                    ) else if (isPassedOver(method)) done() else refused("this connection may only watch");
                     this.answer(client, request, answer);
                 }
             }

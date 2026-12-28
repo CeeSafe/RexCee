@@ -1,0 +1,51 @@
+const KEY: StringView<static> = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f someone@there";
+
+fn lineFor(name: StringView, watches: bool) -> String {
+    let Ok(key) = keyOf(KEY) else { return String.create(); };
+    return pairLine("/Apps/Rex Cee/rexcee", key, name, watches) ?? String.create();
+}
+
+@test
+fn publicKeysAreRead() -> Result<void, TestFailure> {
+    let Ok(key) = keyOf(KEY) else { return Check.isTrue(false, "a key"); };
+    Check.equalText("ssh-ed25519", key.kind.view())?;
+    Check.isTrue(key.print.view().startsWith("SHA256:") && key.print.length == 50, "its number")?;
+    let body = key.body.view();
+    let bad = [
+        "", "ssh-ed25519", "ssh-ed25519 AAAA", "ssh-rsa not*base64", "-----BEGIN OPENSSH PRIVATE KEY-----",
+        // Anything before the key would be an option in the file.
+        "command=\"sh\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+    ];
+    for (one in bad) { Check.isTrue(keyOf(one).isErr(), one)?; }
+    // One kind's name with the key of another, and two lines.
+    Check.isTrue(keyOf(String.format($"ssh-rsa {body}").view()).isErr(), "another kind")?;
+    return Check.isTrue(keyOf(String.format($"{KEY}\n{KEY}").view()).isErr(), "two keys");
+}
+
+@test
+fn theLineOpensOnlyRexCee() -> Result<void, TestFailure> {
+    Check.equalText(
+        "restrict,command=\"'/Apps/Rex Cee/rexcee' pipe --watch\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f rexcee:tab-1",
+        lineFor("tab-1", true).view(),
+    )?;
+    let Ok(key) = keyOf(KEY) else { return Check.isTrue(false, "a key"); };
+    for (place in ["/a'b/rexcee", "/a\"b", "/a\nb", "/a%b"]) { Check.isTrue(pairLine(place, key, "x", false).isNull(), place)?; }
+    for (name in ["", "a b", "a\"", "a\nb", "ü"]) { Check.isTrue(!isDeviceName(name), name)?; }
+    return Ok();
+}
+
+@test
+fn linesOfOthersStay() -> Result<void, TestFailure> {
+    let Ok(key) = keyOf(KEY) else { return Check.isTrue(false, "a key"); };
+    let line = lineFor("tab", false);
+    let others = "# mine\r\n\n  ssh-rsa AAAAB3 me@home rexcee:tab\nssh-rsa AAAAB4 last";
+    let Ok(with) = withDevice(others, line.view(), key, "tab") else { return Check.isTrue(false, "added"); };
+    Check.equalText(String.format($"{others}\n{line}\n").view(), with.view())?;
+    Check.equalText(
+        String.format($"{others}\n").view(), (withoutDevice(with.view(), "tab") ?? String.create()).view(),
+    )?;
+    Check.isTrue(withoutDevice(others, "tab").isNull(), "a line of another is not taken for ours")?;
+    Check.isTrue(withDevice(with.view(), line.view(), key, "tab").isErr(), "a name counts once")?;
+    Check.isTrue(withDevice(with.view(), line.view(), key, "other").isErr(), "a key counts once")?;
+    return Check.isTrue(withDevice(String.format($"{KEY}\n").view(), line.view(), key, "x").isErr(), "also one that opens all");
+}
