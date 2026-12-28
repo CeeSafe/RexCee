@@ -1,0 +1,31 @@
+// What a Mac's app has beside the window: its menus, and its addresses.
+
+import ceeui;
+import rex_config;
+
+@test
+fn everyCommandIsInAMenuOnce() -> Result<void, TestFailure> {
+    let menus = appMenu();
+    Check.isTrue(menus.leftOut() == 0, "all fit")?;
+    for (one in allCommands()) {
+        var count: usize = 0;
+        for (k in 0..menus.partCount()) {
+            if (menus.partKind(k) is MenuPartKind.Item && menus.partAction(k) == hashId(one.name)) { count += 1; }
+        }
+        Check.equalText("", if (count == 1) "" else one.name)?;
+    }
+    return Ok();
+}
+
+@test
+fn addressesShowAndDoNothingElse() -> Result<void, TestFailure> {
+    Check.isTrue(placeOf("rexcee://session/my%20work") == Some(Place.Session(String.from("my work"))), "a name")?;
+    Check.isTrue(placeOf("RexCee://block/b12/") == Some(Place.Block(12)), "a block as the command line writes it")?;
+    Check.isTrue(placeOf("rexcee://window/7") == Some(Place.Window(7)), "a number alone")?;
+    Check.isTrue(placeOf("rexcee://quick") is Some(Place.Quick), "the quick terminal")?;
+    for (bad in [
+        "rexcee://", "rexcee://run/ls", "rexcee://block/x", "rexcee://session/", "rexcee://session/%f", "rexcee://session/%ff",
+        "http://session/a",
+    ]) { Check.equalText("", if (placeOf(bad).isNull()) "" else bad)?; }
+    return Ok();
+}

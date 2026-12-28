@@ -1,0 +1,38 @@
+// The quick terminal: a window without a frame at the top of the screen, which a key shows from any program. It is an App of its
+// own with its own connection, and shows the session called "Quick", which the server keeps as it does any other.
+
+import json;
+
+const QUICK: StringView<static> = "Quick";
+
+impl App {
+    fn createQuick() -> App {
+        var app = App.create();
+        app.isQuick = true;
+        return app;
+    }
+
+    /// Finds the quick terminal's session, or has one made.
+    fn findQuick(borrow mut this) {
+        if (!this.known || this.awaited != 0 || this.shownSession().isSome()) { return; }
+        for (i in 0..this.state.sessions.length) {
+            if (this.state.sessions[i].label.view() == QUICK) {
+                this.session = this.state.sessions[i].id;
+                return;
+            }
+        }
+        var params = JsonValue.object();
+        params.insert("name", JsonValue.string(QUICK));
+        this.awaited = this.line.ask("session.create", params);
+    }
+
+    /// The state changed. A session that ended takes the window with it; the next is made when it is shown again.
+    fn knowQuick(borrow mut this) {
+        if (this.session != 0 && this.shownSession().isNull()) {
+            this.session = 0;
+            this.isOver = true;
+        } else if (!this.isOver) {
+            this.findQuick();
+        }
+    }
+}

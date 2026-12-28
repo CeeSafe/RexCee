@@ -1,0 +1,7 @@
+[package]
+name = "rexcee_pack"
+version = "0.1.0"
+kind = "executable"
+out-of-memory = "panic"
+ceesafec = ">=0.95.127"
+tests = ["tests"]

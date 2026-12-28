@@ -1,0 +1,18 @@
+@test
+fn theIconIsAPicture() -> Result<void, TestFailure> {
+    let side: usize = 32;
+    let pixels = drawIcon(side);
+    Check.isTrue(pixels.length == side * side * 4, "each pixel")?;
+    Check.isTrue(pixels[3] == 0, "nothing in the corner")?;
+    let green = (16 * side + 10) * 4;
+    Check.isTrue(pixels[green + 3] == 255 && pixels[green + 1] > pixels[green], "the first block")?;
+    let png = pngOf(pixels[..], side);
+    return Check.isTrue(png.length > 100 && png[1] == 'P', "written as a PNG");
+}
+
+@test
+fn theVersionIsRead() -> Result<void, TestFailure> {
+    let version = versionOf("[package]\nname = \"a\"\nversion = \"1.2.3\" # now\n") ?? String.create();
+    Check.equalText("1.2.3", version.view())?;
+    return Check.isTrue(versionOf("name = \"a\"").isNull(), "or none is");
+}

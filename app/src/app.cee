@@ -78,6 +78,18 @@ struct App {
     notice: String;
     noticeUntil: u64;
     copied: String?;
+    /// Whether this is the quick terminal, which shows a session of its own.
+    isQuick: bool;
+    /// Whether the windows are on a Mac's screen, not a script's.
+    onMac: bool;
+    /// The quick terminal is to be shown, or hidden if it shows.
+    turnsQuick: bool;
+    /// The quick terminal's session ended: its window is to go.
+    isOver: bool;
+    /// The keys are others than the menus show.
+    keysChanged: bool;
+    /// What an address asked for, until the state is known.
+    wanted: Place?;
 }
 
 fn blockParams(block: u64) -> JsonValue {
@@ -132,6 +144,12 @@ impl App {
         notice: String.create(),
         noticeUntil: 0,
         copied: null,
+        isQuick: false,
+        onMac: false,
+        turnsQuick: false,
+        isOver: false,
+        keysChanged: true,
+        wanted: null,
     };
 
     fn say(borrow mut this, what: StringView) {
@@ -237,10 +255,11 @@ impl App {
         this.state = state;
         let first = !this.known;
         this.known = true;
-        if (first && this.state.sessions.length == 0) { this.newSession(); }
+        if (this.isQuick) { this.knowQuick(); }
+        if (first && !this.isQuick && this.state.sessions.length == 0) { this.newSession(); }
         this.followBlock();
         // When the one that shows is gone, the one in its place.
-        if (this.shownSession().isNull() && this.state.sessions.length > 0) {
+        if (!this.isQuick && this.shownSession().isNull() && this.state.sessions.length > 0) {
             this.session = this.state.sessions[before.min(this.state.sessions.length - 1)].id;
         }
         var i: usize = 0;
@@ -450,6 +469,7 @@ impl App {
             "font-usual" => { this.font = this.config.fontSize; }
             // By way of the server, so that all windows hear of it.
             "config-reload" => { this.line.ask("config.reload", JsonValue.object()); }
+            "quick" => { this.turnsQuick = true; }
             "reconnect" => { this.connect(); }
             _ => {}
         }
@@ -483,7 +503,9 @@ impl App {
         }
         if (first || config.fontSize != this.config.fontSize) { this.font = config.fontSize; }
         if (first || config.sidebar != this.config.sidebar) { this.sidebar = config.sidebar; }
+        if (this.isQuick) { this.sidebar = false; }
         this.config = config;
+        this.keysChanged = true;
         if (!bindKeys(mut ui, this.config)) { this.say("Not all keys could be bound"); }
         let wrong = this.config.problems.length;
         if (wrong > 0) {
@@ -524,6 +546,7 @@ impl WindowApp for App {
             this.configure(mut ui, Config.load(), false);
         }
         this.dress(mut ui);
+        if (this.known) { if (this.wanted.take() is Some(place)) { this.goTo(place); } }
     }
 
     /// Asked once, so always: what the user set wins in `dress`.

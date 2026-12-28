@@ -1,0 +1,123 @@
+// RexCee's icon, drawn from distances: a dark plate with three blocks on it, the first with a prompt. It is drawn for each size,
+// so that the small ones are sharp too.
+
+struct Point {
+    x: f64;
+    y: f64;
+}
+
+/// How far a point is outside of a rounded box, less than 0 inside; all in parts of the icon's side.
+fn boxAway(p: Point, left: f64, top: f64, right: f64, bottom: f64, radius: f64) -> f64 {
+    let x = (p.x - (left + right) / 2.0).abs() - (right - left) / 2.0 + radius;
+    let y = (p.y - (top + bottom) / 2.0).abs() - (bottom - top) / 2.0 + radius;
+    let (ox, oy) = (x.max(0.0), y.max(0.0));
+    return (ox * ox + oy * oy).sqrt() + x.max(y).min(0.0) - radius;
+}
+
+/// How far a point is from a stroke with round ends.
+fn strokeAway(p: Point, from: Point, to: Point, half: f64) -> f64 {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let along = (((p.x - from.x) * dx + (p.y - from.y) * dy) / (dx * dx + dy * dy)).max(0.0).min(1.0);
+    let (x, y) = (p.x - from.x - along * dx, p.y - from.y - along * dy);
+    return (x * x + y * y).sqrt() - half;
+}
+
+struct Paint {
+    red: f64;
+    green: f64;
+    blue: f64;
+    alpha: f64;
+}
+
+impl Paint {
+    /// Lays a colour (0xRRGGBB) over this, as much of it as the shape covers of the pixel.
+    fn lay(borrow mut this, color: u32, away: f64, size: f64) {
+        let cover = (0.5 - away * size).max(0.0).min(1.0);
+        if (cover == 0.0) { return; }
+        let alpha = cover + this.alpha * (1.0 - cover);
+        let part = cover / alpha;
+        this.red += (round<f64>((color >> 16) & 0xFF) - this.red) * part;
+        this.green += (round<f64>((color >> 8) & 0xFF) - this.green) * part;
+        this.blue += (round<f64>(color & 0xFF) - this.blue) * part;
+        this.alpha = alpha;
+    }
+}
+
+/// The icon as rows of RGBA, `side` pixels wide and high.
+fn drawIcon(side: usize) -> Vector<u8> {
+    var out = Vector<u8>.create();
+    let size = round<f64>(side);
+    for (row in 0..side) {
+        for (column in 0..side) {
+            let p = Point { x: (round<f64>(column) + 0.5) / size, y: (round<f64>(row) + 0.5) / size };
+            var paint = Paint { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 };
+            // The plate has the margin that a Mac's icons have.
+            paint.lay(0x2B3547, boxAway(p, 0.098, 0.098, 0.902, 0.902, 0.18), size);
+            paint.lay(0x141A25, boxAway(p, 0.106, 0.106, 0.894, 0.894, 0.172), size);
+            paint.lay(0x3CC9A7, boxAway(p, 0.2, 0.2, 0.55, 0.8, 0.055), size);
+            paint.lay(0x4D5D78, boxAway(p, 0.595, 0.2, 0.8, 0.475, 0.055), size);
+            paint.lay(0xF2A65A, boxAway(p, 0.595, 0.525, 0.8, 0.8, 0.055), size);
+            // The prompt.
+            let tip = Point { x: 0.385, y: 0.395 };
+            paint.lay(0x141A25, strokeAway(p, Point { x: 0.285, y: 0.295 }, tip, 0.026), size);
+            paint.lay(0x141A25, strokeAway(p, tip, Point { x: 0.285, y: 0.495 }, 0.026), size);
+            paint.lay(0x141A25, strokeAway(p, Point { x: 0.355, y: 0.62 }, Point { x: 0.465, y: 0.62 }, 0.026), size);
+            for (part in [paint.red, paint.green, paint.blue, paint.alpha * 255.0]) {
+                out.push(saturatingTruncate<u8>(part + 0.5));
+            }
+        }
+    }
+    return out;
+}
+
+fn putNumber(out: borrow mut Vector<u8>, n: usize) {
+    for (shift in [24u32, 16, 8, 0]) { out.push(truncate<u8>((n >> shift) & 0xFF)); }
+}
+
+fn putChunk(out: borrow mut Vector<u8>, kind: StringView, content: Slice<u8>) {
+    putNumber(mut out, content.length);
+    var whole = Vector<u8>.create();
+    whole.extend(kind.bytes());
+    whole.extend(content);
+    out.extend(whole[..]);
+    putNumber(mut out, Crc32.of(whole[..]) as usize);
+}
+
+/// A PNG of RGBA rows.
+fn pngOf(pixels: Slice<u8>, side: usize) -> Vector<u8> {
+    var out = Vector<u8>.create();
+    out.extend([0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A][..]);
+    var head = Vector<u8>.create();
+    putNumber(mut head, side);
+    putNumber(mut head, side);
+    head.extend([8u8, 6, 0, 0, 0][..]);
+    putChunk(mut out, "IHDR", head[..]);
+    var rows = Vector<u8>.create();
+    for (y in 0..side) {
+        rows.push(0);
+        rows.extend(pixels[y * side * 4..(y + 1) * side * 4]);
+    }
+    var packed = Vector<u8>.create();
+    Zlib.compress(rows[..], 9, mut packed);
+    putChunk(mut out, "IDAT", packed[..]);
+    putChunk(mut out, "IEND", rows[..0]);
+    return out;
+}
+
+/// The icon in all its sizes, as macOS keeps them in one file.
+fn icnsOf() -> Vector<u8> {
+    let kinds = ["ic11", "ic12", "ic07", "ic13", "ic08", "ic14", "ic09", "ic10"];
+    let sides = [32usize, 64, 128, 256, 256, 512, 512, 1024];
+    var body = Vector<u8>.create();
+    for (i in 0..kinds.length) {
+        let png = pngOf(drawIcon(sides[i])[..], sides[i]);
+        body.extend(kinds[i].bytes());
+        putNumber(mut body, png.length + 8);
+        body.extend(png[..]);
+    }
+    var out = Vector<u8>.create();
+    out.extend("icns".bytes());
+    putNumber(mut out, body.length + 8);
+    out.extend(body[..]);
+    return out;
+}

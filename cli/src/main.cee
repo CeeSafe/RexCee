@@ -217,8 +217,8 @@ fn commandLine() -> Result<Command, ArgError> {
     completion.argument(Arg.named("shell").required().choices(["zsh", "bash", "fish", "powershell"][..]))?;
     all.subcommand(completion)?;
 
-    var server = Command.create("server", "Run or stop the server")?;
-    server.argument(Arg.named("what").required().choices(["run", "status", "stop"][..]))?;
+    var server = Command.create("server", "Run or stop the server, or have it start at login (macOS)")?;
+    server.argument(Arg.named("what").required().choices(["run", "status", "stop", "install", "uninstall"][..]))?;
     all.subcommand(server)?;
     return Ok(all);
 }
@@ -611,6 +611,16 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         let what = m.value("what") ?? "";
         if (what == "run") {
             return match (serve()) { Ok() => Ok(0), Err(why) => Err(text(why.message())) };
+        }
+        if (what == "install") {
+            let path = startAtLogin()?;
+            Console.writeLine($"the server starts at each login from now on: {path}");
+            return Ok(0);
+        }
+        if (what == "uninstall") {
+            let was = notAtLogin()?;
+            Console.writeLine(if (was) "the server no longer starts at login" else "it did not start at login");
+            return Ok(0);
         }
         var server = Caller.open(false)?;
         printJson(server.call(if (what == "stop") "server.stop" else "server.status", JsonValue.object())?);

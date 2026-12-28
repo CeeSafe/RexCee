@@ -165,12 +165,10 @@ Instead: nothing; prompt jumps begin with what is written after a window shows a
 Wanted: `takeNotices()` beside `takeSigns()`.
 Instead: server/src/notices.cee reads the same bytes a second time.
 
-## 17. A scripted window is always the focused one
+## 17. A scripted window is the focused one unless told otherwise (no gap)
 
-The script grammar has no step that takes the focus from the window, so what an app does in the background cannot be seen with it.
-
-Wanted: a step such as `focus:0`.
-Instead: a test with a `Platform` of its own whose `windowFocused` is false, and `CEESAFE_NOTIFICATIONS_DUMP`.
+The script grammar has `focus:0|1`; this entry said wrongly that it has not. The tests here still use a `Platform` of their own whose
+`windowFocused` is false.
 
 ## 18. `File.status` on Windows
 
@@ -186,3 +184,43 @@ A `Command` cannot be asked for its options, arguments and subcommands, so compl
 
 Wanted: these as public, or `command.complete(words)`.
 Instead: cli/src/completion.cee reads the text of `--help`, made very wide with `setWidth`.
+
+## 20. `==` with an optional enum without a payload
+
+With `enum Place { Session(String), Quick }`, `placeOf(x) == Some(Place.Quick)` is N0243, "a temporary value is dropped at the end of
+this statement while still borrowed", though `placeOf(x) == Some(Place.Session(String.from("a")))` on the line before compiles.
+
+Wanted: both compile.
+Instead: `placeOf(x) is Some(Place.Quick)`.
+
+## 21. ceeui-pack makes a plain Mac app only
+
+`--icon` is for the phones, there is no way to name an address scheme or a second program for the bundle, and on a Mac it signs only
+for that Mac (`--identity` is not looked at).
+
+Wanted: these for the target `macos`.
+Instead: the package `pack` here, which draws the icon and writes the `.icns` itself.
+
+## 22. A window of a program started in the background says that it has the focus
+
+After `open -g`, `windowFocused` is true until the window has had the focus once and lost it. A notice was then taken as seen.
+
+Wanted: the window's real state at its start.
+Instead: `isFront()` in wire/src/mac.cee asks the system too.
+
+## 23. What macOS tells an app and lib/std does not
+
+There is no key that is caught in every program, no opened address (`kAEGetURL`), no click on the Dock's icon while the window is
+hidden, and no way to give the keys back to the program that had them. `Window.setVisible(true)` does not always bring a program to
+the front either: when a global key was pressed in another one, the window showed and the keys stayed where they were.
+
+Wanted: a `Hotkey`, a `WindowAppEvent` for an address and for a click on the icon, and `setVisible` that takes the keys.
+Instead: wire/src/mac.cee, with Carbon's C functions. Those for the front program are deprecated.
+
+## 24. A `Box` cannot hold a `Pane`
+
+A `Pane` borrows its memory, and "a 'Box' cannot hold a reference or slice in v0" (N0246). Two panes made with `.ok() ?? { … }` took 349 KiB
+of stack (N0406).
+
+Wanted: a `Pane` that is small, its large parts in the memory it is given.
+Instead: `let Ok(var pane) = … else { … };`, which makes fewer copies.

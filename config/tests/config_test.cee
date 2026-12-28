@@ -67,3 +67,16 @@ fn theSampleIsRight() -> Result<void, TestFailure> {
     if (config.problems.length > 0) { return Check.equalText("", config.problems[0].what.view()); }
     return Check.isTrue(config.dark.found == Colors.dark().found && config.dark.ink == Colors.dark().ink, "the same colours");
 }
+
+@test
+fn aHotkeyHasItsPlace() -> Result<void, TestFailure> {
+    let c = Config.read("quick-key = Alt-Ctrl-Space");
+    Check.isTrue(c.problems.length == 0, "a key for all programs")?;
+    Check.equalText("ctrl-alt-space", c.quickKey.view())?;
+    let key = hotkeyOf(c.quickKey.view())!;
+    Check.isTrue(key.code == 49 && key.modifiers == 0x1800, "space, control and option")?;
+    let dash = hotkeyOf("cmd--")!;
+    Check.isTrue(dash.code == 27 && dash.modifiers == 0x100, "a dash is a key too")?;
+    Check.isTrue(Config.read("quick-key = none").quickKey.length == 0, "none is none")?;
+    return Check.isTrue(Config.read("quick-key = x\nquick-key = cmd-é").problems.length == 2, "these are none either");
+}

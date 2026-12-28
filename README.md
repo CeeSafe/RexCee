@@ -6,6 +6,8 @@ come and go. It is modelled on the behaviour of the Rex app, without any of its 
     cd cli && ceesafec build      # out/rexcee
     cd app && ceesafec build      # out/rexcee_app
 
+For a Mac, `cd pack && ceesafec build && out/rexcee_pack` makes `pack/out/RexCee.app` with both, signed for that Mac.
+
 Either starts a server when none runs. The command line in short:
 
     rexcee new -n work            # a session
@@ -36,14 +38,25 @@ Session, window and block are numbers, shown as `s2`, `w3` and `b1`, or labels.
 | server | the poll loop that keeps the terminals, and its methods |
 | cli | `rexcee` |
 | app | the window, with CeeUI |
+| pack | makes RexCee.app, its icon included |
 
 The dependencies are paths: `../ceesafe-editor` with its CeeUI submodule, and `../../CeeSafeLibs`. The server, the command line
-and the app use the editor's terminal. **ceesafe-editor is not public yet**, so without access to it only model, config and wire build.
+and the app use the editor's terminal. **ceesafe-editor is not public yet**, so without access to it only model, config, wire and pack's own code build.
 
 docs/PLAN.md says what is done and what is
 next, docs/PROTOCOL.md what goes over the socket, CEESAFE_FINDINGS.md what is missing in CeeSafe.
 
 Tests: `ceesafec test` in each folder, and `cli/tests/live.sh` for a real server with real shells.
+
+## On a Mac
+
+- **Quick terminal.** `quick-key = ctrl-alt-space` in the configuration names a key that shows and hides a terminal at the top of the
+  screen from any program. Its session is called `Quick`. While there is such a key, closing the main window leaves RexCee running; ⌘Q
+  quits it. Without a key, and on other systems, `rexcee do quick` and the command "Show or Hide Quick Terminal" do the same.
+- **Addresses.** `rexcee://session/NAME`, `rexcee://window/w3`, `rexcee://block/b1` and `rexcee://quick` show what they name. They run,
+  type and close nothing, since any web page can have one opened.
+- **At login.** `rexcee server install` has the server start then, `rexcee server uninstall` no longer. Neither touches the server that
+  runs. The command line is in the bundle: `RexCee.app/Contents/MacOS/rexcee`. Move the app before you install, not after.
 
 ## Configuration
 
@@ -68,4 +81,4 @@ and `rexcee completion powershell | Out-String | Invoke-Expression`.
 
 [0BSD](LICENSE): do with it what you like, without conditions. That is for the code in this repository. The libraries keep their
 own licenses, and one matters for a built program: `rexcee`, the command line, contains `args` of CeeSafeLibs, which is
-GPL-2.0-only, so passing on that binary is under the GPL's terms.
+GPL-2.0-only, so passing on that binary, or RexCee.app with it inside, is under the GPL's terms.

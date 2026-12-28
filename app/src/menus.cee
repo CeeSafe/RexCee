@@ -1,0 +1,34 @@
+// The menus at the top of a Mac's screen. Each item is a command, with the key that it has.
+
+import ceeui;
+import rex_config;
+
+/// A line of `appMenu`: a menu's title when it begins with a capital, else a command's name; "" parts the items.
+const MENU: [StringView<static>; 60] = [
+    "Session", "session-new", "window-new", "quick", "", "session-rename", "window-rename", "", "undo-close", "window-close",
+    "session-close",
+    "Block", "split-right", "split-down", "float-new", "", "block-zoom", "block-float", "balance", "block-rename", "",
+    "move-left", "move-right", "", "widen-left", "widen-right", "widen-up", "widen-down", "", "block-close",
+    "Go", "find", "find-before", "find-next", "", "prompt-before", "prompt-next", "news-next", "", "focus-next", "focus-before",
+    "focus-left", "focus-right", "focus-up", "focus-down", "", "window-next", "window-before", "session-next", "session-before",
+    "View", "palette", "sidebar", "", "font-larger", "font-smaller", "font-usual", "", "config-reload", "reconnect",
+];
+
+fn titleOf(name: StringView) -> StringView<static> {
+    for (one in allCommands()) { if (one.name == name) { return one.title; } }
+    return "?";
+}
+
+fn appMenu() -> MenuModel {
+    var menus = MenuModel.create();
+    for (line in MENU) {
+        if (line.length == 0) {
+            menus.separator();
+        } else if (line.bytes()[0] >= 'A' && line.bytes()[0] <= 'Z') {
+            menus.menu(line);
+        } else {
+            menus.item(titleOf(line), line);
+        }
+    }
+    return menus;
+}

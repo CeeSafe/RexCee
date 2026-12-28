@@ -1,6 +1,5 @@
 // RexCee: the window. It shows what the server keeps, and starts that when there is none.
 
-import ceeui_desktop;
 import rex_server;
 import rex_wire;
 
@@ -16,6 +15,5 @@ fn main() -> i32 {
             }
         };
     }
-    var app = App.create();
-    return runApp("RexCee", 1100, 720, mut app);
+    return runWindows();
 }

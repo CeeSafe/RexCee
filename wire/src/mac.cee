@@ -1,0 +1,216 @@
+// What macOS tells an app and lib/std does not pass on: a key that is pressed anywhere, an address that is opened, and a click
+// on the app's icon. These are C functions of Carbon, and no Objective-C is needed. The system calls ours on the main thread;
+// they only write a line to a pipe, whose other end the app reads.
+
+const HOTKEY_EVENT: u32 = 5;
+const KEYBOARD_CLASS: u32 = 0x6B657962; // 'keyb'
+const URL_CLASS: u32 = 0x4755524C;      // 'GURL'
+const CORE_CLASS: u32 = 0x61657674;     // 'aevt'
+const REOPEN_EVENT: u32 = 0x72617070;   // 'rapp'
+const DIRECT_OBJECT: u32 = 0x2D2D2D2D;  // '----'
+const UTF8_TEXT: u32 = 0x75746638;      // 'utf8'
+/// A longer address is none of ours.
+const MOST_ADDRESS: usize = 400;
+
+/// Where the callbacks write: the descriptor and 1, or 0 for nowhere.
+static TOLD: AtomicU32 = AtomicU32.constant(0);
+/// What the system itself does at a click on the icon, by its address and its data; 0 for nothing.
+static REOPEN: AtomicU64 = AtomicU64.constant(0);
+static REOPEN_DATA: AtomicU64 = AtomicU64.constant(0);
+/// The hotkey there is, as the system's reference; 0 for none.
+static HOTKEY: AtomicU64 = AtomicU64.constant(0);
+
+@cfg("target.macos")
+extern "C" {
+    fn GetEventDispatcherTarget() -> *mut void;
+    fn InstallEventHandler(
+        target: *mut void,
+        handler: extern "C" fn(*mut void, *mut void, *mut void) -> i32,
+        count: usize,
+        kinds: *u32,
+        data: *mut void,
+        made: *mut usize,
+    ) -> i32;
+    // The third is an EventHotKeyID by value: two 32-bit numbers, which are passed as one of 64.
+    fn RegisterEventHotKey(key: u32, modifiers: u32, id: u64, target: *mut void, options: u32, made: *mut u64) -> i32;
+    fn UnregisterEventHotKey(key: *mut void) -> i32;
+    fn AEInstallEventHandler(
+        class: u32,
+        event: u32,
+        handler: extern "C" fn(*void, *mut void, *mut void) -> i16,
+        data: *mut void,
+        system: u8,
+    ) -> i16;
+    fn AEGetEventHandler(class: u32, event: u32, handler: *mut u64, data: *mut u64, system: u8) -> i16;
+    // A program's serial number is two 32-bit numbers. Apple advises against these, but has nothing else in C.
+    fn GetFrontProcess(serial: *mut u32) -> i16;
+    fn GetCurrentProcess(serial: *mut u32) -> i16;
+    fn SetFrontProcessWithOptions(serial: *u32, options: u32) -> i32;
+    fn AEGetParamPtr(
+        event: *void,
+        name: u32,
+        wanted: u32,
+        kind: *mut u32,
+        into: *mut void,
+        most: isize,
+        length: *mut isize,
+    ) -> i16;
+}
+
+@cfg("target.macos")
+@header("unistd.h")
+extern "C" {
+    fn pipe(ends: *mut i32) -> i32;
+}
+
+/// Safety: the bytes are a slice's, for the call.
+fn tell(line: Slice<u8>) {
+    if (cfg("!target.windows")) {
+        let to = TOLD.load();
+        // The reader is a thread that only reads: should it be behind by a whole pipe, the line is lost.
+        if (to > 0) { unsafe { write(truncate<i32>(to - 1), line.ptr as *void, line.length); } }
+    }
+}
+
+/// No call on it waits, and started programs do not get it.
+/// Safety: these requests take and give integers.
+fn neverWait(fd: i32) {
+    if (cfg("!target.windows")) {
+        unsafe {
+            fcntl(fd, F_SETFD, FD_CLOEXEC);
+            fcntl(fd, F_SETFL, both(fcntl(fd, F_GETFL), system(0x800, 4)));
+        }
+    }
+}
+
+/// Safety: the system calls it with an event, which it does not look at.
+@callback
+fn hotkeyPressed(_next: *mut void, _event: *mut void, _data: *mut void) -> i32 {
+    tell("key\n".bytes());
+    return 0;
+}
+
+/// Safety: the event and the reply are passed on as they came, to the function that the system had here before.
+@callback
+fn iconClicked(event: *void, reply: *mut void, _data: *mut void) -> i16 {
+    tell("show\n".bytes());
+    let theirs = REOPEN.load();
+    if (theirs != 0) {
+        let handler = truncate<usize>(theirs) as extern "C" fn(*void, *mut void, *mut void) -> i16;
+        return unsafe { handler(event, reply, truncate<usize>(REOPEN_DATA.load()) as *mut void) };
+    }
+    return 0;
+}
+
+/// Safety: the event is the system's for the call, and the buffer has the length that is told.
+@callback
+fn addressOpened(event: *void, _reply: *mut void, _data: *mut void) -> i16 {
+    if (cfg("target.macos")) {
+        var line = [0u8; 512];
+        let head = "open ".bytes();
+        for (i in 0..head.length) { line[i] = head[i]; }
+        var kind: u32 = 0;
+        var length: isize = 0;
+        let got = unsafe { AEGetParamPtr(
+            event,
+            DIRECT_OBJECT,
+            UTF8_TEXT,
+            borrow mut kind as *mut u32,
+            borrow mut line[head.length] as *mut u8 as *mut void,
+            truncate<isize>(MOST_ADDRESS),
+            borrow mut length as *mut isize,
+        ) };
+        if (got != 0 || length <= 0 || length > truncate<isize>(MOST_ADDRESS)) { return 0; }
+        let end = head.length + truncate<usize>(length);
+        for (i in head.length..end) { if (line[i] < 0x20) { line[i] = ' '; } }
+        line[end] = '\n';
+        tell(line[..end + 1]);
+    }
+    return 0;
+}
+
+/// Has the system tell of the hotkey, of addresses and of clicks on the icon: a line for each, `key`, `open <address>` or
+/// `show`. Null where there is no such thing. To be called once, on the main thread, with the window open.
+/// Safety: the callbacks are functions of this file, the arrays live for their calls, and the pipe's writing end is never closed.
+public fn listenToSystem() -> Fd? {
+    if (cfg("target.macos")) {
+        var ends = [0i32; 2];
+        if (unsafe { pipe(borrow mut ends[0] as *mut i32) } != 0) { return null; }
+        let from = Fd.own(truncate<usize>(ends[0]));
+        neverWait(ends[1]);
+        TOLD.store(truncate<u32>(ends[1]) + 1);
+        let none = 0usize as *mut void;
+        let kinds = [KEYBOARD_CLASS, HOTKEY_EVENT];
+        unsafe {
+            InstallEventHandler(
+                GetEventDispatcherTarget(), hotkeyPressed, 1, kinds[..].ptr, none, 0usize as *mut usize,
+            );
+            AEInstallEventHandler(URL_CLASS, URL_CLASS, addressOpened, none, 0);
+            var theirs: u64 = 0;
+            var data: u64 = 0;
+            if (AEGetEventHandler(
+                CORE_CLASS, REOPEN_EVENT, borrow mut theirs as *mut u64, borrow mut data as *mut u64, 0,
+            ) == 0) {
+                REOPEN_DATA.store(data);
+                REOPEN.store(theirs);
+            }
+            AEInstallEventHandler(CORE_CLASS, REOPEN_EVENT, iconClicked, none, 0);
+        }
+        return Some(from);
+    }
+    return null;
+}
+
+/// The key, by the system's number and its bits for modifiers, that is told of from now on instead of the one before;
+/// null for none. False when the system or another program has it.
+/// Safety: the reference is the one that the system gave, and is given back once.
+public fn setHotkey(key: u32?, modifiers: u32) -> bool {
+    if (cfg("target.macos")) {
+        let before = HOTKEY.swap(0);
+        if (before != 0) { unsafe { UnregisterEventHotKey(truncate<usize>(before) as *mut void); } }
+        let code = key ?? { return true; };
+        var made: u64 = 0;
+        // Its name: 'RxCe', 1.
+        let id = 0x00000001_52784365u64;
+        let result = unsafe { RegisterEventHotKey(
+            code, modifiers, id, GetEventDispatcherTarget(), 0, borrow mut made as *mut u64,
+        ) };
+        if (result != 0) { return false; }
+        HOTKEY.store(made);
+        return true;
+    }
+    return key.isNull();
+}
+
+/// The program that has the keys, to be given to `giveFront`; null where that is not to be known.
+/// Safety: the system writes two numbers.
+public fn frontProgram() -> [u32; 2]? {
+    if (cfg("target.macos")) {
+        var serial = [0u32; 2];
+        if (unsafe { GetFrontProcess(borrow mut serial[0] as *mut u32) } == 0) { return Some(serial); }
+    }
+    return null;
+}
+
+/// Gives the keys back to a program, with the window that it had in front.
+/// Safety: the system reads two numbers.
+public fn giveFront(serial: [u32; 2]) {
+    if (cfg("target.macos")) { unsafe { SetFrontProcessWithOptions(borrow serial[0] as *u32, 1); } }
+}
+
+/// This program as `frontProgram` gives it; null where there is no such thing.
+/// Safety: the system writes two numbers.
+public fn thisProgram() -> [u32; 2]? {
+    if (cfg("target.macos")) {
+        var serial = [0u32; 2];
+        if (unsafe { GetCurrentProcess(borrow mut serial[0] as *mut u32) } == 0) { return Some(serial); }
+    }
+    return null;
+}
+
+/// Whether this program has the keys; where the system does not tell, true.
+public fn isFront() -> bool {
+    let own = thisProgram() ?? { return true; };
+    let front = frontProgram() ?? { return true; };
+    return own[0] == front[0] && own[1] == front[1];
+}

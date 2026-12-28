@@ -1,0 +1,274 @@
+// The loop of the app's two windows: the main one, and the quick terminal, which is there from its first use on. One raster
+// draws both. It is ceeui_desktop's `runApp` for more than one window.
+
+import ceeui;
+import ceeui_desktop;
+import ceeui_fonts;
+import ceeui_tasks;
+import rex_config;
+import rex_wire;
+
+const WIDTH: u32 = 1100;
+const HEIGHT: u32 = 720;
+/// How much of the screen's height the quick terminal has.
+const QUICK_PART: f32 = 0.45;
+/// How often the thread that listens to the system looks whether it is to end.
+const SYSTEM_MS: i32 = 1000;
+
+fn cannot(why: StringView) -> i32 {
+    Console.writeErrorLine($"RexCee: {why}");
+    return 1;
+}
+
+/// Hands on what the system tells, line by line.
+fn hearSystem(from: Fd, out: borrow TaskSender<String>) {
+    var waits = Waits.create();
+    var kept = Vector<u8>.create();
+    var buffer = [0u8; 1024];
+    while (!out.cancelled()) {
+        waits.clear();
+        let place = waits.add(from, true, false);
+        waits.wait(SYSTEM_MS);
+        if (!waits.reads(place)) { continue; }
+        let Transfer.Moved(count) = from.read(mut buffer[..]) else { return; };
+        for (b in buffer[..count]) {
+            if (b != '\n') {
+                kept.push(b);
+                continue;
+            }
+            // What is no text is no address.
+            if (StringView.fromUtf8(kept[..]) is Some(line)) { if (!out.send(String.from(line))) { return; } }
+            kept.clear();
+        }
+    }
+}
+
+/// What the frames of both windows are drawn with.
+struct Tools {
+    share: RasterShare;
+    styles: SystemStyles;
+    fonts: SystemFonts;
+}
+
+/// One frame of a window. One that is hidden is laid out too, since that takes in what the server sends, but not drawn. False
+/// when it cannot be drawn.
+fn frameOf<region r>(
+    app: borrow mut App,
+    pane: borrow mut Pane<r>,
+    window: borrow mut Window,
+    shows: bool,
+    raster: borrow mut Raster,
+    tools: borrow mut Tools,
+) -> bool {
+    app.update(mut pane.ui);
+    pane.begin(mut window);
+    app.frame(mut pane.ui, raster);
+    if (!pane.end(mut window, raster)) { return false; }
+    if (shows) {
+        if (tools.styles.supplyFrame(mut raster, pane.ui) + tools.fonts.supplyFrame(mut raster, pane.ui) > 0) {
+            // The same commands draw other glyphs now.
+            pane.damage.invalidate();
+            pane.ui.requestFrame();
+        }
+        let clear = Color.hex(pane.ui.resolve(Color.page));
+        if (!pane.draw(mut raster, mut tools.share, mut window, clear)) { return false; }
+    }
+    pane.platform.endFrame();
+    app.after(mut pane.ui, mut window, mut raster);
+    return true;
+}
+
+fn onMac(window: borrow Window) -> bool => match (window.nativeHandle()) {
+    WindowHandle.AppKit(_, _) => true,
+    _ => false,
+};
+
+fn openQuick() -> Window? =>
+    Window.openStyled("RexCee Quick Terminal", WIDTH, 320, WindowSurface.Frames, WindowStyle.Frameless).ok();
+
+/// The top of the screen that the main window is on.
+fn quickArea(main: borrow Window) -> WindowArea? {
+    let all = main.workArea();
+    if (all.width < 1.0) { return null; }
+    return Some(WindowArea { x: all.x, y: all.y, width: all.width, height: round<f32>(all.height * QUICK_PART) });
+}
+
+/// Has the system catch the key that the configuration names. It is said when that cannot be.
+fn takeQuickKey(app: borrow mut App) {
+    let keys = app.config.quickKey.clone();
+    let key = hotkeyOf(keys.view());
+    let well = match (key) { Some(k) => setHotkey(Some(k.code), k.modifiers), null => setHotkey(null, 0) };
+    if (!well) { app.say(String.format($"{keys} cannot be caught in all programs here").view()); }
+}
+
+fn runWindows() -> i32 {
+    var app = App.create();
+    var quick = App.createQuick();
+    let config = Config.load();
+    // Before the main one, so that this has the keys. It is hidden at once: only a window that is there is asked to close when
+    // the user quits, which is how that is told from closing the main window alone.
+    var quickWindow: Window? = if (config.quickKey.length > 0) openQuick() else null;
+    if (borrow mut quickWindow is Some(w)) { w.setVisible(false); }
+    var window = Window.open("RexCee", WIDTH, HEIGHT).ok() ?? { return cannot("a window cannot be opened"); };
+
+    let room = app.room();
+    let capacity = rasterCapacityFor(window);
+    let pixels = capacity.width * capacity.height;
+    // Memory that is not used is not taken from the machine.
+    var storage = zeros(Pane.bytes(room.elements, room.commands, pixels) * 2 + capacity.restBytes());
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    var rasterStorage = RasterStorage.create(capacity);
+    let Ok(var pane) = Pane.create(memory, 1, room.elements, room.commands, pixels, window.size()) else {
+        return cannot("there is not enough memory");
+    };
+    let Ok(var quickPane) = Pane.create(memory, 2, room.elements, room.commands, pixels, window.size()) else {
+        return cannot("there is not enough memory");
+    };
+    let Ok(var raster) = Raster.over(memory, capacity, rasterStorage.buffers()) else {
+        return cannot("there is not enough memory");
+    };
+    if (!loadSystemFonts(mut raster)) {
+        return cannot("no fonts were found; CEEUI_FONT_DIR can name a folder of them");
+    }
+    var tools = Tools { share: RasterShare.create(), styles: SystemStyles.create(), fonts: SystemFonts.create() };
+
+    let mac = onMac(window);
+    app.onMac = mac;
+    quick.onMac = mac;
+    pane.ui.setSecondaryIsCommand(mac);
+    quickPane.ui.setSecondaryIsCommand(mac);
+    let looks = LookWatch.start(window.waker());
+    var dark = systemLook().dark ?? true;
+    pane.ui.setDarkMode(dark);
+    quickPane.ui.setDarkMode(dark);
+
+    var system = Task<String>.create(16, Some(window.waker()));
+    if (mac && listenToSystem() is Some(from)) {
+        var held: Fd? = Some(from);
+        let _ = system.start(Box.create(move (out: borrow TaskSender<String>) => {
+            if (held.take() is Some(own)) { hearSystem(own, out); }
+        }));
+    }
+    app.start(mut pane.ui, mut window, mut raster);
+    var caught = String.create();
+    let menus = appMenu();
+    var shows = true;
+    var quickShows = false;
+    var quickRuns = false;
+    // Who had the keys before the quick terminal.
+    var before: [u32; 2]? = null;
+
+    loop {
+        let closed = pane.takeEvents(mut window);
+        var quickClosed = false;
+        if (borrow mut quickWindow is Some(w)) { quickClosed = quickPane.takeEvents(mut w); }
+        if (closed) {
+            // Closed alone, with a key that shows the other: the app stays for that one.
+            if (quickClosed || caught.length == 0 || quickWindow.isNull()) { break; }
+            window.setVisible(false);
+            shows = false;
+        } else if (quickClosed) {
+            quick.isOver = true;
+        }
+        if (borrow looks is Some(watch)) {
+            let now = watch.look().dark ?? dark;
+            if (now != dark) {
+                dark = now;
+                pane.ui.setDarkMode(dark);
+                quickPane.ui.setDarkMode(dark);
+            }
+        }
+
+        if (mac && app.keysChanged) {
+            app.keysChanged = false;
+            if (systemMenu(menus, pane.ui) is Ok(menu)) {
+                if (window.setMenu(menu).isOk()) { let _ = addWindowMenu(window); }
+            }
+        }
+        let quickFocused = quickShows && quick.hasKeys(quickPane.ui);
+        if (quickFocused) {
+            takeMenuChoices(mut window, menus, mut quickPane.platform);
+        } else {
+            takeMenuChoices(mut window, menus, mut pane.platform);
+        }
+
+        if (app.config.quickKey.view() != caught.view()) {
+            caught = app.config.quickKey.clone();
+            takeQuickKey(mut app);
+            if (caught.length > 0 && quickWindow.isNull()) {
+                quickWindow = openQuick();
+                if (borrow mut quickWindow is Some(w)) { w.setVisible(false); }
+            }
+        }
+        loop {
+            let line = system.poll(mut pane.ui) ?? { break; };
+            if (line.view() == "key") {
+                app.turnsQuick = true;
+                continue;
+            }
+            if (line.view() != "show") {
+                app.wanted = placeOf(line.view()["open ".length..]);
+                if (app.wanted.isNull()) { app.say("The address is none that RexCee knows"); }
+                if (app.wanted is Some(Place.Quick)) { continue; }
+            }
+            if (!shows) {
+                window.setVisible(true);
+                pane.damage.invalidate();
+                shows = true;
+            }
+        }
+
+        let turns = replace(mut app.turnsQuick, false) || replace(mut quick.turnsQuick, false);
+        if (quickShows && (quick.isOver || (turns && quickFocused))) {
+            if (borrow mut quickWindow is Some(w)) { w.setVisible(false); }
+            quickShows = false;
+            if (before.take() is Some(program)) { giveFront(program); }
+        } else if (turns) {
+            // One that shows behind other windows comes to the front.
+            before = if (isFront()) null else frontProgram();
+            if (quickWindow.isNull()) { quickWindow = openQuick(); }
+            if (borrow mut quickWindow is Some(w)) {
+                w.setVisible(false);
+                if (quickArea(window) is Some(area)) { let _ = w.setFrame(area); }
+                w.setVisible(true);
+                // The system does not always let a program that is not in front come there by showing a window.
+                if (!isFront() && thisProgram() is Some(own)) { giveFront(own); }
+                quickPane.damage.invalidate();
+                tools.share.setWindows(2);
+                quickShows = true;
+                quick.isOver = false;
+                if (!quickRuns) {
+                    quickRuns = true;
+                    quick.start(mut quickPane.ui, mut w, mut raster);
+                }
+                quick.findQuick();
+            } else {
+                app.say("The quick terminal cannot be opened");
+            }
+        }
+
+        if (!frameOf(mut app, mut pane, mut window, shows, mut raster, mut tools)) {
+            app.stop();
+            return cannot("the window cannot be drawn");
+        }
+        var busy = pane.ui.needsFrame();
+        var delay = pane.ui.frameDelayMs(IDLE_MS);
+        if (quickRuns) {
+            if (borrow mut quickWindow is Some(w)) {
+                if (!frameOf(mut quick, mut quickPane, mut w, quickShows, mut raster, mut tools)) {
+                    app.stop();
+                    return cannot("the quick terminal cannot be drawn");
+                }
+                busy = busy || quickPane.ui.needsFrame();
+                delay = delay.min(quickPane.ui.frameDelayMs(IDLE_MS));
+            }
+        }
+        // What was asked for in this frame is done at once.
+        if (app.turnsQuick || quick.turnsQuick || quick.isOver && quickShows) { continue; }
+        if (busy) { window.waitFrame(); } else { Window.waitAny(delay); }
+    }
+    system.cancel();
+    app.stop();
+    if (quickRuns) { quick.stop(); }
+    return 0;
+}

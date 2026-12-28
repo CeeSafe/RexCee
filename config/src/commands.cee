@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 44;
+public const COMMANDS: usize = 45;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -61,5 +61,6 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("focus-before", "Focus Previous Block", "cmd-[", "ctrl-shift-i"),
     command("news-next", "Go to What Is New", "cmd-shift-u", "ctrl-shift-u"),
     command("config-reload", "Reload Configuration", "cmd-shift-,", "ctrl-shift-,"),
+    command("quick", "Show or Hide Quick Terminal", "", ""),
     command("reconnect", "Connect Again", "", ""),
 ];

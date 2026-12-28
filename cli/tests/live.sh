@@ -64,6 +64,11 @@ other=$("$bin" run -s daily --no-focus); "$bin" send -b "$other" --enter 'echo z
 "$bin" wait -b "$other" --text zsh-it-is --for 10s; is "a new block has the shell" 0 $?
 has "completion knows the blocks" "$other" "$("$bin" complete-words "=" close)"
 has "and the words" "--undoable" "$("$bin" complete-words "=--" close)"
+if [ "$(uname)" = Darwin ]; then
+  mkdir -p "$dir/Library"; HOME=$dir "$bin" server install >/dev/null
+  plutil -lint -s "$dir/Library/LaunchAgents/"*.plist; is "launchd can read the login file" 0 $?
+  has "it is taken away again" "no longer" "$(HOME=$dir "$bin" server uninstall)"
+fi
 "$bin" close daily
 pid=$("$bin" server status | sed 's/.*"process":\([0-9]*\).*/\1/')
 sleep 1; echo "     processor time after a second of rest: $(ps -o time= -p "$pid"), memory $(ps -o rss= -p "$pid") KB"

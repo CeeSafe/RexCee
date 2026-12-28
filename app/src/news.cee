@@ -4,6 +4,7 @@ import ceeui;
 import json;
 import rex_config;
 import rex_model;
+import rex_wire;
 
 struct News {
     block: u64;
@@ -32,6 +33,8 @@ fn tellSystem(news: News) {
 impl App {
     /// A program's notice came.
     fn hearNotice(borrow mut this, message: borrow JsonValue) {
+        // The main window tells of it.
+        if (this.isQuick) { return; }
         let block = numberAt(message, "block") ?? 0;
         let b = this.state.blockAt(block) ?? { return; };
         let given = textAt(message, "title");
@@ -42,11 +45,15 @@ impl App {
         });
     }
 
+    /// Whether the user types into this window. One of a program that was started in the background says so too early
+    /// (CEESAFE_FINDINGS.md, 22), so the system is asked as well.
+    fn hasKeys(borrow this, ui: borrow Ui) -> bool => ui.windowFocused() && (!this.onMac || isFront());
+
     /// Tells what came. Nothing of a block that the user looks at.
     fn tellNews(borrow mut this, ui: borrow Ui) {
         while (this.news.length > 0) {
             let one = this.news.remove(0);
-            if (!ui.windowFocused()) {
+            if (!this.hasKeys(ui)) {
                 if (this.config.notices) { tellSystem(one); }
                 continue;
             }
@@ -85,7 +92,7 @@ impl App {
     /// Tells the server what the user has before them, which is then read; and by the first call what can be done here.
     fn tellShown(borrow mut this, ui: borrow Ui) {
         if (!this.known) { return; }
-        let now = if (ui.windowFocused()) this.session else 0;
+        let now = if (this.hasKeys(ui)) this.session else 0;
         if (this.told == Some(now)) { return; }
         var params = JsonValue.object();
         params.insert("session", JsonValue.fromU64(now));

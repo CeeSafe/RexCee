@@ -11,3 +11,6 @@ json = { path = "../../../CeeSafeLibs/json" }
 
 [target.windows]
 links = ["ws2_32"]
+
+[target.macos]
+frameworks = ["Carbon"]

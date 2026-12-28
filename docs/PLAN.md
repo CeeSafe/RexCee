@@ -11,7 +11,7 @@ github.com/CeeSafe.
 3. **One thread, one poll loop** in the server. No locks; at rest it does nothing.
 4. **The server has a terminal for each block**, from ceesafe-editor's `code_terminal`. A client that comes later gets a picture
    of it, and `capture` works without any client.
-5. **`unsafe` in two files**, wire/src/system.cee and windows.cee, which have the pseudo-terminals, the socket and the wait. On
+5. **`unsafe` in three files**, wire/src/system.cee, windows.cee and mac.cee (the global key, addresses, the Dock). The first two have the pseudo-terminals, the socket and the wait. On
    Windows two threads carry a pseudo-console's bytes to a Unix socket, so that the server's loop is the same.
 6. **Own names, socket and folder.** RexCee and Rex run side by side.
 
@@ -27,7 +27,7 @@ github.com/CeeSafe.
 | 5 | app: sidebar, tabs, blocks, edges, palette, keys, names, text size | done; see below |
 | 6 | Daily use: find, prompt jumps, floating blocks, undo close, unread marks, bell and notifications, `do`, wait for text or quiet, JSON answers everywhere | done; see below |
 | 7 | Set up: a configuration file with keys and themes, `config check` and reload, completion, light theme | done; see below |
-| 8 | macOS: an app bundle with an icon, signing, menus, login service, address scheme, quick terminal | open |
+| 8 | macOS: an app bundle with an icon, signing, menus, start at login, address scheme, quick terminal | done, signed for one Mac; see below |
 | 9 | Hosts: `ssh host rexcee pipe` as the socket, then cp and forward as blocks; ceessh as the client | open |
 | 10 | Windows: ConPTY, live test, the app | done, on x86-64; an installer is open |
 | 11 | Linux as a tested platform | open |
@@ -47,16 +47,21 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   `rexcee run -- cmd /c npm …`.
 - Prompt jumps need a shell that marks its prompts (`rexcee marks zsh`, `bash` or `powershell`; fish 4 does by itself), and reach
   only prompts written since the window showed the block: the replay has no marks (CEESAFE_FINDINGS.md, 15).
-- A notice becomes one of the system's while the window has no focus. On macOS that needs an app bundle (phase 8); until then it
-  is only the red dot. A bell is only the dot everywhere.
+- A notice becomes one of the system's while the window has no focus. On macOS that needs RexCee.app, and the user's permission,
+  which the system asks for at the first notice; this has not been tried yet. A bell is only the dot everywhere.
+- RexCee.app is signed for the Mac it was made on. For others it needs a Developer ID (`rexcee_pack --identity`) and Apple's
+  notaries, which was not tried. It has no updates of its own.
+- The quick terminal's key is macOS's only; elsewhere the command `quick` shows it. It appears at once and does not slide, always at
+  the top, 45 % of the screen high. The key is taken by its place on an American keyboard.
+- `rexcee server install` is macOS's only, and was tried up to the file that it writes, not with a login.
 - The configuration is a list of lines and no program: it has no conditions and no keys that run more than one command. The
   font cannot be chosen, only its size.
 - The file is read at the start and when asked, not by itself when it changes.
 - Completion for fish and the marks for bash and PowerShell were never run in those shells.
 - `rexcee do` does what the app's commands do, by their names. It takes no arguments for them and runs no scripts.
 - What was closed comes back for 15 seconds, and is ended when the server is.
-- The app was driven through CeeSafe's scripted window, which draws off the screen, and its keys with modifiers in tests. It has
-  not been used by hand on a real screen yet.
+- RexCee.app was tried on a real screen by a script: the global key, typing, menus, closing, reopening, addresses. Nobody has worked
+  in it for a day yet, and on Windows and Linux the window was only drawn off the screen.
 
 ## How it is checked
 
@@ -66,4 +71,5 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 | `cli/tests/live.sh` | a real server with real shells: exit codes, signals, quoting, much output, one server only, nothing left behind |
 | `cli/tests/live.ps1 rexcee.exe` | the same on Windows, with PowerShell and cmd |
 | `python3 ../CeeUI/tools/window_png.py --step … app/out/rexcee_app out.png` | the window, with clicks and typing |
+| `cd pack && ceesafec build && out/rexcee_pack` | that the bundle is made and its signature holds |
 | `ceesafec build --target linux --arch x86_64 --cc …` in cli | that Linux still compiles |

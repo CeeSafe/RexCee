@@ -1,5 +1,5 @@
 // The system's calls that lib/std has not: Unix sockets, poll and pseudo-terminals. RexCee's `unsafe` is
-// here and in windows.cee.
+// here, in windows.cee and in mac.cee.
 // Written after ceessh's unix/src/libc.cee and terminal.cee.
 
 // The C constants are numbers here: a constant or a struct cannot be of one system only (CEESAFE_FINDINGS.md, 2), and the

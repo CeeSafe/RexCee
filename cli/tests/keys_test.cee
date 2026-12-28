@@ -51,6 +51,14 @@ fn shellsAreOfferedWhatFits() -> Result<void, TestFailure> {
     Check.equalText("b1 ", offered(["move", "left"][..], "", state).view())?;
     Check.equalText("find find-before find-next ", offered(["do", "zoom"][..], "find", state).view())?;
     Check.equalText("", offered(["run", "--"][..], "", state).view())?;
-    Check.equalText("run status stop ", offered(["server"][..], "", state).view())?;
+    Check.equalText("run status stop install uninstall ", offered(["server"][..], "", state).view())?;
     return Check.equalText("", offered(["close"][..], "", null).view());
+}
+
+@test
+fn theLoginFileIsWhole() -> Result<void, TestFailure> {
+    let made = agentFile("/a & b/rexcee", ["SHELL", "/bin/<z>"][..]);
+    Check.isTrue(made.view().contains("<string>/a &amp; b/rexcee</string>"), "the program")?;
+    Check.isTrue(made.view().contains("<key>SHELL</key><string>/bin/&lt;z&gt;</string>"), "a setting")?;
+    return Check.isTrue(made.view().contains("<string>io.github.ceesafe.rexcee.server</string>"), "the name");
 }

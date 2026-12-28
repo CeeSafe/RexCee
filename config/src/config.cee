@@ -37,6 +37,8 @@ public struct Config {
     public notices: bool;
     /// The program that a new block runs; "" for the user's own shell.
     public shell: String;
+    /// The key that shows the quick terminal from any program, in `keysOf`'s spelling; "" for none.
+    public quickKey: String;
     /// The user's keys, in the order of the file; the command is "none" for one that is to do nothing.
     keys: Vector<Binding>;
     public problems: Vector<Problem>;
@@ -51,6 +53,7 @@ impl Config {
         sidebar: true,
         notices: true,
         shell: String.create(),
+        quickKey: String.create(),
         keys: Vector<Binding>.create(),
         problems: Vector<Problem>.create(),
     };
@@ -107,6 +110,19 @@ impl Config {
                 let kind = File.kind(value).ok() ?? null;
                 if (kind != Some(PathKind.File)) { return Some(String.format($"shell: no such program: {value}")); }
                 this.shell = String.from(value);
+            }
+            "quick-key" => {
+                if (value == "none") {
+                    this.quickKey = String.create();
+                    return null;
+                }
+                let keys = keysOf(value) ?? {
+                    return Some(String.format($"no key, or one without cmd, ctrl or alt: {value}"));
+                };
+                if (hotkeyOf(keys.view()).isNull()) {
+                    return Some(String.format($"this key cannot be one for all programs: {value}"));
+                }
+                this.quickKey = keys;
             }
             _ => { return this.takeColor(name, value); }
         }
@@ -264,6 +280,9 @@ public fn sample() -> String {
         # notices = on
         # What a new block runs, by its whole path. The user's own shell if left out.
         # shell = /bin/zsh
+
+        # A key that shows and hides the quick terminal from any program (macOS). There is none unless you name one.
+        # quick-key = ctrl-alt-space
 
         # Keys: `rexcee keys` lists them with the commands' names. `none` leaves the key to the programs.
         # key ctrl-shift-x = split-right

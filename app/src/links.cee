@@ -1,0 +1,94 @@
+// Addresses that begin with rexcee:// and show something. Any web page can have one opened, so they never run, type or close
+// anything.
+
+@derive(Equal)
+enum Place {
+    /// By its name or number.
+    Session(String),
+    Window(u64),
+    Block(u64),
+    Quick,
+}
+
+const SCHEME: StringView<static> = "rexcee://";
+
+/// What an address asks for; null when it is none of ours.
+fn placeOf(address: StringView) -> Place? {
+    if (address.length <= SCHEME.length || !address[..SCHEME.length].equalsIgnoreAsciiCase(SCHEME)) { return null; }
+    var rest = address[SCHEME.length..];
+    if (rest.endsWith("/")) { rest = rest[..rest.length - 1]; }
+    if (rest == "quick") { return Some(Place.Quick); }
+    let halves = rest.splitOnce("/") ?? { return null; };
+    let name = plain(halves.right) ?? { return null; };
+    if (name.length == 0) { return null; }
+    return match (halves.left) {
+        "session" => Some(Place.Session(name)),
+        "window" => match (numberOf(name.view(), "w")) { Some(n) => Some(Place.Window(n)), null => null },
+        "block" => match (numberOf(name.view(), "b")) { Some(n) => Some(Place.Block(n)), null => null },
+        _ => null,
+    };
+}
+
+/// A number, as the command line writes it or alone: `b12` or `12`.
+fn numberOf(text: StringView, letter: StringView) -> u64? =>
+    (if (text.startsWith(letter)) text[letter.length..] else text).parseInt<u64>();
+
+fn digitOf(b: u8) -> u8? {
+    if (b >= '0' && b <= '9') { return Some(b - '0'); }
+    let c = b | 0x20;
+    return if (c >= 'a' && c <= 'f') Some(c - 'a' + 10) else null;
+}
+
+/// A part of an address without its `%20`s; null when it is no text.
+fn plain(text: StringView) -> String? {
+    var out = Vector<u8>.create();
+    let bytes = text.bytes();
+    var i: usize = 0;
+    while (i < bytes.length) {
+        if (bytes[i] != '%') {
+            out.push(bytes[i]);
+            i += 1;
+            continue;
+        }
+        if (i + 2 >= bytes.length) { return null; }
+        out.push(((digitOf(bytes[i + 1]) ?? { return null; }) << 4) | (digitOf(bytes[i + 2]) ?? { return null; }));
+        i += 3;
+    }
+    return Some(String.from(StringView.fromUtf8(out[..]) ?? { return null; }));
+}
+
+impl App {
+    /// Shows what an address asked for.
+    fn goTo(borrow mut this, place: Place) {
+        match (place) {
+            Place.Quick => { this.turnsQuick = true; }
+            Place.Session(name) => {
+                let number = numberOf(name.view(), "s");
+                for (i in 0..this.state.sessions.length) {
+                    let one = borrow this.state.sessions[i];
+                    if (one.label.view() == name.view() || Some(one.id) == number) {
+                        this.session = one.id;
+                        return;
+                    }
+                }
+                this.say("The address names a session that is not there");
+            }
+            Place.Window(id) => {
+                let at = this.state.windowAt(id) ?? {
+                    this.say("The address names a window that is not there");
+                    return;
+                };
+                this.session = this.state.sessions[at.session].id;
+                this.line.ask("window.focus", windowParams(id));
+            }
+            Place.Block(id) => {
+                let at = this.state.spotOf(id) ?? {
+                    this.say("The address names a block that is not there");
+                    return;
+                };
+                this.session = this.state.sessions[at.session].id;
+                this.line.ask("block.focus", blockParams(id));
+            }
+        }
+    }
+}
