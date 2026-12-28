@@ -50,6 +50,8 @@ fn packWindows() -> Result<void, String> {
     run("rm", ["-rf", WINDOWS][..])?;
     run("mkdir", ["-p", WINDOWS][..])?;
     writeTiles()?;
+    let notices = licenses()?;
+    write(String.format($"{WINDOWS}/LICENSES.txt").view(), notices[..])?;
     buildWindows("cli", "rexcee", false, resourcesFor("rexcee", "RexCee's command line", version.view())[..])?;
     buildWindows("app", "rexcee_app", true, resourcesFor("rexcee_app", "RexCee", version.view())[..])?;
     buildWindows(
@@ -67,5 +69,6 @@ fn packWindows() -> Result<void, String> {
         let bytes = bytesOf(path.view()) ?? { return Err(String.format($"{path} cannot be read")); };
         putEntry(mut all, DATA, 101 + i, bytes[..]);
     }
+    putEntry(mut all, DATA, 104, notices[..]);
     return buildWindows("setup", "RexCee-Setup", true, all[..]);
 }

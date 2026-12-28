@@ -36,6 +36,12 @@ fn bytesOf(path: StringView) -> Vector<u8>? {
     }
 }
 
+/// The licenses of all that is built into RexCee, which go with every copy.
+fn licenses() -> Result<Vector<u8>, String> {
+    let bytes = bytesOf("../LICENSES.txt") ?? { return Err(String.from("../LICENSES.txt cannot be read")); };
+    return Ok(bytes);
+}
+
 /// The version that the app's manifest names.
 fn versionOf(manifest: StringView) -> String? {
     for (line in manifest.split("\n")) {
@@ -133,6 +139,7 @@ fn pack(identity: StringView) -> Result<void, String> {
     write(String.format($"{menuResources}/RexCee.icns").view(), icnsOf()[..])?;
     write(String.format($"{MENU}/Contents/Info.plist").view(), menuInfoFor(version.view()).view().bytes())?;
     write(String.format($"{resources}/RexCee.icns").view(), icnsOf()[..])?;
+    write(String.format($"{resources}/LICENSES.txt").view(), licenses()?[..])?;
     write(String.format($"{APP}/Contents/Info.plist").view(), infoFor(version.view()).view().bytes())?;
     let own = identity.length == 0;
     // Apple's notaries want the time and the hardened runtime.

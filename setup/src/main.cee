@@ -18,6 +18,7 @@ const VERSION_NUMBER: u32 = 100;
 const COMMAND_NUMBER: u32 = 101;
 const APP_NUMBER: u32 = 102;
 const TRAY_NUMBER: u32 = 103;
+const LICENSES_NUMBER: u32 = 104;
 
 fn folderOf(variable: StringView) -> Result<StringView<static>, String> {
     let value = Environment.variable(variable) ?? "";
@@ -95,6 +96,7 @@ fn install(folder: StringView) -> Result<String, String> {
     let commandBytes = command ?? { return Err(damaged); };
     let appBytes = app ?? { return Err(damaged); };
     let trayBytes = carried(TRAY_NUMBER) ?? { return Err(damaged); };
+    let licenses = carried(LICENSES_NUMBER) ?? { return Err(damaged); };
     let own = Process.executable().ok() ?? { return Err(String.from("this program's place is not known")); };
     let self = bytesOf(own.view()) ?? { return Err(String.from("this program cannot be read")); };
     if (!makeFolder(folder)) { return Err(String.format($"{folder} cannot be made")); }
@@ -104,6 +106,7 @@ fn install(folder: StringView) -> Result<String, String> {
     let second = place(folder, "rexcee_app.exe", appBytes[..])?;
     place(folder, "rexcee_tray.exe", trayBytes[..])?;
     place(folder, UNINSTALLER, self[..])?;
+    place(folder, "LICENSES.txt", licenses[..])?;
     if (first || second) {
         told.append(
             "RexCee was running and still is, with its sessions. The new version is used once it is started anew.\n\n",
@@ -188,7 +191,7 @@ fn uninstall(folder: StringView) -> Result<String, String> {
         return Err(String.from("RexCee is still open. Close its window, then remove it once more."));
     }
     sweep(folder);
-    for (name in ["rexcee.exe", "rexcee_app.exe", "rexcee_tray.exe"]) {
+    for (name in ["rexcee.exe", "rexcee_app.exe", "rexcee_tray.exe", "LICENSES.txt"]) {
         let path = String.format($"{folder}\\{name}");
         if (isThere(path.view()) && File.remove(path.view()).isErr()) {
             return Err(String.format($"{path} cannot be removed"));

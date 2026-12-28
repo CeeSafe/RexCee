@@ -130,6 +130,6 @@ and `rexcee completion powershell | Out-String | Invoke-Expression`.
 
 ## License
 
-[0BSD](LICENSE): do with it what you like, without conditions. That is for the code in this repository. The libraries keep their
-own licenses, and one matters for a built program: `rexcee`, the command line, contains `args` of CeeSafeLibs, which is
-GPL-2.0-only, so passing on that binary, or RexCee.app with it inside, is under the GPL's terms.
+[0BSD](LICENSE): do with it what you like, without conditions. That is for the code in this repository. The libraries that are built
+into the programs keep their own licenses, which ask that their notices go along: [LICENSES.txt](LICENSES.txt) has them, and every
+package carries it.

@@ -11,7 +11,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/rexcee-package.XXXXXX"); trap 'rm -rf "$work"'
 name=rexcee-package
 mkdir -p "$work/$name/layout" "$out"
 cp "$root"/pack/out/windows/rexcee.exe "$root"/pack/out/windows/rexcee_app.exe "$root"/pack/out/windows/rexcee_tray.exe "$work/$name/layout"
-cp -R "$root/pack/out/windows/Assets" "$work/$name/layout"
+cp -R "$root/pack/out/windows/Assets" "$root/pack/out/windows/LICENSES.txt" "$work/$name/layout"
 cp "$here/package.ps1" "$here/identity.psd1" "$here/AppxManifest.template.xml" "$work/$name"
 # In the user's folder there, where a package that was registered runs from. The programs of the one before go on when it is
 # removed, and would hold their files: they are ended, with their sessions.
