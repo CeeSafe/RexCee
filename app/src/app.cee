@@ -44,6 +44,8 @@ struct App {
     /// Why its connection ended, or "".
     lost: String;
     again: Again;
+    /// Whether the server may have sent more than was heard yet.
+    hearsMore: bool;
     /// When this computer's server is looked for again, while another's sessions show.
     homeDue: u64;
     /// This computer's server while another's sessions show: what it tells the window is still heard.
@@ -128,6 +130,7 @@ impl App {
         onlyWatches: false,
         lost: String.create(),
         again: Again.none(),
+        hearsMore: false,
         homeDue: 0,
         home: Line.none(),
         waker: null,
@@ -220,9 +223,11 @@ impl App {
 
     fn hear(borrow mut this, ui: borrow mut Ui) {
         let until = Timer.now() + HEAR_MS;
+        this.hearsMore = true;
         while (Timer.now() < until) {
-            // Each frame asks for one more of the window, so the rest comes with that.
+            // What is left when the time is over comes with the next frame.
             let frame = this.line.task.poll(mut ui) ?? {
+                this.hearsMore = false;
                 let was = this.line.isOpen();
                 this.line.check();
                 if (was && !this.line.isOpen()) { this.loseLine(); }
@@ -591,7 +596,6 @@ impl WindowApp for App {
     fn update(borrow mut this, ui: borrow mut Ui) {
         this.hear(mut ui);
         this.hearHome(mut ui);
-        this.renew(mut ui);
         if (this.rereads) {
             this.rereads = false;
             this.configure(mut ui, Config.load(), false);
@@ -604,6 +608,9 @@ impl WindowApp for App {
     fn followsSystemLook(borrow this) -> bool => true;
 
     fn frame(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        // Not in `update`: a frame that begins forgets what was asked for before it, and the window would sleep.
+        if (this.hearsMore) { ui.requestFrame(); }
+        this.renew(mut ui);
         this.keys(mut ui);
         this.tellShown(ui);
         this.tellNews(ui);

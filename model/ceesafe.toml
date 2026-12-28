@@ -1,6 +1,6 @@
 [package]
 name = "rex_model"
-version = "1.0.0"
+version = "1.0.1"
 kind = "library"
 out-of-memory = "panic"
 ceesafec = ">=0.95.127"
