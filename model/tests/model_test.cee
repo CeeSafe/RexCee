@@ -191,3 +191,51 @@ fn blocksFloat() -> Result<void, TestFailure> {
     Check.isTrue(!state.setFloating(1, Some(true)), "which cannot float")?;
     return Check.isTrue(state.setFloating(1, Some(false)), "and does not");
 }
+
+/// The numbers of the sessions' windows: "1:4,5 2:6".
+fn order(state: borrow State) -> String {
+    var out = String.create();
+    for (s in 0..state.sessions.length) {
+        if (s > 0) { out.append(" "); }
+        out.append(state.sessions[s].label.view());
+        for (w in 0..state.sessions[s].windows.length) {
+            let id = state.sessions[s].windows[w].id;
+            let part = String.format($":{id}");
+            out.append(part.view());
+        }
+    }
+    return out;
+}
+
+@test
+fn windowsAndSessionsMove() -> Result<void, TestFailure> {
+    var state = State.create();
+    let one = state.newSession("a");
+    let two = state.newSession("b");
+    var ids = Vector<u64>.create();
+    for (session in [one, one, two]) {
+        let block = state.newBlock("", "/");
+        ids.push(state.newWindow(session, "", block, true) ?? 0);
+    }
+    let (w1, w2, w3) = (ids[0], ids[1], ids[2]);
+    Check.isTrue(state.moveWindow(w2, one, 0), "to the front")?;
+    Check.equalText(String.format($"a:{w2}:{w1} b:{w3}").view(), order(state).view())?;
+    Check.isTrue(state.moveWindow(w2, two, 9), "to the other's end")?;
+    Check.equalText(String.format($"a:{w1} b:{w3}:{w2}").view(), order(state).view())?;
+    Check.isTrue(state.sessions[1].active == w2 && state.sessions[0].active == w1, "active there, and one is here")?;
+    Check.isTrue(state.moveSession(two, 0), "b first")?;
+    Check.equalText(String.format($"b:{w3}:{w2} a:{w1}").view(), order(state).view())?;
+    Check.isTrue(state.moveWindow(w1, two, 1), "a's last window")?;
+    Check.equalText(String.format($"b:{w3}:{w1}:{w2}").view(), order(state).view())?;
+    return Check.isTrue(!state.moveWindow(w1, one, 0) && !state.moveSession(one, 0), "a is gone");
+}
+
+@test
+fn aBlockGetsItsOwnWindow() -> Result<void, TestFailure> {
+    var state = stateOfThree();
+    let made = state.moveOut(2) ?? { return Check.isTrue(false, "it goes"); };
+    Check.isTrue(state.sessions[0].windows.length == 2 && state.sessions[0].windows[1].id == made, "after the other")?;
+    Check.isTrue(state.sessions[0].active == made && state.sessions[0].windows[1].focused == 2, "and shows")?;
+    Check.isTrue(!state.sessions[0].windows[0].contains(2), "it is there no more")?;
+    return Check.isTrue(state.moveOut(2).isNull(), "alone it stays");
+}

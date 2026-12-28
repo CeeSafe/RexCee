@@ -72,16 +72,7 @@ impl App {
             let title = if (name.length > 0) name else SYSTEM_LOOK;
             let kind: StringView = if (themeOf(name) is Some(theme)) (if (theme.isDark) "dark" else "light") else "";
             let row = String.format($"theme-{own}");
-            ui.open(
-                Style.row().id(row.view()).w(Size.grow()).h(Size.fixed(30.0)).px(10.0).rounded(Radius.Md)
-                    .justify(Justify.Between).items(Items.Center).when(own == this.chosen, (s) => s.bg(c.raised))
-                    .hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
-            );
-            ui.label(title, look(14.0, c.ink));
-            ui.label(kind, look(12.0, c.quiet));
-            ui.close();
-            let _ = ui.access(hashId(row.view()), AccessRole.Button, title.bytes());
-            if (ui.clicked(row.view())) {
+            if (choiceRow(mut ui, c, row.view(), title, kind, own == this.chosen)) {
                 this.chosen = own;
                 kept = true;
             }

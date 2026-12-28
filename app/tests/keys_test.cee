@@ -182,3 +182,51 @@ fn aThemeIsTriedAndLeft() -> Result<void, TestFailure> {
     app.dress(mut ui);
     return Check.isTrue(ui.isDarkMode() && app.colors.paper == 0x000C18FF, "as it was");
 }
+
+@test
+fn theListLeadsAnywhere() -> Result<void, TestFailure> {
+    var app = appWithBlock();
+    let other = app.state.newBlock("logs", "/");
+    let two = app.state.newSession("two");
+    let window = app.state.newWindow(two, "build", other, true);
+    app.perform("go-to");
+    Check.isTrue(app.asking == Asking.Goal, "the list is open")?;
+    Check.isTrue(app.goalsFor("").length == 4, "two sessions with a window each")?;
+    let found = app.goalsFor("build");
+    Check.isTrue(found.length == 1 && Some(found[0].window) == window, "by the window's name")?;
+    let inTwo = app.goalsFor("two");
+    Check.isTrue(inTwo.length == 2 && inTwo[0].window == 0 && inTwo[1].block == other, "a session, then its window")?;
+    app.perform("go-to");
+    app.perform("block-to");
+    return Check.isTrue(app.asking == Asking.Beside && app.goalsFor("").length == 1, "not to its own window");
+}
+
+@test
+fn theWayBackIsKept() -> Result<void, TestFailure> {
+    var state = State.create();
+    let session = state.newSession("one");
+    for (_ in 0..3) {
+        let block = state.newBlock("", "/");
+        let _ = state.newWindow(session, "", block, true);
+    }
+    let (a, b, c) = (state.blocks[0].id, state.blocks[1].id, state.blocks[2].id);
+    var trail = Trail.none();
+    for (one in [a, b, b, c]) { trail.note(one); }
+    Check.isTrue(trail.step(state, true) == Some(b), "back")?;
+    // The state still has the one before it.
+    trail.note(c);
+    trail.note(b);
+    Check.isTrue(trail.step(state, true) == Some(a), "and back")?;
+    trail.note(a);
+    Check.isTrue(trail.step(state, true).isNull(), "no further")?;
+    state.closeBlock(b);
+    Check.isTrue(trail.step(state, false) == Some(c), "forward, past one that is gone")?;
+    trail.note(c);
+    Check.isTrue(trail.step(state, false).isNull(), "to the end")?;
+    trail.step(state, true);
+    trail.note(a);
+    let d = state.newBlock("", "/");
+    let _ = state.newWindow(session, "", d, true);
+    trail.note(d);
+    return Check.isTrue(trail.step(state, false).isNull(), "elsewhere, so there is nothing ahead");
+}

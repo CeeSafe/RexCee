@@ -9,6 +9,9 @@ import rex_wire;
 /// The size of a terminal, at most.
 const MOST_CELLS: u64 = 1000;
 
+/// Has a terminal begin anew.
+const WHOLE: StringView<static> = "\u{1B}c";
+
 /// What a client that only watches may ask. All else is refused, and so is a method that is new until it is put here.
 fn isForWatchers(method: StringView) -> bool {
     for (one in ["state.get", "state.watch", "block.show", "block.hide", "block.capture"]) {
@@ -151,6 +154,13 @@ impl Server {
                 this.state.touch();
                 return done();
             }
+            "session.move" => {
+                let place = truncate<usize>(numberAt(params, "place") ?? 0);
+                return if (this.state.moveSession(
+                    numberAt(params, "session") ?? 0,
+                    place,
+                )) done() else refused("no such session");
+            }
             "session.close" => {
                 let blocks = this.state.blocksOfSession(numberAt(params, "session") ?? 0);
                 if (blocks.length == 0) { return refused("no such session"); }
@@ -168,9 +178,23 @@ impl Server {
                     numberAt(params, "window") ?? 0,
                 )) done() else refused("no such window");
             }
+            "window.move" => {
+                let window = numberAt(params, "window") ?? 0;
+                let at = this.state.windowAt(window) ?? { return refused("no such window"); };
+                let session = numberAt(params, "session") ?? this.state.sessions[at.session].id;
+                // Without a place, after all others.
+                let place = truncate<usize>(numberAt(params, "place") ?? MOST_CELLS);
+                return if (this.state.moveWindow(window, session, place)) done() else refused("no such session");
+            }
             "window.close" => {
-                let blocks = this.state.blocksOfWindow(numberAt(params, "window") ?? 0);
+                let window = numberAt(params, "window") ?? 0;
+                var blocks = this.state.blocksOfWindow(window);
                 if (blocks.length == 0) { return refused("no such window"); }
+                if (flagAt(params, "others")) {
+                    let at = this.state.windowAt(window) ?? { return refused("no such window"); };
+                    blocks = without(this.state.blocksOfSession(this.state.sessions[at.session].id)[..], blocks[..]);
+                    if (blocks.length == 0) { return refused("there is no other window"); }
+                }
                 this.closeAll(blocks[..], flagAt(params, "undo"));
                 return done();
             }
@@ -247,8 +271,22 @@ impl Server {
                 this.state.touch();
                 return done();
             }
+            "block.apart" => {
+                let window = this.state.moveOut(block) ?? { return refused("it has a window to itself"); };
+                return one("window", window);
+            }
+            "block.clear" => {
+                this.clearBlock(i, flagAt(params, "whole"));
+                return done();
+            }
             "block.close" => {
-                this.closeAll([block][..], flagAt(params, "undo"));
+                var blocks = Vector<u64>.create();
+                blocks.push(block);
+                if (flagAt(params, "others")) {
+                    blocks = without(this.state.sessions[spot.session].windows[spot.window].blocks()[..], blocks[..]);
+                    if (blocks.length == 0) { return refused("there is no other block"); }
+                }
+                this.closeAll(blocks[..], flagAt(params, "undo"));
                 return done();
             }
             "block.float" => {
@@ -336,7 +374,34 @@ impl Server {
     }
 }
 
+/// The numbers that are not among some.
+fn without(all: Slice<u64>, some: Slice<u64>) -> Vector<u64> {
+    var out = Vector<u64>.create();
+    for (one in all) {
+        var there = false;
+        for (other in some) { if (one == other) { there = true; } }
+        if (!there) { out.push(one); }
+    }
+    return out;
+}
+
 impl Server {
+    /// Takes away what a block has written but the row of the caret; as a whole, its terminal's modes and colours as well. Those
+    /// who show it do the same.
+    fn clearBlock(borrow mut this, i: usize, whole: bool) {
+        let block = this.runners[i].block;
+        if (whole) { this.runners[i].terminal.feed(WHOLE.bytes()); }
+        TerminalView.create().clear(mut this.runners[i].terminal);
+        var event = JsonValue.object();
+        event.insert("event", JsonValue.string("clear"));
+        event.insert("block", JsonValue.fromU64(block));
+        for (c in 0..this.clients.length) {
+            if (!this.showsBlock(c, block)) { continue; }
+            if (whole) { this.clients[c].link.sendBytes(FrameKind.Output, block, WHOLE.bytes()); }
+            this.clients[c].link.send(event);
+        }
+    }
+
     /// Has the client that was used last do something by its name.
     fn haveDone(borrow mut this, name: StringView) -> Answer {
         var best: usize? = null;

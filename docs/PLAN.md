@@ -33,6 +33,7 @@ github.com/CeeSafe.
 | 11 | Linux as a tested platform | done, on Ubuntu 24.04: the command line on x86-64 and ARM, the window on ARM |
 | 12 | Pairing, private networks | done as `rexcee pair`: ssh with a key for RexCee alone, or for looking on; no listener of our own (docs/PAIRING.md) |
 | 13 | An icon in Windows' tray and macOS's menu bar that shows, starts and stops the server | done as a program of its own (`tray`); see below |
+| 14 | Level with Rex in what the window does: go to anything, back and forward, moving and closing, clear, scroll | done; docs/PARITY.md has this and the phases after it |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.

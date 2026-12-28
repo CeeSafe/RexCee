@@ -34,6 +34,10 @@ enum Asking {
     WindowName,
     BlockName,
     Find,
+    /// Where to go.
+    Goal,
+    /// The window that a block is to go to.
+    Beside,
 }
 
 struct App {
@@ -106,6 +110,11 @@ struct App {
     keysChanged: bool;
     /// What an address asked for, until the state is known.
     wanted: Place?;
+    trail: Trail;
+    /// The clipboard is to go to the block that has the keys.
+    pastes: bool;
+    /// The window is to fill the screen, or no longer.
+    turnsFull: bool;
 }
 
 fn blockParams(block: u64) -> JsonValue {
@@ -174,6 +183,9 @@ impl App {
         isOver: false,
         keysChanged: true,
         wanted: null,
+        trail: Trail.none(),
+        pastes: false,
+        turnsFull: false,
     };
 
     fn say(borrow mut this, what: StringView) {
@@ -263,6 +275,12 @@ impl App {
                 let columns = truncate<usize>(numberAt(message, "columns") ?? 80);
                 let rows = truncate<usize>(numberAt(message, "rows") ?? 24);
                 this.tiles[i].terminal.resize(columns, rows);
+                return;
+            }
+            "clear" => {
+                let i = this.tileOf(numberAt(message, "block") ?? 0) ?? { return; };
+                let tile = borrow mut this.tiles[i];
+                tile.view.clear(mut tile.terminal);
                 return;
             }
             "notice" => {
@@ -529,7 +547,7 @@ impl App {
             "host-next" => { this.stepHost(); }
             "quick" => { this.turnsQuick = true; }
             "reconnect" => { this.connectNow(); }
-            _ => {}
+            _ => { this.performPlace(name); }
         }
     }
 
@@ -622,6 +640,7 @@ impl WindowApp for App {
         // Not in `update`: a frame that begins forgets what was asked for before it, and the window would sleep.
         if (this.hearsMore) { ui.requestFrame(); }
         this.renew(mut ui);
+        this.trail.note(this.focusedBlock());
         this.keys(mut ui);
         this.tellShown(ui);
         this.tellNews(ui);
@@ -629,9 +648,19 @@ impl WindowApp for App {
         if (this.line.flush()) { ui.requestFrameAfter(0.01); }
     }
 
-    fn after(borrow mut this, _ui: borrow mut Ui, window: borrow mut Window, _raster: borrow mut Raster) {
+    fn after(borrow mut this, ui: borrow mut Ui, window: borrow mut Window, _raster: borrow mut Raster) {
         // The Ui's own clipboard is short.
         if (this.copied.take() is Some(text)) { let _ = window.setClipboardText(text.view()); }
+        if (replace(mut this.turnsFull, false)) { setFullScreen(window, !isFullScreen(window)); }
+        if (replace(mut this.pastes, false)) {
+            var held = String.create();
+            let i = this.tileOf(this.focusedBlock()) ?? { return; };
+            if (!window.clipboardText(mut held) || held.length == 0) { return; }
+            var bytes = Vector<u8>.create();
+            bytes.extend(held.view().bytes());
+            this.tiles[i].view.agreed = Some(bytes);
+            ui.requestFrame();
+        }
     }
 
     fn stop(borrow mut this) {

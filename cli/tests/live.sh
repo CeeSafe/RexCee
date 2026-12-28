@@ -50,6 +50,11 @@ over=$("$bin" float -b daily --area 10,10,50,50 -- cat); sleep 0.1; has "a block
 rang=$("$bin" run -s daily -n rang --no-focus --keep-open -- sh -c 'sleep 2; printf "\a"; sleep 30')
 "$bin" wait -b "$rang" --quiet 2500ms --for 6s; has "a bell out of sight is told" "(wants you)" "$("$bin" ls)"
 "$bin" notify -b "$rang" -t Hello there; is "a notice is taken" 0 $?
+apart=$("$bin" run -s daily -n moves --no-focus --keep-open -- sh -c 'echo first; echo second; printf third; sleep 30'); sleep 0.3
+"$bin" api block.clear "{\"block\":${apart#b}}" >/dev/null; is "cleared but for the last row" third "$("$bin" capture -b "$apart" --trim)"
+beside=$("$bin" split -b "$apart" --no-focus -- cat)
+"$bin" api block.apart "{\"block\":${beside#b}}" >/dev/null; is "a block gets its own window" 0 $?
+"$bin" api block.apart "{\"block\":${beside#b}}" >/dev/null 2>&1; is "but one alone has it" 1 $?
 "$bin" do nothing >/dev/null 2>&1; is "no window does anything" 1 $?
 is "JSON answers" "{\"block\":${over#b}}" "$("$bin" focus -b "$over" --json)"
 "$bin" config check >/dev/null; is "no file is no mistake" 0 $?

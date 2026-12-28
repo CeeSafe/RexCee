@@ -473,6 +473,8 @@ impl App {
             Asking.WindowName => "Name of the window",
             Asking.BlockName => "Name of the block",
             Asking.Theme => "Theme",
+            Asking.Goal => "Session, window or block to go to",
+            Asking.Beside => "Window to move the block to",
             _ => "What to do",
         };
         let before = this.fieldLength;
@@ -497,25 +499,19 @@ impl App {
                 let one = all[own];
                 let keys = this.config.keyFor(one.name, ui.usesCommand());
                 let row = String.format("command-{}", one.name);
-                ui.open(
-                    Style.row().id(row.view()).w(Size.grow()).h(Size.fixed(30.0)).px(10.0).rounded(Radius.Md)
-                        .justify(Justify.Between).items(Items.Center).when(own == this.chosen, (s) => s.bg(c.raised))
-                        .hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
-                );
-                ui.label(one.title, look(14.0, c.ink));
-                ui.label(keys.view(), look(12.0, c.quiet));
-                ui.close();
-                let _ = ui.access(hashId(row.view()), AccessRole.Button, one.title.bytes());
-                if (ui.clicked(row.view()) || (entered && own == this.chosen)) { act = one.name; }
+                let clicked = choiceRow(mut ui, c, row.view(), one.title, keys.view(), own == this.chosen);
+                if (clicked || (entered && own == this.chosen)) { act = one.name; }
             }
         }
         if (this.asking == Asking.Theme && this.listThemes(mut ui, entered)) { ui.requestFrame(); }
+        let goes = this.asking == Asking.Goal || this.asking == Asking.Beside;
+        if (goes) { this.listGoals(mut ui, entered); }
         ui.close();
         if (act.length > 0) {
             this.closeField();
             this.perform(act);
             ui.requestFrame();
-        } else if (entered && this.asking != Asking.Command && this.asking != Asking.Theme) {
+        } else if (entered && !goes && this.asking != Asking.Command && this.asking != Asking.Theme) {
             this.giveName();
             ui.requestFrame();
         }

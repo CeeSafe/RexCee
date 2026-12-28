@@ -95,13 +95,7 @@ impl App {
             }
             if (one.unread && next == 0) { next = one.id; }
         }
-        if (this.state.spotOf(next) is Some(spot)) {
-            this.session = this.state.sessions[spot.session].id;
-            this.keyed = 0;
-            this.line.ask("block.focus", blockParams(next));
-        } else {
-            this.say("Nothing new");
-        }
+        if (next == 0) { this.say("Nothing new"); } else { this.showBlock(next); }
     }
 
     /// Tells the server what the user has before them, which is then read; and by the first call what can be done here.

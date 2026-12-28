@@ -1,0 +1,49 @@
+// Where sessions and windows stand, and blocks that go to a window of their own.
+
+impl State {
+    /// Puts a session at a place among the others, or at the end when there are fewer.
+    public fn moveSession(borrow mut this, id: u64, place: usize) -> bool {
+        let s = this.sessionAt(id) ?? { return false; };
+        let one = this.sessions.remove(s);
+        this.sessions.insert(place.min(this.sessions.length), one);
+        this.touch();
+        return true;
+    }
+
+    /// Puts a window at a place in a session, its own or another, where it is then the active one. A session that has no window
+    /// left goes.
+    public fn moveWindow(borrow mut this, id: u64, session: u64, place: usize) -> bool {
+        let spot = this.windowAt(id) ?? { return false; };
+        if (this.sessionAt(session).isNull()) { return false; }
+        let from = this.sessions[spot.session].id;
+        let one = this.sessions[spot.session].windows.remove(spot.window);
+        if (from != session) {
+            let left = this.sessions[spot.session].windows.length;
+            if (left == 0) {
+                let _ = this.sessions.remove(spot.session);
+            } else if (this.sessions[spot.session].active == id) {
+                this.sessions[spot.session].active = this.sessions[spot.session].windows[spot.window.min(left - 1)].id;
+            }
+        }
+        // Its place may be another now.
+        let to = this.sessionAt(session) ?? { return false; };
+        this.sessions[to].windows.insert(place.min(this.sessions[to].windows.length), one);
+        if (from != session) { this.sessions[to].active = id; }
+        this.touch();
+        return true;
+    }
+
+    /// Gives a block a window of its own, after the one that it was in. The window's number; null for a block that is alone.
+    public fn moveOut(borrow mut this, block: u64) -> u64? {
+        let spot = this.spotOf(block) ?? { return null; };
+        if (this.sessions[spot.session].windows[spot.window].blocks().length < 2) { return null; }
+        this.takeOut(block);
+        let id = this.number();
+        var tab = Tab.with(id, "", Layout.create(block));
+        tab.focused = block;
+        this.sessions[spot.session].windows.insert(spot.window + 1, tab);
+        this.sessions[spot.session].active = id;
+        this.touch();
+        return Some(id);
+    }
+}

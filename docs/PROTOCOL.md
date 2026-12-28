@@ -38,8 +38,10 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A size 
 | state.watch | | the state as an event, now and with each change |
 | session.create | name, window (its name), and *start* | session, window, block |
 | session.rename, session.close | session; name | |
+| session.move | session, place (from 0, among the sessions) | |
 | window.create | session, name, focus, and *start* | session, window, block |
 | window.rename, window.focus, window.close, window.balance | window; name | |
+| window.move | window, session (else its own), place (from 0; else after all others) | |
 | window.float | window, focus, x, y, w, h, and *start* | session, window, block |
 | window.ratio | window, split, ratio | |
 | block.split | block, way, ratio, focus, and *start* | session, window, block |
@@ -50,6 +52,8 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A size 
 | block.zoom | block, on (else it changes) | |
 | block.swap | block, with | |
 | block.move | block, beside, way, ratio | |
+| block.apart | block | window: the new one, which it has to itself |
+| block.clear | block, whole | all that it wrote goes but the row of the caret; with `whole` its terminal begins anew |
 | block.widen | block, way, amount (0.05) | |
 | block.rename, block.close | block; name | |
 | block.write | block, text | |
@@ -59,7 +63,8 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A size 
 | block.size | block, columns, rows | |
 
 `x`, `y`, `w` and `h` are parts of the window, from 0 to 1. `session.close`, `window.close` and `block.close` take `undo`: the
-programs then run on for 15 seconds, in which `state.undo` brings all back. In the state a block has `unread`, when it wrote
+programs then run on for 15 seconds, in which `state.undo` brings all back. With `others`, `window.close` closes the session's other windows
+and `block.close` the window's other blocks. Those who show a block that was cleared get `{"event": "clear", "block"}`. In the state a block has `unread`, when it wrote
 something that no user had before them, and `alert`, when it rang the bell or told something then.
 
 *start*: `command` (a list of texts; else the login shell), `folder`, `label`, `keep` (whether the block stays when the program

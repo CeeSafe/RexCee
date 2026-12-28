@@ -1,0 +1,376 @@
+// Going to a session, a window or a block by its name, and back to where the user was; and what moves them about.
+
+import ceeui;
+import ceeui_desktop;
+import json;
+import rex_config;
+import rex_model;
+
+/// How many rows of a list show at once.
+const MOST_ROWS: usize = 12;
+/// How many blocks the way back has.
+const MOST_TRAIL: usize = 100;
+
+/// Something that the list leads to: what is 0 is not meant.
+struct Goal {
+    title: String;
+    beside: String;
+    session: u64;
+    window: u64;
+    block: u64;
+}
+
+/// The blocks that had the keys, the oldest first, and where among them the user is.
+struct Trail {
+    blocks: Vector<u64>;
+    at: usize;
+    /// The block that Go Back or Go Forward leads to, or that is moved, until the state has it so; else 0.
+    toward: u64;
+}
+
+impl Trail {
+    fn none() -> Trail => Trail { blocks: Vector<u64>.create(), at: 0, toward: 0 };
+
+    /// Notes the block that has the keys now. What was ahead is forgotten when the user goes elsewhere.
+    fn note(borrow mut this, block: u64) {
+        if (block == 0) { return; }
+        if (this.toward != 0) {
+            if (block == this.toward) { this.toward = 0; }
+            return;
+        }
+        if (this.blocks.length > 0 && this.blocks[this.at] == block) { return; }
+        while (this.blocks.length > this.at + 1) { let _ = this.blocks.pop(); }
+        this.blocks.push(block);
+        if (this.blocks.length > MOST_TRAIL) { let _ = this.blocks.remove(0); }
+        this.at = this.blocks.length - 1;
+    }
+
+    /// The block before this one, or after it, that is still there.
+    fn step(borrow mut this, state: borrow State, back: bool) -> u64? {
+        let here = if (this.blocks.length > 0) this.blocks[this.at] else 0;
+        var i = this.at;
+        loop {
+            if (if (back) i == 0 else i + 1 >= this.blocks.length) { return null; }
+            i = if (back) i - 1 else i + 1;
+            let block = this.blocks[i];
+            if (block == here || state.spotOf(block).isNull()) { continue; }
+            this.at = i;
+            this.toward = block;
+            return Some(block);
+        }
+    }
+}
+
+/// A row of a list that can be chosen. Whether it was clicked.
+fn choiceRow(
+    ui: borrow mut Ui,
+    c: Colors,
+    id: StringView,
+    title: StringView,
+    beside: StringView,
+    chosen: bool,
+) -> bool {
+    ui.open(
+        Style.row().id(id).w(Size.grow()).h(Size.fixed(30.0)).px(10.0).rounded(Radius.Md).justify(Justify.Between)
+            .items(Items.Center).when(
+            chosen,
+            (s) => s.bg(c.raised),
+        ).hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
+    );
+    ui.label(title, look(14.0, c.ink));
+    ui.label(beside, look(12.0, c.quiet));
+    ui.close();
+    let _ = ui.access(hashId(id), AccessRole.Button, title.bytes());
+    return ui.clicked(id);
+}
+
+impl App {
+    /// All that a list may lead to, or only the windows that a block could go to.
+    fn allGoals(borrow this, onlyWindows: bool) -> Vector<Goal> {
+        var out = Vector<Goal>.create();
+        let here = this.shownWindow();
+        for (s in 0..this.state.sessions.length) {
+            let session = borrow this.state.sessions[s];
+            if (!onlyWindows) {
+                out.push(Goal {
+                    title: session.label.clone(),
+                    beside: String.from("session"),
+                    session: session.id,
+                    window: 0,
+                    block: 0,
+                });
+            }
+            for (w in 0..session.windows.length) {
+                let window = borrow session.windows[w];
+                if (onlyWindows && here is Some(at)) { if (at.session == s && at.window == w) { continue; } }
+                let label = session.label.view();
+                let folder: StringView = if (this.state.blockAt(window.focused) is Some(b)) shortFolder(
+                    this.state.blocks[b].folder.view(),
+                ) else "";
+                out.push(Goal {
+                    title: String.from(this.windowTitle(window)),
+                    beside: String.format($"{label}  {folder}"),
+                    session: session.id,
+                    window: window.id,
+                    block: window.focused,
+                });
+                let blocks = window.blocks();
+                if (onlyWindows || blocks.length < 2) { continue; }
+                for (id in blocks[..]) {
+                    let b = this.state.blockAt(id) ?? { continue; };
+                    let inside = shortFolder(this.state.blocks[b].folder.view());
+                    out.push(Goal {
+                        title: String.from(this.blockTitle(b)),
+                        beside: String.format($"{label}  {inside}"),
+                        session: session.id,
+                        window: window.id,
+                        block: id,
+                    });
+                }
+            }
+        }
+        return out;
+    }
+
+    /// What of that fits the query, the best first. The names beside count too, so that a session finds its windows.
+    fn goalsFor(borrow this, query: StringView) -> Vector<Goal> {
+        let all = this.allGoals(this.asking == Asking.Beside);
+        var out = Vector<Goal>.create();
+        for (rank in 0..4usize) {
+            for (i in 0..all.length) {
+                let one = borrow all[i];
+                let own = rankOf(one.title.view(), query);
+                let near: usize = if (placesOf(one.beside.view(), query).length > 0) 3 else 4;
+                let found = own ?? near;
+                if (found != rank) { continue; }
+                out.push(Goal {
+                    title: one.title.clone(),
+                    beside: one.beside.clone(),
+                    session: one.session,
+                    window: one.window,
+                    block: one.block,
+                });
+            }
+        }
+        return out;
+    }
+
+    /// The rows below the field.
+    fn listGoals(borrow mut this, ui: borrow mut Ui, entered: bool) {
+        let all = this.goalsFor(this.fieldText());
+        let found = all.length;
+        if (found == 0) {
+            ui.label("Nothing is called that", look(13.0, this.colors.quiet));
+            return;
+        }
+        this.chosen = this.chosen.min(found - 1);
+        if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found; }
+        if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found - 1) % found; }
+        var taken: usize? = if (entered) Some(this.chosen) else null;
+        let from = if (this.chosen >= MOST_ROWS) this.chosen + 1 - MOST_ROWS else 0;
+        for (own in from..found.min(from + MOST_ROWS)) {
+            let row = String.format($"goal-{own}");
+            let one = borrow all[own];
+            if (choiceRow(mut ui, this.colors, row.view(), one.title.view(), one.beside.view(), own == this.chosen)) {
+                taken = Some(own);
+            }
+        }
+        let i = taken ?? { return; };
+        let moves = this.asking == Asking.Beside;
+        this.closeField();
+        ui.requestFrame();
+        if (moves) {
+            let block = this.focusedBlock();
+            if (block == 0) { return; }
+            var params = blockParams(block);
+            params.insert("beside", JsonValue.fromU64(all[i].block));
+            this.line.ask("block.move", params);
+            // It takes the user along, which is no step of the way back.
+            this.trail.toward = block;
+            this.session = all[i].session;
+        } else if (all[i].block != 0) {
+            this.showBlock(all[i].block);
+        } else {
+            this.session = all[i].session;
+            this.keyed = 0;
+        }
+    }
+
+    /// Shows a block, and gives it the keys.
+    fn showBlock(borrow mut this, block: u64) {
+        let spot = this.state.spotOf(block) ?? { return; };
+        this.session = this.state.sessions[spot.session].id;
+        this.keyed = 0;
+        this.line.ask("block.focus", blockParams(block));
+    }
+
+    fn stepTrail(borrow mut this, back: bool) {
+        match (this.trail.step(this.state, back)) {
+            Some(block) => { this.showBlock(block); }
+            null => { this.say(if (back) "There is nothing to go back to" else "There is nothing to go forward to"); }
+        }
+    }
+
+    /// Moves the block to the other side of its neighbour.
+    fn push(borrow mut this, way: Way, name: StringView) {
+        let block = this.focusedBlock();
+        let at = this.shownWindow() ?? { return; };
+        let other = this.state.sessions[at.session].windows[at.window].layout.neighbor(block, way) ?? {
+            this.say("No block is there");
+            return;
+        };
+        var params = blockParams(block);
+        params.insert("beside", JsonValue.fromU64(other));
+        params.insert("way", JsonValue.string(name));
+        this.line.ask("block.move", params);
+    }
+
+    /// Splits the longer side. A cell is about twice as high as it is wide.
+    fn splitFit(borrow mut this) {
+        let i = this.tileOf(this.focusedBlock()) ?? { return; };
+        this.split(if (this.tiles[i].columns > this.tiles[i].rows * 2) "right" else "down");
+    }
+
+    /// Moves the window among the session's others.
+    fn moveWindow(borrow mut this, back: bool) {
+        let at = this.shownWindow() ?? { return; };
+        let windows = borrow this.state.sessions[at.session].windows;
+        if (if (back) at.window == 0 else at.window + 1 >= windows.length) { return; }
+        var params = windowParams(windows[at.window].id);
+        params.insert("place", JsonValue.fromU64((if (back) at.window - 1 else at.window + 1) as u64));
+        this.line.ask("window.move", params);
+    }
+
+    /// Moves the window to the session beside, and goes along.
+    fn moveWindowOver(borrow mut this, back: bool) {
+        let at = this.shownWindow() ?? { return; };
+        let count = this.state.sessions.length;
+        if (count < 2) {
+            this.say("There is no other session");
+            return;
+        }
+        let to = this.state.sessions[(at.session + (if (back) count - 1 else 1)) % count].id;
+        var params = windowParams(this.state.sessions[at.session].windows[at.window].id);
+        params.insert("session", JsonValue.fromU64(to));
+        this.line.ask("window.move", params);
+        this.trail.toward = this.focusedBlock();
+        this.session = to;
+        this.keyed = 0;
+    }
+
+    fn moveSession(borrow mut this, back: bool) {
+        let s = this.shownSession() ?? { return; };
+        if (if (back) s == 0 else s + 1 >= this.state.sessions.length) { return; }
+        var params = sessionParams(this.session);
+        params.insert("place", JsonValue.fromU64((if (back) s - 1 else s + 1) as u64));
+        this.line.ask("session.move", params);
+    }
+
+    /// Closes all others of a kind; Undo Close brings them back together.
+    fn closeOthers(borrow mut this, method: StringView, params: JsonValue) {
+        var all = params;
+        all.insert("others", JsonValue.fromBool(true));
+        this.close(method, all);
+    }
+
+    /// Scrolls the block that has the keys.
+    fn scrollTo(borrow mut this, name: StringView) {
+        let i = this.tileOf(this.focusedBlock()) ?? { return; };
+        let tile = borrow mut this.tiles[i];
+        let page = tile.terminal.rowCount().max(2) - 1;
+        match (name) {
+            "page-up" => { tile.view.scroll(tile.terminal, page, true); }
+            "page-down" => { tile.view.scroll(tile.terminal, page, false); }
+            "to-first" => { tile.view.toFirst(tile.terminal); }
+            _ => { tile.view.toLast(); }
+        }
+    }
+
+    fn copyFrom(borrow mut this) {
+        let i = this.tileOf(this.focusedBlock()) ?? { return; };
+        let text = this.tiles[i].view.selectedText(this.tiles[i].terminal);
+        if (text.length == 0) {
+            this.say("Nothing is selected");
+            return;
+        }
+        this.copied = Some(text);
+    }
+
+    fn copyText(borrow mut this, text: String, what: StringView) {
+        this.say(String.format($"Copied {what}: {text}").view());
+        this.copied = Some(text);
+    }
+
+    /// Does one of the commands of this file. Whether it is one.
+    fn performPlace(borrow mut this, name: StringView) -> bool {
+        let block = this.focusedBlock();
+        match (name) {
+            "split-left" => { this.split("left"); }
+            "split-up" => { this.split("up"); }
+            "split-fit" => { this.splitFit(); }
+            "push-left" => { this.push(Way.Left, "left"); }
+            "push-right" => { this.push(Way.Right, "right"); }
+            "push-up" => { this.push(Way.Up, "up"); }
+            "push-down" => { this.push(Way.Down, "down"); }
+            "block-apart" => { if (block != 0) { this.line.ask("block.apart", blockParams(block)); } }
+            "block-to" => {
+                if (this.allGoals(true).length == 0) {
+                    this.say("There is no other window");
+                } else {
+                    this.openField(Asking.Beside);
+                }
+            }
+            "blocks-others" => { if (block != 0) { this.closeOthers("block.close", blockParams(block)); } }
+            "block-clear" => { if (block != 0) { this.line.ask("block.clear", blockParams(block)); } }
+            "block-reset" => {
+                if (block == 0) { return true; }
+                var params = blockParams(block);
+                params.insert("whole", JsonValue.fromBool(true));
+                this.line.ask("block.clear", params);
+            }
+            "block-number" => { if (block != 0) { this.copyText(String.format($"b{block}"), "the block's number"); } }
+            "block-folder" => {
+                if (this.state.blockAt(block) is Some(b)) {
+                    this.copyText(this.state.blocks[b].folder.clone(), "the block's folder");
+                }
+            }
+            "window-left" => { this.moveWindow(true); }
+            "window-right" => { this.moveWindow(false); }
+            "window-to-next" => { this.moveWindowOver(false); }
+            "window-to-before" => { this.moveWindowOver(true); }
+            "windows-others" => {
+                if (this.shownWindow() is Some(at)) {
+                    this.closeOthers(
+                        "window.close",
+                        windowParams(this.state.sessions[at.session].windows[at.window].id),
+                    );
+                }
+            }
+            "session-up" => { this.moveSession(true); }
+            "session-down" => { this.moveSession(false); }
+            "go-to" => {
+                if (this.asking == Asking.Goal) { this.closeField(); } else { this.openField(Asking.Goal); }
+            }
+            "go-back" => { this.stepTrail(true); }
+            "go-forward" => { this.stepTrail(false); }
+            "page-up" | "page-down" | "to-first" | "to-last" => { this.scrollTo(name); }
+            "select-all" => {
+                if (this.tileOf(block) is Some(i)) {
+                    let tile = borrow mut this.tiles[i];
+                    tile.view.selectAll(tile.terminal);
+                }
+            }
+            "copy" => { this.copyFrom(); }
+            "paste" => { this.pastes = true; }
+            "full-screen" => { this.turnsFull = true; }
+            "config-path" => {
+                match (configPath()) {
+                    Some(path) => { this.copyText(path, "the configuration's path"); }
+                    null => { this.say("There is no folder for a configuration"); }
+                }
+            }
+            _ => { return false; }
+        }
+        return true;
+    }
+}

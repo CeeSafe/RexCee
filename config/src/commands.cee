@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 47;
+public const COMMANDS: usize = 80;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -65,4 +65,37 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("config-reload", "Reload Configuration", "cmd-shift-,", "ctrl-shift-,"),
     command("quick", "Show or Hide Quick Terminal", "", ""),
     command("reconnect", "Connect Again", "", ""),
+    command("split-left", "Split Left", "", ""),
+    command("split-up", "Split Up", "", ""),
+    command("split-fit", "Split Where There Is Room", "", ""),
+    command("push-left", "Move Block Left", "cmd-ctrl-alt-left", ""),
+    command("push-right", "Move Block Right", "cmd-ctrl-alt-right", ""),
+    command("push-up", "Move Block Up", "cmd-ctrl-alt-up", ""),
+    command("push-down", "Move Block Down", "cmd-ctrl-alt-down", ""),
+    command("block-apart", "Move Block to New Window", "", ""),
+    command("block-to", "Move Block to Window…", "", ""),
+    command("blocks-others", "Close Other Blocks", "", ""),
+    command("block-clear", "Clear Block", "cmd-k", "ctrl-shift-l"),
+    command("block-reset", "Reset Block's Terminal", "", ""),
+    command("block-number", "Copy Block's Number", "", ""),
+    command("block-folder", "Copy Block's Folder", "", ""),
+    command("window-left", "Move Window Left", "cmd-shift-left", "ctrl-shift-left"),
+    command("window-right", "Move Window Right", "cmd-shift-right", "ctrl-shift-right"),
+    command("window-to-next", "Move Window to Next Session", "", ""),
+    command("window-to-before", "Move Window to Previous Session", "", ""),
+    command("windows-others", "Close Other Windows", "", ""),
+    command("session-up", "Move Session Up", "", ""),
+    command("session-down", "Move Session Down", "", ""),
+    command("go-to", "Go to…", "cmd-p", "ctrl-shift-s"),
+    command("go-back", "Go Back", "cmd-ctrl-[", ""),
+    command("go-forward", "Go Forward", "cmd-ctrl-]", ""),
+    command("page-up", "Scroll Page Up", "cmd-pageup", ""),
+    command("page-down", "Scroll Page Down", "cmd-pagedown", ""),
+    command("to-first", "Scroll to Top", "cmd-home", ""),
+    command("to-last", "Scroll to Bottom", "cmd-end", ""),
+    command("select-all", "Select All in Block", "", ""),
+    command("copy", "Copy from Block", "", ""),
+    command("paste", "Paste into Block", "", ""),
+    command("full-screen", "Full Screen On or Off", "cmd-ctrl-f", ""),
+    command("config-path", "Copy Configuration's Path", "", ""),
 ];
