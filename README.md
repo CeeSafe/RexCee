@@ -24,6 +24,10 @@ What is closed in the window comes back with Undo Close for 15 seconds. To jump 
 `eval "$(rexcee marks zsh)"` in `~/.zshrc`, the same for bash, and `rexcee marks powershell | Out-String | Invoke-Expression` in
 PowerShell's profile.
 
+On Linux the two programs are all there is; the window needs X11. From a Mac they are built with zig as the C compiler: a script that runs
+`zig cc -target x86_64-linux-gnu.2.36 "$@"`, given as `--cc` to `ceesafec build --target linux --arch x86_64`, or for ARM
+`aarch64-linux-gnu.2.36` and `--arch arm64`.
+
 For 64-bit Windows 10 or 11, from a Mac with [zig](https://ziglang.org) as its C compiler, `cd pack && ceesafec build && out/rexcee_pack windows`
 makes `pack/out/windows/RexCee-Setup.exe`. It installs RexCee for the user alone, without an administrator: the window in the Start menu,
 the command `rexcee` in the user's Path, and an entry in the system's list of programs, which removes it. Started again it updates; a

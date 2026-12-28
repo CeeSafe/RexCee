@@ -1,0 +1,37 @@
+#!/bin/sh
+# The window on Linux, on a display of its own that nobody sees, with real keys and clicks:
+#   app/tests/linux.sh FOLDER       the folder that has rexcee and rexcee_app
+# It needs Xvfb, openbox, xdotool, xclip and a font (Debian and Ubuntu: xvfb openbox xdotool xclip fonts-dejavu-core procps).
+bin=${1:?the folder that has rexcee and rexcee_app}
+dir=$(mktemp -d /tmp/rexcee-window.XXXXXX)
+export DISPLAY=:87 REXCEE_SOCKET=$dir/s REXCEE_CONFIG=$dir/config SHELL=/bin/bash LANG=C.UTF-8
+unset REXCEE_BLOCK
+echo 'theme = light' > "$REXCEE_CONFIG"
+failed=0
+is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: wanted '$2', got '$3'"; failed=1; fi; }
+# One that ended may stay in the list until its parent asks for it.
+runs() { case "$(ps -o stat= -p "$1")" in ''|Z*) echo no;; *) echo yes;; esac; }
+count() { "$bin/rexcee" ls | grep -c "$1"; }
+Xvfb $DISPLAY -screen 0 1200x800x24 >/dev/null 2>&1 & screen=$!
+sleep 1; openbox >/dev/null 2>&1 & manager=$!
+trap '"$bin/rexcee" server stop >/dev/null 2>&1; kill $app $manager $screen 2>/dev/null; rm -rf "$dir"' EXIT
+sleep 1; "$bin/rexcee_app" & app=$!; sleep 3
+is "the window opens" yes "$(runs $app)"
+window=$(xdotool search --name '^RexCee$' | tail -1)
+xdotool windowactivate --sync "$window"; xdotool type --delay 15 'echo $((40+2))-typed'; xdotool key Return; sleep 1
+is "a shell runs what is typed" 1 "$("$bin/rexcee" capture --trim | grep -c '^42-typed')"
+printf 'echo pasted-ünï' | xclip -selection clipboard; xdotool key ctrl+shift+v; sleep 0.5; xdotool key Return; sleep 1
+is "and what is pasted" 1 "$("$bin/rexcee" capture --trim | grep -c '^pasted-ünï')"
+# From the first line on, wherever the frame of the window puts it.
+eval "$(xdotool getwindowgeometry --shell "$window")"
+xdotool mousemove $((X + 240)) $((Y + 30)) mousedown 1; sleep 0.1; xdotool mousemove $((X + 400)) $((Y + 70)); sleep 0.1
+xdotool mousemove $((X + 500)) $((Y + 95)); sleep 0.1; xdotool mouseup 1; sleep 0.3; xdotool key ctrl+shift+c; sleep 0.5
+is "the mouse selects, and it is copied" yes "$(timeout 2 xclip -o -selection clipboard | grep -q '42-typed' && echo yes)"
+xdotool key ctrl+shift+d; sleep 1; is "a key splits" 2 "$(count ' b[0-9]')"
+xdotool key ctrl+shift+p; sleep 0.5; xdotool type --delay 15 'new session'; sleep 0.5; xdotool key Return; sleep 1
+is "the palette makes a session" 2 "$(count '^s')"
+"$bin/rexcee" do window-new; sleep 1; is "the command line asks the window" 4 "$(count ' b[0-9]')"
+xdotool key alt+F4; sleep 2; is "the window closes" no "$(runs $app)"
+is "its sessions stay" 2 "$(count '^s')"
+"$bin/rexcee_app" & app=$!; sleep 3; is "it opens again" yes "$(runs $app)"
+exit $failed

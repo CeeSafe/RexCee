@@ -56,12 +56,14 @@ is "JSON answers" "{\"block\":${over#b}}" "$("$bin" focus -b "$over" --json)"
 is "a file is written" "$dir/config" "$("$bin" config init)"
 "$bin" config check >/dev/null; is "which is right" 0 $?
 "$bin" config init >/dev/null 2>&1; is "and is not written over" 1 $?
-printf 'shell = /bin/zsh\nkey x = find\n' > "$dir/config"
+# Another shell than the first, which is sh.
+another=$(command -v zsh || command -v bash)
+printf 'shell = %s\nkey x = find\n' "$another" > "$dir/config"
 has "a mistake is told with its line" "config:2:" "$("$bin" config check)"
 "$bin" config reload 2>/dev/null; is "and when it is read again" 1 $?
-printf 'shell = /bin/zsh\n' > "$dir/config"; "$bin" config reload; is "it is read again" 0 $?
-other=$("$bin" run -s daily --no-focus); "$bin" send -b "$other" --enter 'echo zsh${ZSH_VERSION:+-it-is}'
-"$bin" wait -b "$other" --text zsh-it-is --for 10s; is "a new block has the shell" 0 $?
+printf 'shell = %s\n' "$another" > "$dir/config"; "$bin" config reload; is "it is read again" 0 $?
+other=$("$bin" run -s daily --no-focus); "$bin" send -b "$other" --enter 'echo another${ZSH_VERSION:+-shell}${BASH_VERSION:+-shell}'
+"$bin" wait -b "$other" --text another-shell --for 10s; is "a new block has the shell" 0 $?
 has "completion knows the blocks" "$other" "$("$bin" complete-words "=" close)"
 has "and the words" "--undoable" "$("$bin" complete-words "=--" close)"
 if [ "$(uname)" = Darwin ]; then

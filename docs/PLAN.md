@@ -21,7 +21,7 @@ github.com/CeeSafe.
 |---|---|---|
 | 0 | Investigation, SPEC.md | done |
 | 1 | model: state, layout, JSON | done |
-| 2 | wire: frames, socket, pseudo-terminals | done on macOS and Windows 11; builds for Linux, never run there |
+| 2 | wire: frames, socket, pseudo-terminals | done on macOS, Windows 11 and Linux |
 | 3 | server: sessions, blocks, show and replay, wait, capture | done |
 | 4 | cli: new, ls, run, split, send, send-key, capture, wait, focus, zoom, move, swap, resize, rename, close, undo, float, notify, do, marks, config, keys, completion, events, api, server | done |
 | 5 | app: sidebar, tabs, blocks, edges, palette, keys, names, text size | done; see below |
@@ -30,7 +30,7 @@ github.com/CeeSafe.
 | 8 | macOS: an app bundle with an icon, signing, menus, start at login, address scheme, quick terminal | done, signed for one Mac; see below |
 | 9 | Hosts: `ssh host rexcee pipe` as the socket, in the window and for every command; cp and forward as blocks | done, with the system's ssh; see below |
 | 10 | Windows: ConPTY, live test, the app | done, on x86-64, with an installer (`setup`) |
-| 11 | Linux as a tested platform | open |
+| 11 | Linux as a tested platform | done, on Ubuntu 24.04: the command line on x86-64 and ARM, the window on ARM |
 | 12 | Pairing, private networks | open; needs a threat model first |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
@@ -54,7 +54,7 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 - The window shows one computer at a time. The others are not connected meanwhile, so their notices do not arrive; only this
   computer's do. A connection that ends is not made again by itself.
 - The quick terminal and addresses are this computer's only.
-- The way was tried from macOS to Windows 11. To macOS and to Linux only a stand-in for ssh was used, on macOS.
+- The way was tried from macOS to Windows 11 and to Ubuntu 24.04, not to another Mac, nor from Linux.
 - `rexcee forward` brings a host's port here, not the other way round.
 - RexCee.app is signed for the Mac it was made on. For others it needs a Developer ID (`rexcee_pack --identity`) and Apple's
   notaries, which was not tried. It has no updates of its own.
@@ -71,7 +71,11 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 - `rexcee do` does what the app's commands do, by their names. It takes no arguments for them and runs no scripts.
 - What was closed comes back for 15 seconds, and is ended when the server is.
 - RexCee.app was tried on a real screen by a script: the global key, typing, menus, closing, reopening, addresses. Nobody has worked
-  in it for a day yet, and on Windows and Linux the window was only drawn off the screen.
+  in it for a day yet, on Windows only its start and its first terminal were seen on a real screen, and on Linux it had
+  an X server without a screen.
+- On Linux the window needs X11 (`libX11`); under Wayland it should come by way of XWayland, which was not tried. There is no package, so
+  no entry among the desktop's programs and no `rexcee://` addresses, and the server does not start at login.
+- Where systemd is set to end what a login started (`KillUserProcesses=yes`), a server started over ssh ends with it. Ubuntu is not.
 
 ## How it is checked
 
@@ -83,3 +87,4 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 | `python3 ../CeeUI/tools/window_png.py --step … app/out/rexcee_app out.png` | the window, with clicks and typing |
 | `cd pack && ceesafec build && out/rexcee_pack` | that the bundle is made and its signature holds |
 | `ceesafec build --target linux --arch x86_64 --cc …` in cli | that Linux still compiles |
+| `app/tests/linux.sh FOLDER`, on Linux | the window with real keys and clicks, on a display that nobody sees |
