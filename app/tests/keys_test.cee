@@ -230,3 +230,26 @@ fn theWayBackIsKept() -> Result<void, TestFailure> {
     trail.note(d);
     return Check.isTrue(trail.step(state, false).isNull(), "elsewhere, so there is nothing ahead");
 }
+
+@test
+fn optionIsAltWhereItIsWanted() -> Result<void, TestFailure> {
+    var app = appWithBlock();
+    let stroke = Keystroke {
+        modifiers: Modifiers { shift: false, control: false, alt: true, command: false }, key: null, character: 'b' as u32,
+    };
+    Check.equalText("", press(mut app, stroke).view())?;
+    app.config = Config.read("option-key = alt");
+    return Check.equalText("\u{1B}b", press(mut app, stroke).view());
+}
+
+@test
+fn closingIsAskedFor() -> Result<void, TestFailure> {
+    var app = appWithBlock();
+    app.perform("block-close");
+    Check.isTrue(app.closing.isNull(), "at once")?;
+    app.config = Config.read("ask-before-closing = on");
+    app.perform("block-close");
+    Check.isTrue(app.closing.isSome() && app.asking == Asking.Sure, "only when the user says so")?;
+    Check.equalText("font-size", settingsFor("text size", true)[0].name)?;
+    return Check.isTrue(settingsFor("", false).length == SETTINGS - 1, "no Option key elsewhere than on a Mac");
+}

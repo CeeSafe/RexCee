@@ -175,9 +175,11 @@ impl App {
         let new = plainButton(mut ui, this.colors, "tab-new", "+");
         ui.open(Style.box().w(Size.grow()).h(Size.fixed(1.0)));
         ui.close();
+        let settings = plainButton(mut ui, this.colors, "tab-settings", "Settings");
         let themes = plainButton(mut ui, this.colors, "tab-theme", "Theme");
         let palette = plainButton(mut ui, this.colors, "tab-commands", "Commands");
         ui.close();
+        if (settings) { this.perform("settings"); }
         if (themes) { this.perform("themes"); }
         if (palette) { this.perform("palette"); }
         if (close != 0) { this.close("window.close", windowParams(close)); }
@@ -243,6 +245,12 @@ impl App {
         }
         let taken = this.asking != Asking.Nothing && this.asking != Asking.Find;
         let headed = placed.length > 1 || zoomed != 0;
+        // Only a pointer that moves takes the keys along: they may be led elsewhere under one that rests.
+        let p = ui.pointer();
+        let stirs = !(p.position.x == this.pointer.x && p.position.y == this.pointer.y);
+        this.pointer = p.position;
+        if (this.pointed == focused) { this.pointed = 0; }
+        let follows = this.config.followsMouse && stirs && !p.down && !taken && this.dragged == 0 && this.held == 0;
         for (k in 0..placed.length) {
             let (block, room) = (placed[k].block, placed[k].area);
             let i = this.tileFor(block);
@@ -258,7 +266,16 @@ impl App {
             );
             if (headed) { this.drawHead(mut ui, block, block == focused, zoomed == block); }
             this.drawTile(mut ui, metrics, i, block == focused);
+            if (placed.length > 1) { this.drawOver(mut ui, block == focused, w, h); }
             ui.close();
+            if (follows && block != focused && this.pointed != block && ui.hovered(name.view()) && !onOne(
+                ui,
+                box,
+                over[..],
+            )) {
+                this.pointed = block;
+                this.line.ask("block.focus", blockParams(block));
+            }
             if (ui.pressedOn(
                 hashId(name.view()),
             ) && block != focused && this.dragged == 0 && !taken && !onOne(ui, box, over[..])) {
@@ -368,6 +385,19 @@ impl App {
         ui.close();
     }
 
+    /// What lies over one of several blocks: the edge of the one with the keys, or what dims the others.
+    fn drawOver(borrow this, ui: borrow mut Ui, focused: bool, w: f32, h: f32) {
+        let dim = if (focused) 0.0 else this.config.dimOthers;
+        let edge = focused && this.config.activeEdge;
+        if (dim <= 0.0 && !edge) { return; }
+        let shade = this.colors.paper & 0xFFFFFF00 | saturatingTruncate<u32>(dim * 2.55);
+        ui.open(
+            Style.box().absolute().passthrough().left(0.0).top(0.0).w(Size.fixed(w)).h(Size.fixed(h))
+                .when(dim > 0.0, (s) => s.bg(shade)).when(edge, (s) => s.border(1.0, this.colors.accent)),
+        );
+        ui.close();
+    }
+
     fn drawTile(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster, i: usize, focused: bool) {
         let block = this.tiles[i].block;
         // With the find bar open, a press on the terminal gives that the keys.
@@ -383,8 +413,19 @@ impl App {
         var types = false;
         let tile = borrow mut this.tiles[i];
         tile.view.fontSize = this.font;
+        tile.view.lineShare = this.config.lineHeight;
+        tile.view.contrast = this.config.contrast;
+        tile.view.wheelShare = this.config.wheelSpeed;
+        tile.view.copies = this.config.copiesSelected;
+        tile.terminal.setUsualCaret(match (this.config.caret) {
+            CaretLook.Block => CaretShape.Block,
+            CaretLook.Bar => CaretShape.Bar,
+            CaretLook.Underline => CaretShape.Underline,
+        }, this.config.caretBlinks);
+        ui.open(Style.column().w(Size.grow()).h(Size.grow()).p(this.config.padding));
         tile.view.shades = shades(this.colors, this.isDark);
         tile.view.draw(mut ui, metrics, name.view(), mut tile.terminal, mut tile.out);
+        ui.close();
         if (tile.view.copied.take() is Some(text)) { this.copied = Some(text); }
         if (tile.out.length > 0) {
             this.line.typeInto(block, tile.out[..]);
@@ -475,6 +516,9 @@ impl App {
             Asking.Theme => "Theme",
             Asking.Goal => "Session, window or block to go to",
             Asking.Beside => "Window to move the block to",
+            Asking.Setting => "Setting",
+            Asking.Value => "Nothing for the usual one",
+            Asking.Sure => "Close it, with its programs?",
             _ => "What to do",
         };
         let before = this.fieldLength;
@@ -506,12 +550,21 @@ impl App {
         if (this.asking == Asking.Theme && this.listThemes(mut ui, entered)) { ui.requestFrame(); }
         let goes = this.asking == Asking.Goal || this.asking == Asking.Beside;
         if (goes) { this.listGoals(mut ui, entered); }
+        let own = this.asking == Asking.Setting || this.asking == Asking.Value || this.asking == Asking.Sure;
+        if (this.asking == Asking.Setting) {
+            this.listSettings(mut ui, entered);
+        } else if (this.asking == Asking.Sure) {
+            this.listAnswers(mut ui, entered);
+        } else if (this.asking == Asking.Value && entered) {
+            this.keepEntered();
+            ui.requestFrame();
+        }
         ui.close();
         if (act.length > 0) {
             this.closeField();
             this.perform(act);
             ui.requestFrame();
-        } else if (entered && !goes && this.asking != Asking.Command && this.asking != Asking.Theme) {
+        } else if (entered && !goes && !own && this.asking != Asking.Command && this.asking != Asking.Theme) {
             this.giveName();
             ui.requestFrame();
         }

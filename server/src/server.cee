@@ -7,7 +7,6 @@ import rex_config;
 import rex_model;
 import rex_wire;
 
-const PAST: usize = 10000;
 /// How often it looks who has a terminal now, and whether a program ended that others still write for.
 const LOOK_MS: u64 = 400;
 /// With so much waiting for a client, programs that it shows are not read on.
@@ -113,6 +112,8 @@ public struct Server {
     exits: Vector<Exit>;
     /// Of the configuration; "" for the user's own.
     shell: String;
+    /// How many rows of its past a new terminal keeps.
+    past: usize;
     held: Vector<Held>;
     nextClient: u64;
     /// The state's revision that clients know.
@@ -148,6 +149,7 @@ impl Server {
         leaving: Vector<Leaving>.create(),
         exits: Vector<Exit>.create(),
         shell: Config.load().shell,
+        past: Config.load().scrollback,
         held: Vector<Held>.create(),
         nextClient: 1,
         told: 0,
@@ -638,7 +640,7 @@ impl Server {
         this.runners.push(Runner {
             block: block,
             pty: pty,
-            terminal: Terminal.create(columns, rows, PAST),
+            terminal: Terminal.create(columns, rows, this.past),
             unsent: Vector<u8>.create(),
             keep: flagAt(params, "keep"),
             started: Timer.now(),

@@ -8,7 +8,6 @@ import rex_config;
 import rex_model;
 import rex_wire;
 
-const PAST: usize = 10000;
 /// How long a frame may take in what came: a program that never stops must not hold the window.
 const HEAR_MS: u64 = 10;
 const NOTICE_MS: u64 = 5000;
@@ -38,6 +37,11 @@ enum Asking {
     Goal,
     /// The window that a block is to go to.
     Beside,
+    /// A setting to change, and the text for one.
+    Setting,
+    Value,
+    /// Whether something is to close.
+    Sure,
 }
 
 struct App {
@@ -115,6 +119,16 @@ struct App {
     pastes: bool;
     /// The window is to fill the screen, or no longer.
     turnsFull: bool;
+    /// The setting whose text is asked for.
+    changing: String;
+    /// What waits for the user to say whether it is to close.
+    closing: Closing?;
+    /// The file as it was read last, and when it is looked at again.
+    fileText: String;
+    fileDue: u64;
+    /// Where the pointer was, and the block that it gave the keys, until the state has it so.
+    pointer: Vec2;
+    pointed: u64;
 }
 
 fn blockParams(block: u64) -> JsonValue {
@@ -186,6 +200,12 @@ impl App {
         trail: Trail.none(),
         pastes: false,
         turnsFull: false,
+        changing: String.create(),
+        closing: null,
+        fileText: String.create(),
+        fileDue: 0,
+        pointer: Vec2 { x: 0.0, y: 0.0 },
+        pointed: 0,
     };
 
     fn say(borrow mut this, what: StringView) {
@@ -347,7 +367,7 @@ impl App {
         if (this.tileOf(block) is Some(i)) { return i; }
         this.tiles.push(Tile {
             block: block,
-            terminal: Terminal.create(80, 24, PAST),
+            terminal: Terminal.create(80, 24, this.config.scrollback),
             view: TerminalView.create(),
             out: Vector<u8>.create(),
             columns: 0,
@@ -359,7 +379,14 @@ impl App {
 
     // ---- what the user wants ---------------------------------------------------------------------------------------
 
-    fn newSession(borrow mut this) { this.awaited = this.line.ask("session.create", JsonValue.object()); }
+    fn newSession(borrow mut this) {
+        var params = JsonValue.object();
+        // Another computer has other folders.
+        if (this.host.length == 0 && this.config.sessionFolder.length > 0) {
+            params.insert("folder", JsonValue.string(wholePath(this.config.sessionFolder.view()).view()));
+        }
+        this.awaited = this.line.ask("session.create", params);
+    }
 
     fn split(borrow mut this, way: StringView) {
         let block = this.focusedBlock();
@@ -454,6 +481,11 @@ impl App {
     fn close(borrow mut this, method: StringView, params: JsonValue) {
         var all = params;
         all.insert("undo", JsonValue.fromBool(true));
+        if (this.config.asksToClose) {
+            this.closing = Some(Closing { method: String.from(method), params: all });
+            this.openField(Asking.Sure);
+            return;
+        }
         this.line.ask(method, all);
     }
 
@@ -474,6 +506,10 @@ impl App {
                 if (this.asking == Asking.Command) { this.closeField(); } else { this.openField(Asking.Command); }
             }
             "themes" => { if (this.asking == Asking.Theme) { this.closeField(); } else { this.openThemes(); } }
+            "settings" => {
+                if (this.asking == Asking.Setting) { this.closeField(); } else { this.openField(Asking.Setting); }
+            }
+            "config-edit" => { this.editFile(); }
             "window-new" => {
                 if (this.shownSession().isNull()) {
                     this.newSession();
@@ -564,6 +600,7 @@ impl App {
             if (ui.action(name.view())) { this.tiles[i].view.pressControl(WITH_CONTROL.bytes()[k] & 0x1F); }
         }
         if (ui.action("control-space")) { this.tiles[i].view.pressControl(0); }
+        this.takeMeta(ui, i);
     }
 }
 
@@ -581,6 +618,7 @@ impl App {
         if (first || config.sidebar != this.config.sidebar) { this.sidebar = config.sidebar; }
         if (this.isQuick) { this.sidebar = false; }
         this.config = config;
+        this.fileText = configText();
         this.keysChanged = true;
         // One that was taken out of the file.
         if (this.host.length > 0 && this.config.hostOf(this.host.view()).isNull()) { this.showHost(""); }
@@ -593,7 +631,7 @@ impl App {
                 $" (and {others} more: see `rexcee config check`)",
             ) else String.create();
             this.say(String.format($"Configuration, line {line}: {what}{more}").view());
-        } else if (!first) {
+        } else if (!first && this.asking != Asking.Setting) {
             this.say("Configuration read");
         }
     }
@@ -644,6 +682,7 @@ impl WindowApp for App {
         this.keys(mut ui);
         this.tellShown(ui);
         this.tellNews(ui);
+        this.watchFile(ui);
         this.draw(mut ui, metrics);
         if (this.line.flush()) { ui.requestFrameAfter(0.01); }
     }

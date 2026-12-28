@@ -56,7 +56,28 @@ public struct Config {
     named: String;
     /// Single colours, which go over those of any theme.
     own: Vector<OwnColor>;
+    /// The terminals' font by its name or its file; "" for the system's.
+    public font: String;
     public fontSize: f32;
+    /// How high lines are, as many times as usual.
+    public lineHeight: f32;
+    public contrast: f64;
+    public caret: CaretLook;
+    public caretBlinks: bool;
+    public padding: f32;
+    /// How much blocks without the keys are dimmed, in percent.
+    public dimOthers: f32;
+    public activeEdge: bool;
+    public followsMouse: bool;
+    public copiesSelected: bool;
+    /// On a Mac, Option with a letter is Alt for the programs, and writes no sign of its own.
+    public optionIsAlt: bool;
+    public wheelSpeed: f32;
+    /// How many rows of its past a terminal keeps.
+    public scrollback: usize;
+    public asksToClose: bool;
+    /// Where new sessions begin; "" for the home folder.
+    public sessionFolder: String;
     public sidebar: bool;
     /// Whether what programs tell may become a notification of the system's.
     public notices: bool;
@@ -81,7 +102,22 @@ impl Config {
         lightTheme: String.from(USUAL_LIGHT),
         named: String.create(),
         own: Vector<OwnColor>.create(),
+        font: String.create(),
         fontSize: USUAL_FONT,
+        lineHeight: 1.0,
+        contrast: 4.5,
+        caret: CaretLook.Block,
+        caretBlinks: false,
+        padding: 0.0,
+        dimOthers: 0.0,
+        activeEdge: false,
+        followsMouse: false,
+        copiesSelected: false,
+        optionIsAlt: false,
+        wheelSpeed: 1.0,
+        scrollback: 10000,
+        asksToClose: false,
+        sessionFolder: String.create(),
         sidebar: true,
         notices: true,
         tray: true,
@@ -163,21 +199,6 @@ impl Config {
                 }
                 this.useFor(theme);
             }
-            "font-size" => {
-                let size = value.parseFloat<f32>() ?? 0.0;
-                if (!(size >= LEAST_FONT && size <= MOST_FONT)) {
-                    return Some(String.from("font-size is a number from 7 to 40"));
-                }
-                this.fontSize = size;
-            }
-            "sidebar" => { this.sidebar = switchOf(value) ?? { return Some(String.from("sidebar is on or off")); }; }
-            "tray" => { this.tray = switchOf(value) ?? { return Some(String.from("tray is on or off")); }; }
-            "notices" => { this.notices = switchOf(value) ?? { return Some(String.from("notices is on or off")); }; }
-            "shell" => {
-                let kind = File.kind(value).ok() ?? null;
-                if (kind != Some(PathKind.File)) { return Some(String.format($"shell: no such program: {value}")); }
-                this.shell = String.from(value);
-            }
             "quick-key" => {
                 if (value == "none") {
                     this.quickKey = String.create();
@@ -191,7 +212,10 @@ impl Config {
                 }
                 this.quickKey = keys;
             }
-            _ => { return this.takeColor(name, value); }
+            _ => {
+                if (settingOfName(name) is Some(one)) { return this.takeSetting(one, value); }
+                return this.takeColor(name, value);
+            }
         }
         return null;
     }
@@ -455,7 +479,29 @@ public fn sample() -> String {
         # The themes for a system that is dark, and for one that is light.
         # dark-theme = RexCee Dark
         # light-theme = RexCee Light
+        # The terminals' font: its name, such as JetBrains Mono, or a file. The system's if left out. It counts from the next start on.
+        # font =
         # font-size = 13
+        # line-height = 1
+        # How well text stands out from what is behind it, at least: 1 leaves the colours as they are, 21 is black on white.
+        # contrast = 4.5
+        # block, bar or underline
+        # cursor = block
+        # cursor-blink = off
+        # padding = 0
+        # How much blocks without the keys are dimmed, in percent, and whether the one with them has an edge.
+        # dim-others = 0
+        # active-edge = off
+        # focus-follows-mouse = off
+        # copy-on-select = off
+        # What Option does with a letter on a Mac: text writes its sign, alt gives the program Alt.
+        # option-key = text
+        # wheel-speed = 1
+        # How many rows of its past a new terminal keeps.
+        # scrollback = 10000
+        # ask-before-closing = off
+        # Where new sessions begin; the home folder if left out.
+        # session-folder =
         # sidebar = on
         # Whether what programs tell may become a notification while the window is in the background.
         # notices = on

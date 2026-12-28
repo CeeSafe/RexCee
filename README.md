@@ -127,6 +127,15 @@ is. `tray = off` in the configuration does without it.
 `rexcee config check` tells what is wrong, with its line; `rexcee config reload` has the server and every window read it again. A
 wrong line is passed over, and the others count. `rexcee keys` lists the commands and their keys.
 
+### Settings
+
+"Settings" at the window's upper right (⌘, or Ctrl+comma) lists them with their values: Up and Down choose one, Left and Right change it, Return
+enters a name or a path. Each change is written into the configuration file, and all else in that stays. They are the font, its size and
+the height of its lines, the least contrast, the cursor, the space around terminals, what sets the block with the keys apart, whether the
+keys follow the pointer, copying what is selected at once, Option as Alt on a Mac, the wheel's speed, the rows kept of the past, whether
+closing is asked about, the folder of new sessions, and the shell. `font` is a name such as `JetBrains Mono`, or a font's file, and counts once
+the window is opened anew. The file may be changed by hand as well: the window sees that within a second while it is used.
+
 ### Themes
 
 "Theme" at the window's upper right, or "Choose Theme" among its commands, lists them: the window shows each as Up and Down go through them, Return keeps one in the

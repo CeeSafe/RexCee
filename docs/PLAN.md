@@ -34,6 +34,7 @@ github.com/CeeSafe.
 | 12 | Pairing, private networks | done as `rexcee pair`: ssh with a key for RexCee alone, or for looking on; no listener of our own (docs/PAIRING.md) |
 | 13 | An icon in Windows' tray and macOS's menu bar that shows, starts and stops the server | done as a program of its own (`tray`); see below |
 | 14 | Level with Rex in what the window does: go to anything, back and forward, moving and closing, clear, scroll | done; docs/PARITY.md has this and the phases after it |
+| 15 | Settings, listed in the window and written into the file | done; not tried: Option as Alt on a real keyboard |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.
@@ -79,9 +80,8 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   Linux has none, as CeeSafe has none there (CEESAFE_FINDINGS.md, 31).
 - The installer's own test (`setup/tests/live.ps1`) was not run since the icon came: removing it with the icon there is untried.
 - Removing RexCee on Windows ends its server first. If its window is open then, it asks for that to be closed and to begin again.
-- The configuration is a list of lines and no program: it has no conditions and no keys that run more than one command. The
-  font cannot be chosen, only its size.
-- The file is read at the start and when asked, not by itself when it changes.
+- The configuration is a list of lines and no program: it has no conditions and no keys that run more than one command. A font that
+  is chosen counts once the window is opened anew. The window sees that the file changed while it is used, not in the background.
 - Completion for fish and the marks for bash and PowerShell were never run in those shells.
 - `rexcee do` does what the app's commands do, by their names. It takes no arguments for them and runs no scripts.
 - What was closed comes back for 15 seconds, and is ended when the server is.

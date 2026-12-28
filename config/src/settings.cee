@@ -1,0 +1,222 @@
+// The settings that are a value each: what they are called, what they may be, and their place in the user's file.
+
+import rex_wire;
+
+public enum SettingKind<region r> {
+    Switch,
+    /// From, to, and how far one step goes.
+    Number(f64, f64, f64),
+    /// The words it may be, with a space between them.
+    Choice(StringView<r>),
+    /// A path or a name.
+    Text,
+}
+
+public struct Preference<region r> {
+    public name: StringView<r>;
+    public title: StringView<r>;
+    public kind: SettingKind<r>;
+}
+
+@derive(Equal)
+public enum CaretLook {
+    Block,
+    Bar,
+    Underline,
+}
+
+public const SETTINGS: usize = 20;
+
+fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
+    Preference { name: name, title: title, kind: kind };
+
+public fn allSettings() -> [Preference<static>; SETTINGS] => [
+    setting("font", "Font", SettingKind.Text),
+    setting("font-size", "Text Size", SettingKind.Number(7.0, 40.0, 1.0)),
+    setting("line-height", "Line Height", SettingKind.Number(0.8, 2.0, 0.1)),
+    setting("contrast", "Least Contrast of Text", SettingKind.Number(1.0, 21.0, 0.5)),
+    setting("cursor", "Cursor", SettingKind.Choice("block bar underline")),
+    setting("cursor-blink", "Cursor Blinks", SettingKind.Switch),
+    setting("padding", "Space Around Terminals", SettingKind.Number(0.0, 40.0, 2.0)),
+    setting("dim-others", "Dim Blocks Without the Keys, in Percent", SettingKind.Number(0.0, 80.0, 10.0)),
+    setting("active-edge", "Edge Around the Block with the Keys", SettingKind.Switch),
+    setting("focus-follows-mouse", "Keys Go Where the Pointer Is", SettingKind.Switch),
+    setting("copy-on-select", "Copy What Is Selected at Once", SettingKind.Switch),
+    setting("option-key", "Option Key on a Mac", SettingKind.Choice("text alt")),
+    setting("wheel-speed", "Speed of the Wheel", SettingKind.Number(0.25, 10.0, 0.25)),
+    setting("scrollback", "Rows Kept of the Past", SettingKind.Number(100.0, 100000.0, 1000.0)),
+    setting("ask-before-closing", "Ask Before Closing", SettingKind.Switch),
+    setting("sidebar", "Sidebar at the Start", SettingKind.Switch),
+    setting("notices", "Notifications of the System", SettingKind.Switch),
+    setting("tray", "Icon in the Tray or Menu Bar", SettingKind.Switch),
+    setting("session-folder", "Folder of New Sessions", SettingKind.Text),
+    setting("shell", "Shell", SettingKind.Text),
+];
+
+public fn settingOfName(name: StringView) -> Preference<static>? {
+    for (one in allSettings()) { if (one.name == name) { return Some(one); } }
+    return null;
+}
+
+fn wordOf(on: bool) -> String => String.from(if (on) "on" else "off");
+
+/// A number as a file has it: without a point where there is nothing behind it.
+fn numberText(value: f64) -> String {
+    let whole = truncate<i64>((value * 100.0).round());
+    let (units, rest) = (whole / 100, whole % 100);
+    if (rest == 0) { return String.format($"{units}"); }
+    if (rest % 10 == 0) {
+        let tenth = rest / 10;
+        return String.format($"{units}.{tenth}");
+    }
+    return String.format($"{units}.{rest:02}");
+}
+
+impl Config {
+    /// What a setting is now, as the file would have it.
+    public fn valueOf(borrow this, name: StringView) -> String => match (name) {
+        "font" => this.font.clone(),
+        "font-size" => numberText(this.fontSize as f64),
+        "line-height" => numberText(this.lineHeight as f64),
+        "contrast" => numberText(this.contrast),
+        "cursor" => String.from(match (this.caret) {
+            CaretLook.Block => "block",
+            CaretLook.Bar => "bar",
+            CaretLook.Underline => "underline",
+        }),
+        "cursor-blink" => wordOf(this.caretBlinks),
+        "padding" => numberText(this.padding as f64),
+        "dim-others" => numberText(this.dimOthers as f64),
+        "active-edge" => wordOf(this.activeEdge),
+        "focus-follows-mouse" => wordOf(this.followsMouse),
+        "copy-on-select" => wordOf(this.copiesSelected),
+        "option-key" => String.from(if (this.optionIsAlt) "alt" else "text"),
+        "wheel-speed" => numberText(this.wheelSpeed as f64),
+        "scrollback" => numberText(round<f64>(this.scrollback)),
+        "ask-before-closing" => wordOf(this.asksToClose),
+        "sidebar" => wordOf(this.sidebar),
+        "notices" => wordOf(this.notices),
+        "tray" => wordOf(this.tray),
+        "session-folder" => this.sessionFolder.clone(),
+        "shell" => this.shell.clone(),
+        _ => String.create(),
+    };
+
+    /// Takes the value of a setting of the table. What is wrong with it.
+    fn takeSetting(borrow mut this, one: Preference, value: StringView) -> String? {
+        let name = one.name;
+        var on = false;
+        var number: f64 = 0.0;
+        match (one.kind) {
+            SettingKind.Switch => { on = switchOf(value) ?? { return Some(String.format($"{name} is on or off")); }; }
+            SettingKind.Number(least, most, _) => {
+                number = value.parseFloat<f64>() ?? -1.0;
+                if (!(number >= least && number <= most)) {
+                    let (low, high) = (numberText(least), numberText(most));
+                    return Some(String.format($"{name} is a number from {low} to {high}"));
+                }
+            }
+            SettingKind.Choice(words) => {
+                var known = false;
+                for (word in words.split(" ")) { if (word == value) { known = true; } }
+                if (!known) { return Some(String.format($"{name} is one of: {words}")); }
+            }
+            SettingKind.Text => {}
+        }
+        match (name) {
+            "font" => {
+                if (value.length > 0 && fontFile(value).isNull()) {
+                    return Some(String.format($"no such font: {value}"));
+                }
+                this.font = String.from(value);
+            }
+            "font-size" => { this.fontSize = round<f32>(number); }
+            "line-height" => { this.lineHeight = round<f32>(number); }
+            "contrast" => { this.contrast = number; }
+            "cursor" => {
+                this.caret = if (value == "bar") CaretLook.Bar
+                    else if (value == "underline") CaretLook.Underline
+                    else CaretLook.Block;
+            }
+            "cursor-blink" => { this.caretBlinks = on; }
+            "padding" => { this.padding = round<f32>(number); }
+            "dim-others" => { this.dimOthers = round<f32>(number); }
+            "active-edge" => { this.activeEdge = on; }
+            "focus-follows-mouse" => { this.followsMouse = on; }
+            "copy-on-select" => { this.copiesSelected = on; }
+            "option-key" => { this.optionIsAlt = value == "alt"; }
+            "wheel-speed" => { this.wheelSpeed = round<f32>(number); }
+            "scrollback" => { this.scrollback = truncate<usize>(number); }
+            "ask-before-closing" => { this.asksToClose = on; }
+            "sidebar" => { this.sidebar = on; }
+            "notices" => { this.notices = on; }
+            "tray" => { this.tray = on; }
+            "session-folder" => {
+                let folder = wholePath(value);
+                if (value.length > 0 && Directory.list(folder.view()).isErr()) {
+                    return Some(String.format($"{name}: no such folder: {value}"));
+                }
+                this.sessionFolder = String.from(value);
+            }
+            _ => {
+                let kind = File.kind(value).ok() ?? null;
+                if (value.length > 0 && kind != Some(PathKind.File)) {
+                    return Some(String.format($"shell: no such program: {value}"));
+                }
+                this.shell = String.from(value);
+            }
+        }
+        return null;
+    }
+
+    /// The value one step on, or back: the other of a switch, the next word, a number further. Null at an end, and for a text.
+    public fn stepOf(borrow this, one: Preference, back: bool) -> String? {
+        let now = this.valueOf(one.name);
+        match (one.kind) {
+            SettingKind.Switch => { return Some(wordOf(now.view() != "on")); }
+            SettingKind.Number(least, most, step) => {
+                let value = now.view().parseFloat<f64>() ?? least;
+                let next = (if (back) value - step else value + step).max(least).min(most);
+                return if (next == value) null else Some(numberText(next));
+            }
+            SettingKind.Choice(words) => {
+                var all = Vector<StringView>.create();
+                for (word in words.split(" ")) { all.push(word); }
+                for (i in 0..all.length) {
+                    if (all[i] != now.view()) { continue; }
+                    return Some(String.from(all[(i + (if (back) all.length - 1 else 1)) % all.length]));
+                }
+                return null;
+            }
+            SettingKind.Text => { return null; }
+        }
+    }
+}
+
+/// A path with the home folder in place of a leading `~`.
+public fn wholePath(path: StringView) -> String {
+    if (path != "~" && !path.startsWith("~/")) { return String.from(path); }
+    let home = Environment.variable(if (onWindows()) "USERPROFILE" else "HOME") ?? "";
+    let rest = path[1..];
+    return String.format($"{home}{rest}");
+}
+
+/// Has the user's file give a setting a value; one that is wrong is not written. All else in the file stays.
+public fn keepSetting(name: StringView, value: StringView) -> Result<String, String> {
+    let one = settingOfName(name) ?? { return Err(String.format($"nothing is called {name}")); };
+    if (value.contains("\n")) { return Err(String.from("a value is one line")); }
+    var trial = Config.usual();
+    if (trial.takeSetting(one, value.trim()) is Some(wrong)) { return Err(wrong); }
+    let path = configPath() ?? { return Err(String.from("there is no folder for it")); };
+    let text = if (!isThere(path.view())) sample() else textOf(path.view()) ?? {
+        return Err(String.format($"{path} cannot be read as text"));
+    };
+    return writeWhole(path, withLine(text.view(), name, value.trim()).view());
+}
+
+/// What the user's file holds, "" when there is none: to see whether it changed.
+public fn configText() -> String {
+    let path = configPath() ?? { return String.create(); };
+    if (!isThere(path.view())) { return String.create(); }
+    return textOf(path.view()) ?? String.create();
+}

@@ -122,3 +122,28 @@ fn onlyTheThemesLineChanges() -> Result<void, TestFailure> {
     Check.equalText("a = 1\r\ntheme = Red\r\n", withLine("a = 1\r\ntheme = dark\r\n", "theme", "Red").view())?;
     return Check.equalText("theme = dark\ntheme = Red\n", withLine("theme = dark\ntheme = light\n", "theme", "Red").view());
 }
+
+@test
+fn settingsStepAndAreRead() -> Result<void, TestFailure> {
+    let usual = Config.usual();
+    // What is usual is itself a line that counts, and changes nothing.
+    for (one in allSettings()) {
+        let value = usual.valueOf(one.name);
+        let read = Config.read(String.format("{} = {}", one.name, value.view()).view());
+        Check.isTrue(read.problems.length == 0, one.name)?;
+        Check.equalText(value.view(), read.valueOf(one.name).view())?;
+        if (usual.stepOf(one, false) is Some(next)) {
+            let changed = Config.read(String.format("{} = {}", one.name, next.view()).view());
+            Check.isTrue(changed.problems.length == 0, one.name)?;
+            Check.equalText(next.view(), changed.valueOf(one.name).view())?;
+        }
+    }
+    let size = settingOfName("font-size") ?? { return Check.isTrue(false, "font-size"); };
+    let large = Config.read("font-size = 40");
+    Check.isTrue(large.stepOf(size, false).isNull(), "at its end")?;
+    Check.equalText("39", (large.stepOf(size, true) ?? String.create()).view())?;
+    let wrong = Config.read("cursor = beam\ncontrast = 40\nfont = No Such Font\nsession-folder = /no/such");
+    Check.equalText("cursor is one of: block bar underline", wrong.problems[0].what.view())?;
+    Check.equalText("contrast is a number from 1 to 21", wrong.problems[1].what.view())?;
+    return Check.isTrue(wrong.problems.length == 4, "all four are wrong");
+}

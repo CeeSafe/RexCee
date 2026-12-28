@@ -1,0 +1,105 @@
+// The file of a font by its name: "JetBrains Mono" is JetBrainsMono-Regular.ttf in one of the folders for fonts.
+
+import rex_wire;
+
+/// How far below such a folder it is looked for.
+const DEEPEST: usize = 4;
+
+fn fontFolders() -> Vector<String> {
+    var out = Vector<String>.create();
+    if (onWindows()) {
+        if (folderOf("LOCALAPPDATA", "\\Microsoft\\Windows\\Fonts") is Some(own)) { out.push(own); }
+        if (folderOf("SystemRoot", "\\Fonts") is Some(all)) { out.push(all); }
+        return out;
+    }
+    for (below in ["/Library/Fonts", "/.local/share/fonts", "/.fonts"]) {
+        if (folderOf("HOME", below) is Some(own)) { out.push(own); }
+    }
+    for (all in ["/Library/Fonts", "/System/Library/Fonts", "/usr/local/share/fonts", "/usr/share/fonts"]) {
+        out.push(String.from(all));
+    }
+    return out;
+}
+
+/// Only its letters and digits, small: "JetBrains Mono" and "JetBrainsMono" are one.
+fn bareName(name: StringView) -> String {
+    var bytes = Vector<u8>.create();
+    for (b in name.bytes()) {
+        if (b >= 'A' && b <= 'Z') { bytes.push(b + 32); }
+        if ((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b >= 0x80) { bytes.push(b); }
+    }
+    return String.from(StringView.fromUtf8(bytes[..]) ?? "");
+}
+
+/// A file's name without what says that it is a font, or null for another file.
+fn stemOf(file: StringView) -> StringView? {
+    let at = file.lastIndexOf(".") ?? { return null; };
+    let kind = bareName(file[at + 1..]);
+    return if (kind.view() == "ttf" || kind.view() == "ttc" || kind.view() == "otf") Some(file[..at]) else null;
+}
+
+fn seekFont(folder: StringView, wanted: Slice<String>, depth: usize) -> String? {
+    let entries = Directory.list(folder).ok() ?? { return null; };
+    let mark: StringView = if (onWindows()) "\\" else "/";
+    for (name in wanted) {
+        for (i in 0..entries.length) {
+            let file = entries[i].view();
+            let stem = stemOf(file) ?? { continue; };
+            if (bareName(stem).view() == name.view()) { return Some(String.format($"{folder}{mark}{file}")); }
+        }
+    }
+    if (depth == 0) { return null; }
+    for (i in 0..entries.length) {
+        let below = entries[i].view();
+        let path = String.format($"{folder}{mark}{below}");
+        if ((File.kind(path.view()).ok() ?? null) != Some(PathKind.Directory)) { continue; }
+        if (seekFont(path.view(), wanted, depth - 1) is Some(found)) { return Some(found); }
+    }
+    return null;
+}
+
+/// Windows' own fonts for code have short names for their files: consola, consolab, consolai, consolaz.
+fn shortFile(base: StringView, style: StringView) -> String? {
+    if (!onWindows()) { return null; }
+    let short: StringView = match (base) {
+        "consolas" => "consola",
+        "couriernew" => "cour",
+        "lucidaconsole" => "lucon",
+        _ => { return null; }
+    };
+    let face: StringView = match (style) {
+        "" => "",
+        "Bold" => if (base == "couriernew") "bd" else "b",
+        "Italic" => "i",
+        _ => if (base == "couriernew") "bi" else "z",
+    };
+    return Some(String.format($"{short}{face}"));
+}
+
+/// The file of a font's face: `style` is "", "Bold", "Italic" or "Bold Italic". A name may also be the path of a file, which
+/// has the plain face alone.
+public fn fontFaceFile(name: StringView, style: StringView) -> String? {
+    if (stemOf(name).isSome() && (name.contains("/") || name.contains("\\"))) {
+        let path = wholePath(name);
+        if (style.length > 0 || (File.kind(path.view()).ok() ?? null) != Some(PathKind.File)) { return null; }
+        return Some(path);
+    }
+    let base = bareName(name);
+    if (base.length == 0) { return null; }
+    var wanted = Vector<String>.create();
+    if (shortFile(base.view(), style) is Some(short)) { wanted.push(short); }
+    if (style.length > 0) {
+        let face = bareName(style);
+        wanted.push(String.format($"{base}{face}"));
+    } else {
+        wanted.push(String.format($"{base}regular"));
+        wanted.push(base);
+    }
+    for (folder in fontFolders()[..]) {
+        if (seekFont(folder.view(), wanted[..], DEEPEST) is Some(found)) { return Some(found); }
+    }
+    return null;
+}
+
+/// The file of a font by its name, or null when there is none.
+public fn fontFile(name: StringView) -> String? => fontFaceFile(name, "");

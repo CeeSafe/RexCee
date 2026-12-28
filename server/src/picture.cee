@@ -3,7 +3,7 @@
 import code_terminal;
 
 /// How much of the past goes along, in rows and in bytes with the screen.
-const PAST_SHOWN: usize = 10000;
+const PAST_SHOWN: usize = 100000;
 const MOST_SHOWN: usize = 4 * 1024 * 1024;
 
 /// Where the screen's text ends, and where the caret is.
@@ -69,6 +69,8 @@ public fn pictureOf(terminal: borrow Terminal) -> Vector<u8> {
         MouseMode.Drags => "\u{1B}[?1002h",
         MouseMode.Moves => "\u{1B}[?1003h",
     });
+    // As the server knows no other usual one, a block that rests is what the user has chosen for all.
+    if (terminal.caretShape == CaretShape.Block && !terminal.caretBlinks) { return out; }
     say(mut out, match (terminal.caretShape) {
         CaretShape.Block => if (terminal.caretBlinks) "\u{1B}[1 q" else "\u{1B}[2 q",
         CaretShape.Underline => if (terminal.caretBlinks) "\u{1B}[3 q" else "\u{1B}[4 q",

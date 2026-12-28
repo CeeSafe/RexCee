@@ -128,6 +128,7 @@ fn runWindows() -> i32 {
     let Ok(var raster) = Raster.over(memory, capacity, rasterStorage.buffers()) else {
         return cannot("there is not enough memory");
     };
+    let wrongFont = loadOwnFont(mut raster, config);
     if (!loadSystemFonts(mut raster)) {
         return cannot("no fonts were found; CEEUI_FONT_DIR can name a folder of them");
     }
@@ -151,6 +152,7 @@ fn runWindows() -> i32 {
         }));
     }
     app.start(mut pane.ui, mut window, mut raster);
+    if (wrongFont is Some(why)) { app.say(why.view()); }
     if (app.config.tray) { startTray(); }
     var caught = String.create();
     let menus = appMenu();

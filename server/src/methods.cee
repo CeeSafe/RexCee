@@ -48,7 +48,9 @@ impl Server {
                 return Answer.Now(out);
             }
             "config.reload" => {
-                this.shell = Config.load().shell;
+                let config = Config.load();
+                this.shell = config.shell.clone();
+                this.past = config.scrollback;
                 var out = JsonValue.object();
                 out.insert("event", JsonValue.string("config"));
                 for (c in 0..this.clients.length) { if (this.clients[c].watches) { this.clients[c].link.send(out); } }

@@ -6,6 +6,15 @@ import rex_config;
 /// The keys that programs get with Control: the byte is the character's lowest five bits.
 const WITH_CONTROL: StringView<static> = "abcdefghijklmnopqrstuvwxyz[\\]";
 
+/// The keys that are Alt's with Option, where the user wants that.
+const WITH_OPTION: StringView<static> = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+fn metaName(letter: StringView, large: bool) -> String =>
+    if (large) String.format($"meta-shift-{letter}") else String.format($"meta-{letter}");
+
+fn metaKeys(letter: StringView, large: bool) -> String =>
+    if (large) String.format($"alt-shift-{letter}") else String.format($"alt-{letter}");
+
 fn controlName(letter: StringView) -> String => String.format($"control-{letter}");
 
 /// A frame does not see keys with Control but as actions, so each has one, where a terminal has the keys
@@ -19,6 +28,15 @@ fn bindKeys(ui: borrow mut Ui, config: borrow Config) -> bool {
         well = ui.bind(keys.view(), name.view(), "terminal") && well;
     }
     well = ui.bind("ctrl-space", "control-space", "terminal") && well;
+    if (config.optionIsAlt && ui.usesCommand()) {
+        for (i in 0..WITH_OPTION.length) {
+            let letter = WITH_OPTION[i..i + 1];
+            for (large in [false, true]) {
+                if (large && letter.bytes()[0] < 'a') { continue; }
+                well = ui.bind(metaKeys(letter, large).view(), metaName(letter, large).view(), "terminal") && well;
+            }
+        }
+    }
     let all = config.bindings(ui.usesCommand());
     for (i in 0..all.length) {
         well = ui.bind(all[i].keys.view(), all[i].command.view(), "") && well;
@@ -32,6 +50,10 @@ fn bindKeys(ui: borrow mut Ui, config: borrow Config) -> bool {
 fn freeKeys(ui: borrow mut Ui, config: borrow Config) {
     let all = config.bindings(ui.usesCommand());
     for (i in 0..all.length) { let _ = ui.unbind(all[i].keys.view(), ""); }
+    if (!config.optionIsAlt || !ui.usesCommand()) { return; }
+    for (i in 0..WITH_OPTION.length) {
+        for (large in [false, true]) { let _ = ui.unbind(metaKeys(WITH_OPTION[i..i + 1], large).view(), "terminal"); }
+    }
 }
 
 /// Whether all of a query's letters are in a title, in their order: "spr" finds "Split Right".

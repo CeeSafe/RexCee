@@ -1,0 +1,190 @@
+// The list of settings, which writes the user's file; the question before something closes; and the font of the user's own.
+
+import ceeui;
+import ceeui_desktop;
+import json;
+import rex_config;
+import rex_wire;
+
+/// How often the file is looked at while the window is used.
+const FILE_MS: u64 = 1000;
+
+/// What is closed once the user says so.
+struct Closing {
+    method: String;
+    params: JsonValue;
+}
+
+/// The settings that a query finds, the best first.
+fn settingsFor(query: StringView, mac: bool) -> Vector<Preference<static>> {
+    var out = Vector<Preference<static>>.create();
+    for (rank in 0..4usize) {
+        for (one in allSettings()) {
+            if (one.name == "option-key" && !mac) { continue; }
+            let named: usize = if (placesOf(one.name, query).length > 0) 3 else 4;
+            if ((rankOf(one.title, query) ?? named) == rank) { out.push(one); }
+        }
+    }
+    return out;
+}
+
+/// Loads the font that the file names in place of the system's, of which the first loaded counts. What is wrong with it.
+fn loadOwnFont(raster: borrow mut Raster, config: borrow Config) -> String? {
+    let name = config.font.view();
+    if (name.length == 0) { return null; }
+    let path = fontFile(name) ?? { return Some(String.format($"There is no font {name}")); };
+    if (!raster.loadFont(FONT_MONO, readFile(path.view()).view())) {
+        return Some(String.format($"The font {name} cannot be used"));
+    }
+    // A face that it lacks is drawn as the nearest that it has, and not in another font, whose letters are of another width.
+    if (fontFaceFile(name, "Bold") is Some(bold)) {
+        let _ = raster.loadFont(FONT_MONO_BOLD, readFile(bold.view()).view());
+    }
+    if (!raster.hasFont(FONT_MONO_BOLD)) { let _ = raster.shareFont(FONT_MONO_BOLD, FONT_MONO); }
+    if (fontFaceFile(name, "Italic") is Some(italic)) {
+        let _ = raster.loadFont(FONT_MONO_ITALIC, readFile(italic.view()).view());
+    }
+    if (!raster.hasFont(FONT_MONO_ITALIC)) { lean(mut raster, FONT_MONO_ITALIC, FONT_MONO); }
+    if (fontFaceFile(name, "Bold Italic") is Some(both)) {
+        let _ = raster.loadFont(FONT_MONO_BOLD_ITALIC, readFile(both.view()).view());
+    }
+    if (!raster.hasFont(FONT_MONO_BOLD_ITALIC)) { lean(mut raster, FONT_MONO_BOLD_ITALIC, FONT_MONO_BOLD); }
+    return null;
+}
+
+fn lean(raster: borrow mut Raster, id: u32, upright: u32) {
+    if (raster.shareFont(id, upright)) { let _ = raster.setFontSlant(id, 0.21); }
+}
+
+impl App {
+    /// The rows of the settings below the field: Left and Right change the chosen one, Return the next value or a text.
+    fn listSettings(borrow mut this, ui: borrow mut Ui, entered: bool) {
+        let all = settingsFor(this.fieldText(), ui.usesCommand());
+        let found = all.length;
+        if (found == 0) { return; }
+        this.chosen = this.chosen.min(found - 1);
+        if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found; }
+        if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found - 1) % found; }
+        let back = ui.keyHit(Key.Left);
+        var taken = entered || back || ui.keyHit(Key.Right);
+        let from = if (this.chosen >= MOST_ROWS) this.chosen + 1 - MOST_ROWS else 0;
+        for (own in from..found.min(from + MOST_ROWS)) {
+            let one = all[own];
+            let value = this.config.valueOf(one.name);
+            let shown: StringView = if (value.length > 0) value.view() else "usual";
+            let row = String.format("setting-{}", one.name);
+            if (choiceRow(mut ui, this.colors, row.view(), one.title, shown, own == this.chosen)) {
+                this.chosen = own;
+                taken = true;
+            }
+        }
+        ui.label("Left and Right change a value. Return enters a name or a path.", look(12.0, this.colors.quiet));
+        if (!taken) { return; }
+        ui.requestFrame();
+        let one = all[this.chosen];
+        if (one.kind is SettingKind.Text) {
+            if (back) { return; }
+            this.changing = String.from(one.name);
+            this.openField(Asking.Value);
+            this.fillField(this.config.valueOf(one.name).view());
+            return;
+        }
+        let next = this.config.stepOf(one, back) ?? { return; };
+        this.keepValue(one.name, next.view());
+    }
+
+    /// Writes a value into the user's file, which all windows read again.
+    fn keepValue(borrow mut this, name: StringView, value: StringView) {
+        match (keepSetting(name, value)) {
+            Ok(_) => { this.readAgain(); }
+            Err(why) => { this.say(why.view()); }
+        }
+    }
+
+    /// The text that was entered for a setting; one that is wrong can be put right.
+    fn keepEntered(borrow mut this) {
+        let name = this.changing.clone();
+        let value = String.from(this.fieldText());
+        match (keepSetting(name.view(), value.view())) {
+            Ok(_) => {
+                this.openField(Asking.Setting);
+                this.readAgain();
+                if (name.view() == "font") { this.say("The font shows once the window is opened anew"); }
+            }
+            Err(why) => { this.say(why.view()); }
+        }
+    }
+
+    fn fillField(borrow mut this, text: StringView) {
+        let bytes = text.bytes();
+        // One that is longer than the field stays out of it, rather than to be cut.
+        if (bytes.length > this.field.length) { return; }
+        for (i in 0..bytes.length) { this.field[i] = bytes[i]; }
+        this.fieldLength = bytes.length;
+        this.fieldEdit = TextEdit.at(bytes.length);
+    }
+
+    /// Has this window and, by way of the server, all others read the file.
+    fn readAgain(borrow mut this) {
+        this.rereads = true;
+        this.perform("config-reload");
+    }
+
+    /// Looks whether the file is another now, while the window is used: nothing wakes it for that.
+    fn watchFile(borrow mut this, ui: borrow Ui) {
+        let now = Timer.now();
+        if (this.isQuick || now < this.fileDue || !this.hasKeys(ui)) { return; }
+        this.fileDue = now + FILE_MS;
+        if (configText().view() != this.fileText.view()) { this.readAgain(); }
+    }
+
+    /// Opens the file in the user's editor, in a window of its own.
+    fn editFile(borrow mut this) {
+        if (this.host.length > 0) {
+            this.say("The configuration is on this computer: show its sessions first");
+            return;
+        }
+        if (this.shownSession().isNull()) { return; }
+        let path = configPath() ?? { return; };
+        // One that is there stays as it is.
+        let _ = writeSample();
+        var command = JsonValue.array();
+        if (onWindows()) {
+            command.push(JsonValue.string("notepad.exe"));
+        } else {
+            for (word in ["/bin/sh", "-c", "exec ${VISUAL:-${EDITOR:-vi}} \"$1\"", "sh"]) {
+                command.push(JsonValue.string(word));
+            }
+        }
+        command.push(JsonValue.string(path.view()));
+        var params = sessionParams(this.session);
+        params.insert("command", command);
+        params.insert("name", JsonValue.string("configuration"));
+        this.line.ask("window.create", params);
+    }
+
+    /// The two answers to whether something is to close.
+    fn listAnswers(borrow mut this, ui: borrow mut Ui, entered: bool) {
+        if (ui.keyHit(Key.Down) || ui.keyHit(Key.Up)) { this.chosen = 1 - this.chosen.min(1); }
+        var taken: usize? = if (entered) Some(this.chosen.min(1)) else null;
+        let titles: [StringView<static>; 2] = ["Close It", "Keep It"];
+        for (i in 0..2usize) {
+            if (choiceRow(mut ui, this.colors, titles[i], titles[i], "", i == this.chosen)) { taken = Some(i); }
+        }
+        let answer = taken ?? { return; };
+        this.closeField();
+        ui.requestFrame();
+        if (this.closing.take() is Some(one)) { if (answer == 0) { this.line.ask(one.method.view(), one.params); } }
+    }
+
+    /// Lets Option with a letter or a digit be Alt for the program.
+    fn takeMeta(borrow mut this, ui: borrow Ui, i: usize) {
+        if (!this.config.optionIsAlt || !ui.usesCommand()) { return; }
+        for (k in 0..WITH_OPTION.length) {
+            let letter = WITH_OPTION[k..k + 1];
+            if (ui.action(metaName(letter, false).view())) { this.tiles[i].view.pressMeta(letter.bytes()[0]); }
+            if (letter.bytes()[0] < 'a') { continue; }
+            if (ui.action(metaName(letter, true).view())) { this.tiles[i].view.pressMeta(letter.bytes()[0] - 32); }
+        }
+    }
+}

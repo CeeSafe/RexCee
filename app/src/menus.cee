@@ -4,7 +4,7 @@ import ceeui;
 import rex_config;
 
 /// A line of `appMenu`: a menu's title when it begins with a capital, else a command's name; "" parts the items.
-const MENU: [StringView<static>; 98] = [
+const MENU: [StringView<static>; 100] = [
     "Session", "session-new", "window-new", "quick", "", "session-rename", "window-rename", "", "window-left", "window-right",
     "window-to-before", "window-to-next", "session-up", "session-down", "", "undo-close", "windows-others", "window-close",
     "session-close",
@@ -16,8 +16,8 @@ const MENU: [StringView<static>; 98] = [
     "page-down", "to-first", "to-last", "news-next", "", "focus-next", "focus-before",
     "focus-left", "focus-right", "focus-up", "focus-down", "", "window-next", "window-before", "session-next", "session-before",
     "host-next",
-    "View", "palette", "sidebar", "themes", "full-screen", "", "font-larger", "font-smaller", "font-usual", "", "config-reload",
-    "config-path", "reconnect",
+    "View", "palette", "sidebar", "themes", "settings", "full-screen", "", "font-larger", "font-smaller", "font-usual", "", "config-reload",
+    "config-path", "config-edit", "reconnect",
 ];
 
 fn titleOf(name: StringView) -> StringView<static> {
