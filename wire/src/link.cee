@@ -134,10 +134,21 @@ public struct Link {
 
 /// The folder of the server's socket, made if it is missing; null when there is none to be had.
 public fn homeFolder() -> String? {
+    if (isPackaged()) {
+        let folder = packagedFolder() ?? { return null; };
+        let _ = Directory.create(folder.view());
+        return Some(folder);
+    }
     let Ok(folder) = Directory.appData("RexCee") else { return null; };
     // On Windows the folder is in the user's own, which others cannot enter.
     if (!onWindows() && File.setPermissions(folder.view(), 0o700).isErr()) { return null; }
     return Some(folder);
+}
+
+/// RexCee's folder when it is a package: not in AppData (`isPackaged`), but in the user's own, which others cannot enter.
+public fn packagedFolder() -> String? {
+    let user = Environment.variable("USERPROFILE") ?? "";
+    return if (user.length > 0) Some(String.format($"{user}\\.rexcee")) else null;
 }
 
 /// Where the server listens: REXCEE_SOCKET, or its usual place.

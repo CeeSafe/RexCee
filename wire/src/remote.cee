@@ -55,6 +55,22 @@ impl Remote {
     }
 }
 
+/// How long ssh has to end once it has said its last.
+const END_MS: u64 = 3000;
+
+/// Whether a program ends by itself in this time.
+fn endsWithin(process: borrow mut ChildProcess, ms: u64) -> bool {
+    let until = Timer.now() + ms;
+    loop {
+        match (process.poll()) {
+            Ok(Some(_)) | Err(_) => { return true; }
+            Ok(null) => {}
+        }
+        if (Timer.now() >= until) { return false; }
+        Thread.sleep(10);
+    }
+}
+
 /// Whether what ssh complains of may be gone at the next try. A key that is refused stays so, and too many tries get an address
 /// locked out.
 public fn mayPass(why: StringView) -> bool {
@@ -242,7 +258,8 @@ public fn reachRemote(address: StringView, program: StringView, asks: bool) -> R
         let greeted = passGreeting(mut from, theirs);
         if (greeted) { carryIn(mut from, theirs); }
         if (held.take() is Some(var process)) {
-            if (!greeted) { let _ = process.terminate(); }
+            // One that failed ends by itself, and how it does tells whether to try again. What greets with other words may go on.
+            if (!greeted && !endsWithin(mut process, END_MS)) { let _ = process.terminate(); }
             let status = match (process.wait()) { Ok(ChildExit.Status(n)) => n, _ => 1 };
             if (greeted && status != 255) {
                 var end = told.get().lock();

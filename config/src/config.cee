@@ -1,6 +1,8 @@
 // The user's file: a line for each thing, `name = value`. What a line has wrong is told, and the line passed over, so that a
 // mistake never leaves the user without their terminals.
 
+import rex_wire;
+
 @derive(Equal)
 public enum Look {
     /// As the system is.
@@ -250,11 +252,6 @@ fn switchOf(value: StringView) -> bool? => match (value) {
     _ => null,
 };
 
-fn onWindows() -> bool {
-    if (cfg("target.windows")) { return true; }
-    return false;
-}
-
 fn folderOf(variable: StringView, below: StringView) -> String? {
     let start = Environment.variable(variable) ?? { return null; };
     if (start.length == 0) { return null; }
@@ -263,7 +260,13 @@ fn folderOf(variable: StringView, below: StringView) -> String? {
 
 /// The folder that `configPath` is in, unless REXCEE_CONFIG names another file.
 fn configFolder() -> String? {
-    if (onWindows()) { return folderOf("APPDATA", "\\RexCee"); }
+    if (onWindows()) {
+        let usual = folderOf("APPDATA", "\\RexCee");
+        if (!isPackaged()) { return usual; }
+        // One that is there already is read and changed where it is. A new one would be seen by the package alone.
+        if (usual is Some(folder)) { if (isThere(String.format($"{folder}\\config").view())) { return Some(folder); } }
+        return packagedFolder();
+    }
     return folderOf("XDG_CONFIG_HOME", "/rexcee") ?? folderOf("HOME", "/.config/rexcee");
 }
 

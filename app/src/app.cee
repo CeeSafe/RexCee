@@ -188,7 +188,10 @@ impl App {
                 address: this.config.hosts[i].address.clone(),
                 program: this.config.hosts[i].program.clone(),
             };
-            if (!this.line.open(waker, Some(borrow host))) { this.lost = String.from("ssh cannot be started"); }
+            if (!this.line.open(waker, Some(borrow host))) {
+                this.lost = String.from("ssh cannot be started");
+                this.again.lost(Timer.now(), true);
+            }
         } else if (!this.line.open(waker, null)) {
             this.say("The server cannot be started");
         }

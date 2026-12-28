@@ -69,6 +69,8 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   the top, 45 % of the screen high. The key is taken by its place on an American keyboard.
 - `rexcee server install` is macOS's only, and was tried up to the file that it writes, not with a login.
 - RexCee-Setup.exe is not signed: a downloaded one is stopped by SmartScreen until the user says otherwise. It is for x86-64 alone.
+  The package for the Microsoft Store (deploy/windows) was tried on one computer and passed Microsoft's kit, but was not handed in.
+  Its start at login, and what an update does to a server that runs, were not tried.
 - On Windows `rexcee://` addresses open nothing.
 - The icon in the tray looks at this computer's server alone, not at hosts. It starts with the window, or at login once "Start at Login" is
   chosen; that was tried up to what it writes, not with a login. On the Mac that is an entry apart from `rexcee server install`.

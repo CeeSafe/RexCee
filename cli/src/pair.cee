@@ -214,7 +214,7 @@ fn addDevice(name: StringView, given: StringView, watches: bool, agreed: bool) -
         return Err(String.from("with - there is nobody to ask: compare the key, then add --yes"));
     }
     let key = givenKey(given)?;
-    let Ok(program) = Process.executable() else { return Err(String.from("this program's place is not known")); };
+    let program = lastingProgram() ?? { return Err(String.from("this program's place is not known")); };
     let line = pairLine(program.view(), key, name, watches) ?? {
         return Err(String.format($"ssh cannot be told of a program in this place: {program}"));
     };

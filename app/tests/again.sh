@@ -9,15 +9,16 @@ far() { REXCEE_SOCKET=$dir/far "$bin" "$@"; }
 is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: wanted '$2', got '$3'"; failed=1; fi; }
 tries() { wc -l < "$dir/tries" | tr -d ' '; }
 trap 'kill $window 2>/dev/null; far server stop >/dev/null 2>&1; "$bin" server stop >/dev/null 2>&1; sleep 0.3; rm -rf "$dir"' EXIT
+# It ends a while after its last word: that is waited for, as how it ends tells whether to try again.
 cat > "$dir/ssh" <<END
 #!/bin/sh
 echo try >> $dir/tries
-[ -e $dir/cut ] && { cat $dir/cut >&2; exit 255; }
+[ -e $dir/cut ] && { cat $dir/cut >&2; exec 1>&- 2>&-; sleep 0.3; exit 255; }
 exec 3<&0
 REXCEE_SOCKET=$dir/far $bin pipe <&3 & pipe=\$!
 exec 3<&-
 while kill -0 \$pipe 2>/dev/null; do
-    [ -e $dir/cut ] && { kill \$pipe; wait \$pipe 2>/dev/null; cat $dir/cut >&2; exit 255; }
+    [ -e $dir/cut ] && { kill \$pipe; wait \$pipe 2>/dev/null; cat $dir/cut >&2; exec 1>&- 2>&-; sleep 0.3; exit 255; }
     sleep 0.1
 done
 wait \$pipe

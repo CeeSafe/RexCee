@@ -93,6 +93,7 @@ fn agentPath() -> String? {
 }
 
 fn startsAtLogin() -> bool {
+    if (isPackaged()) { return false; }
     if (onWindows()) { return settingOf(RUN_KEY, "RexCee") is Setting.Text(_, _); }
     let path = agentPath() ?? { return false; };
     return isThere(path.view());
@@ -101,6 +102,10 @@ fn startsAtLogin() -> bool {
 /// Has this program and the server started when the user logs in, or no longer.
 fn startAtLogin(on: bool) -> StringView<static> {
     let failed = "What starts at login cannot be changed";
+    // For a package only Windows may change it, and its settings show whether it is on.
+    if (isPackaged()) {
+        return if (startOf([String.from("explorer.exe"), String.from("ms-settings:startupapps")][..])) "" else failed;
+    }
     let own = Process.executable().ok() ?? { return failed; };
     if (onWindows()) {
         let line = String.format($"\"{own}\" --start");

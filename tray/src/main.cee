@@ -71,7 +71,14 @@ fn entriesOf(look: borrow Look, detail: StringView, atLogin: bool) -> Vector<Ent
     out.push(item(0, ""));
     out.push(item(EDIT, "Edit Configuration"));
     if (look.health == Health.Runs) { out.push(item(RELOAD, "Reload Configuration")); }
-    out.push(Entry { id: LOGIN, title: String.from("Start at Login"), chosen: true, checked: atLogin });
+    out.push(
+        Entry {
+            id: LOGIN,
+            title: String.from(if (isPackaged()) "Start at Login…" else "Start at Login"),
+            chosen: true,
+            checked: atLogin,
+        },
+    );
     out.push(item(0, ""));
     // The server is not this program's, and goes on.
     out.push(item(QUIT, "Quit This Icon"));
@@ -214,14 +221,16 @@ fn main() -> i32 {
         Console.writeErrorLine("rexcee_tray [--start | --quit]");
         return 2;
     }
+    // Windows starts a package's program at login without a word that says so.
+    let starts = word == "--start" || isPackaged();
     let path = lockPath() ?? { return 1; };
     let Ok(lock) = File.openOrCreate(path.view()) else { return 1; };
     if (lock.tryLock(FileLock.Exclusive, 0, 1).ok() != Some(true)) { return 0; }
     let sign = quitPath(path.view());
     let _ = File.remove(sign.view());
     // The server first: it is to run at login also when there is no place for the icon.
-    var detail: StringView<static> = if (word == "--start") startServer() else "";
-    var item = newItem(if (word == "--start") LATE_MS else 0) ?? {
+    var detail: StringView<static> = if (starts) startServer() else "";
+    var item = newItem(if (starts) LATE_MS else 0) ?? {
         Console.writeErrorLine("rexcee_tray: there is no tray or menu bar here");
         return 1;
     };

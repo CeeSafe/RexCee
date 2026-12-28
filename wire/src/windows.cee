@@ -914,6 +914,31 @@ fn programOf(process: u32) -> String {
     return narrow(room[..length as usize]) ?? String.create();
 }
 
+/// Whether this program is one of a package, as the Store's are. Such a one has the user's AppData under another: what it makes
+/// there is seen by it alone, and it cannot connect to a socket there at all.
+/// Safety: without room for the name it is not written, only its length. 122 is ERROR_INSUFFICIENT_BUFFER, so that there is one.
+/// The type is GetCurrentPackageFullName's.
+public fn isPackaged() -> bool {
+    if (!onWindows()) { return false; }
+    let at = kernel("GetCurrentPackageFullName");
+    if (at == 0) { return false; }
+    var length: u32 = 0;
+    unsafe {
+        let ask = at as extern "C" fn(*mut u32, *mut u16) -> i32;
+        return ask(borrow mut length as *mut u32, 0 as *mut u16) == 122;
+    }
+}
+
+/// This program's path, as others may keep it: a package has a folder of its own for each version, but an alias that stays.
+public fn lastingProgram() -> String? {
+    let own = Process.executable().ok() ?? { return null; };
+    if (!isPackaged()) { return Some(own); }
+    let local = Environment.variable("LOCALAPPDATA") ?? { return null; };
+    let at = own.view().lastIndexOf("\\") ?? { return null; };
+    let name = own.view()[at + 1..];
+    return Some(String.format($"{local}\\Microsoft\\WindowsApps\\{name}"));
+}
+
 /// Whether a path is the program's, also as the installer renames one that runs: with ".old-" and a number at its end.
 public fn isProgram(path: StringView, program: StringView) -> bool {
     if (!path.isCharBoundary(program.length)) { return false; }

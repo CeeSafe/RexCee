@@ -6,7 +6,7 @@ one file each, in `deploy/out`, which is not committed.
 | Folder | What it makes | State |
 |---|---|---|
 | `macos` | `RexCee-VERSION-macos-ARCH.dmg`, signed with a Developer ID and notarized by Apple | `macos/release.sh` |
-| `windows` | a signed `RexCee-Setup.exe` | to come; until then `rexcee_pack windows` makes one that is not signed |
+| `windows` | `RexCee-VERSION-windows-x64.msix`, for the Microsoft Store, which signs it | `windows/package.sh` |
 
 No key, certificate or name of an account belongs in this folder: the scripts take them from the computer that they run on.
 
@@ -25,3 +25,25 @@ It needs Xcode's tools, a "Developer ID Application" certificate in the keychain
 
 The version is the one in `app/ceesafe.toml`. Two things are sent to Apple, the app and then the disk image, so that both open on a Mac
 that is offline. When Apple refuses one, its reasons are printed.
+
+## Windows
+
+    deploy/windows/package.sh 1.0.0 me@pc               # deploy/out/RexCee-1.0.0-windows-x64.msix
+    deploy/windows/package.sh 1.0.0 me@pc --register    # and installs it there, to try it
+
+The programs are built here, with zig, and packed over ssh on a computer with Windows and its SDK. The package is not signed and
+cannot be installed as it is: Microsoft signs it once the Store has approved it. So no certificate has to be bought, and nobody is
+warned of an unknown publisher. `--register` needs Developer Mode there; `Get-AppxPackage Marivil.RexCee | Remove-AppxPackage` removes it.
+
+- `identity.psd1` is what Partner Center gave RexCee. Every published package has it, so it is no secret.
+- **The Store takes no version that begins with 0**, and each upload needs a higher one.
+- Partner Center asks why the package wants `runFullTrust`: it is a terminal, which runs the user's own programs.
+- To check a package as Microsoft does: `appcert.exe test -appxpackagepath FILE -reportoutputpath REPORT.xml`, from the SDK.
+
+What is different in a package:
+
+- What it makes in AppData only it can see, and it cannot reach a socket there. So its server and a new configuration are in
+  `%USERPROFILE%\.rexcee`. The programs in its terminals run outside of the package, and their files are where they always are.
+- RexCee from the Store and from RexCee-Setup.exe have a server each, and do not see the other's sessions.
+- "Start at Login…" opens Windows' own settings, since a package may not change that itself.
+- Removing a package that was registered leaves its server running. What removing or updating one from the Store does to it is not known.

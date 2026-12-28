@@ -1,6 +1,6 @@
 [package]
 name = "rex_server"
-version = "0.3.1"
+version = "1.0.0"
 kind = "library"
 out-of-memory = "panic"
 ceesafec = ">=0.95.127"

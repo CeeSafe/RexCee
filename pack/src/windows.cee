@@ -1,5 +1,7 @@
 // RexCee-Setup.exe for 64-bit Windows, from a computer that has zig: that brings a C compiler and the system's libraries.
 
+import rex_icon;
+
 const WINDOWS: StringView<static> = "out/windows";
 const LIBRARIES: StringView<static> =
     "-lws2_32 -lbcrypt -luser32 -lgdi32 -lshell32 -lole32 -luuid -lcomdlg32 -limm32 -ldwmapi -lwinmm -ladvapi32 -luserenv -lsecur32 -lcrypt32 -ldxgi -ld3d11 -ld3dcompiler_47 -loleaut32";
@@ -22,10 +24,32 @@ fn buildWindows(folder: StringView, program: StringView, windowed: bool, resourc
     return run("sh", ["-c", line.view()][..]);
 }
 
+/// The pictures of a package for the Store, by the names that Windows looks for (deploy/windows).
+fn writeTiles() -> Result<void, String> {
+    let folder = String.format($"{WINDOWS}/Assets");
+    run("mkdir", ["-p", folder.view()][..])?;
+    for (scale in [100usize, 200, 400]) {
+        for (name in ["Square44x44Logo", "StoreLogo", "Square150x150Logo"]) {
+            let side: usize = match (name) { "StoreLogo" => 50, "Square150x150Logo" => 150, _ => 44 };
+            let pixels = side * scale / 100;
+            let path = String.format($"{folder}/{name}.scale-{scale}.png");
+            write(path.view(), pngOf(drawTile(pixels)[..], pixels)[..])?;
+        }
+    }
+    for (side in [16usize, 24, 32, 48, 256]) {
+        let png = pngOf(drawTile(side)[..], side);
+        write(String.format($"{folder}/Square44x44Logo.targetsize-{side}.png").view(), png[..])?;
+        // On no square of Windows' own.
+        write(String.format($"{folder}/Square44x44Logo.targetsize-{side}_altform-unplated.png").view(), png[..])?;
+    }
+    return Ok();
+}
+
 fn packWindows() -> Result<void, String> {
     let version = appVersion()?;
     run("rm", ["-rf", WINDOWS][..])?;
     run("mkdir", ["-p", WINDOWS][..])?;
+    writeTiles()?;
     buildWindows("cli", "rexcee", false, resourcesFor("rexcee", "RexCee's command line", version.view())[..])?;
     buildWindows("app", "rexcee_app", true, resourcesFor("rexcee_app", "RexCee", version.view())[..])?;
     buildWindows(

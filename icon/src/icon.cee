@@ -78,18 +78,25 @@ fn putPixel(out: borrow mut Vector<u8>, paint: Paint) {
 }
 
 /// The icon as rows of RGBA, `side` pixels wide and high.
-public fn drawIcon(side: usize) -> Vector<u8> {
+public fn drawIcon(side: usize) -> Vector<u8> => drawPlate(side, 1.0);
+
+/// The icon without the margin around its plate, which Windows does not have.
+public fn drawTile(side: usize) -> Vector<u8> => drawPlate(side, 0.804);
+
+/// The icon's middle, `part` of its side.
+fn drawPlate(side: usize, part: f64) -> Vector<u8> {
     var out = Vector<u8>.create();
     let size = round<f64>(side);
     for (row in 0..side) {
         for (column in 0..side) {
-            let p = Point { x: (round<f64>(column) + 0.5) / size, y: (round<f64>(row) + 0.5) / size };
+            let (x, y) = ((round<f64>(column) + 0.5) / size, (round<f64>(row) + 0.5) / size);
+            let p = Point { x: 0.5 + (x - 0.5) * part, y: 0.5 + (y - 0.5) * part };
             let down = ((p.y - 0.1) / 0.8).max(0.0).min(1.0);
             var paint = clear();
             // The plate has the margin that a Mac's icons have.
-            paint.lay(between(0x3A4760, 0x1B2231, down), boxAway(p, 0.098, 0.098, 0.902, 0.902, 0.18), size);
-            paint.lay(between(0x222B3D, 0x10151F, down), boxAway(p, 0.106, 0.106, 0.894, 0.894, 0.172), size);
-            layMark(mut paint, p, 0x3CC9A7, 0xEAF0F7, 0xF2A65A, size);
+            paint.lay(between(0x3A4760, 0x1B2231, down), boxAway(p, 0.098, 0.098, 0.902, 0.902, 0.18), size / part);
+            paint.lay(between(0x222B3D, 0x10151F, down), boxAway(p, 0.106, 0.106, 0.894, 0.894, 0.172), size / part);
+            layMark(mut paint, p, 0x3CC9A7, 0xEAF0F7, 0xF2A65A, size / part);
             putPixel(mut out, paint);
         }
     }
