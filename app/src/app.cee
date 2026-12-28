@@ -254,7 +254,8 @@ impl App {
                 return;
             }
             "do" => {
-                this.perform(textAt(message, "name"));
+                // Only this computer may operate the window. Another could have it show this one's shell while the user types.
+                if (this.host.length == 0) { this.perform(textAt(message, "name")); }
                 return;
             }
             _ => {}

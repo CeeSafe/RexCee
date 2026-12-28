@@ -50,9 +50,12 @@ impl App {
         let block = numberAt(message, "block") ?? 0;
         let b = this.state.blockAt(block) ?? { return; };
         let given = textAt(message, "title");
+        let title = String.from(if (given.length > 0) given else this.blockTitle(b));
+        let host = this.host.view();
         this.news.push(News {
             block: block,
-            title: String.from(if (given.length > 0) given else this.blockTitle(b)),
+            // Another computer chooses the title, and it is not to pass for this one's.
+            title: if (host.length > 0) String.format($"{host}: {title}") else title,
             text: String.from(textAt(message, "text")),
         });
     }
@@ -106,7 +109,7 @@ impl App {
         if (!this.known) { return; }
         let now = if (this.hasKeys(ui)) this.session else 0;
         if (this.told == Some(now)) { return; }
-        let params = shownParams(now, this.told.isNull());
+        let params = shownParams(now, this.told.isNull() && this.host.length == 0);
         this.told = Some(now);
         this.line.ask("client.show", params);
     }

@@ -1,0 +1,35 @@
+import json;
+import rex_config;
+import rex_model;
+
+fn hears(app: borrow mut App, text: StringView) {
+    if (Json.parse(text.bytes()) is Ok(message)) { app.take(message); }
+}
+
+@test
+fn onlyThisComputerOperatesTheWindow() -> Result<void, TestFailure> {
+    var app = App.create();
+    let before = app.sidebar;
+    let asked = "\{\"event\": \"do\", \"name\": \"sidebar\"\}";
+    app.host = String.from("far");
+    hears(mut app, asked);
+    Check.isTrue(app.sidebar == before, "a host is not obeyed")?;
+    app.host = String.create();
+    hears(mut app, asked);
+    return Check.isTrue(app.sidebar != before, "this computer is");
+}
+
+@test
+fn aNoticeSaysWhichHostItIsFrom() -> Result<void, TestFailure> {
+    var app = App.create();
+    let block = app.state.newBlock("", "/");
+    app.session = app.state.newSession("one");
+    let _ = app.state.newWindow(app.session, "", block, true);
+    let told = String.format($"\{\"event\": \"notice\", \"block\": {block}, \"title\": \"Update\", \"text\": \"now\"\}");
+    hears(mut app, told.view());
+    app.host = String.from("far");
+    hears(mut app, told.view());
+    Check.isTrue(app.news.length == 2, "both are told")?;
+    Check.equalText("Update", app.news[0].title.view())?;
+    return Check.equalText("far: Update", app.news[1].title.view());
+}

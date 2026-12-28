@@ -31,7 +31,7 @@ github.com/CeeSafe.
 | 9 | Hosts: `ssh host rexcee pipe` as the socket, in the window and for every command; cp and forward as blocks | done, with the system's ssh; see below |
 | 10 | Windows: ConPTY, live test, the app | done, on x86-64, with an installer (`setup`) |
 | 11 | Linux as a tested platform | done, on Ubuntu 24.04: the command line on x86-64 and ARM, the window on ARM |
-| 12 | Pairing, private networks | open; needs a threat model first |
+| 12 | Pairing, private networks | designed, not built: docs/PAIRING.md, which advises ssh with a key for RexCee alone |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.
@@ -52,7 +52,7 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 - Hosts are reached by the system's `ssh`, since ceessh is a server only (CEESAFE_FINDINGS.md, 25). The window cannot be asked for a
   password: it needs a key, or an agent. The command line can.
 - The window shows one computer at a time. The others are not connected meanwhile, so their notices do not arrive; only this
-  computer's do. A connection that ends is not made again by itself.
+  computer's do. `rexcee do` on a host does not reach the window (docs/PAIRING.md). A connection that ends is not made again by itself.
 - The quick terminal and addresses are this computer's only.
 - The way was tried from macOS to Windows 11 and to Ubuntu 24.04, not to another Mac, nor from Linux.
 - `rexcee forward` brings a host's port here, not the other way round.
