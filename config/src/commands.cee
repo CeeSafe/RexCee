@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 46;
+public const COMMANDS: usize = 47;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -45,6 +45,7 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("session-rename", "Rename Session", "", ""),
     command("block-rename", "Rename Block", "", ""),
     command("sidebar", "Show or Hide Sidebar", "cmd-b", "ctrl-shift-b"),
+    command("themes", "Choose Theme", "", ""),
     command("font-larger", "Larger Text", "cmd-=", "ctrl-="),
     command("font-smaller", "Smaller Text", "cmd--", "ctrl--"),
     command("font-usual", "Usual Text Size", "cmd-0", "ctrl-0"),

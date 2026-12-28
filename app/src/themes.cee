@@ -1,0 +1,107 @@
+// The list of themes. The window shows each while it is chosen; Return keeps it in the user's file, Escape leaves all as it was.
+
+import ceeui;
+import ceeui_desktop;
+import rex_config;
+
+/// How many of them show at once.
+const MOST_SHOWN: usize = 12;
+
+/// What the list offers for a query, in its order: "" for the system's look, or a theme's name.
+fn themesFor(query: StringView) -> Vector<StringView<static>> {
+    var out = Vector<StringView<static>>.create();
+    for (rank in 0..3usize) {
+        if (rankOf(SYSTEM_LOOK, query) == Some(rank)) { out.push(""); }
+        for (one in allThemes()) { if (rankOf(one.name, query) == Some(rank)) { out.push(one.name); } }
+    }
+    return out;
+}
+
+const SYSTEM_LOOK: StringView<static> = "As the System";
+
+fn systemIsDark() -> bool => systemLook().dark ?? true;
+
+/// CeeUI's own controls in a theme: what they write with first, and what they stand on last.
+fn controlsIn(c: Colors) -> Palette {
+    var palette = Palette.slate();
+    let tones = [c.ink, c.ink, c.ink, c.ink, c.quiet, c.quiet, c.edge, c.edge, c.paper, c.side, c.paper];
+    palette.dark = tones;
+    palette.light = tones;
+    palette.ring = c.accent;
+    palette.accent = c.accent;
+    palette.chosen = c.selected;
+    return palette;
+}
+
+impl App {
+    /// Opens the list with the theme that shows now chosen.
+    fn openThemes(borrow mut this) {
+        this.openField(Asking.Theme);
+        let now = this.config.themeNow(systemIsDark());
+        let all = themesFor("");
+        for (i in 0..all.length) { if (all[i] == now) { this.chosen = i; } }
+    }
+
+    /// Shows the chosen theme.
+    fn tryTheme(borrow mut this, ui: borrow mut Ui) {
+        let all = themesFor(this.fieldText());
+        let name = if (this.chosen < all.length) all[this.chosen] else this.config.themeNow(systemIsDark());
+        let shown =
+            if (name.length > 0) name
+                else if (systemIsDark()) this.config.darkTheme.view()
+                else this.config.lightTheme.view();
+        let theme = themeOf(shown) ?? { return; };
+        if (ui.isDarkMode() != theme.isDark) { ui.setDarkMode(theme.isDark); }
+        this.isDark = theme.isDark;
+        this.colors = this.config.colorsOf(theme);
+    }
+
+    /// The rows below the field. Whether something changed.
+    fn listThemes(borrow mut this, ui: borrow mut Ui, entered: bool) -> bool {
+        let c = this.colors;
+        let all = themesFor(this.fieldText());
+        let found = all.length;
+        if (found == 0) { return false; }
+        let before = this.chosen;
+        if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found; }
+        if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found - 1) % found; }
+        var kept = entered && this.chosen < found;
+        let from = if (this.chosen >= MOST_SHOWN) this.chosen + 1 - MOST_SHOWN else 0;
+        for (own in from..found.min(from + MOST_SHOWN)) {
+            let name = all[own];
+            let title = if (name.length > 0) name else SYSTEM_LOOK;
+            let kind: StringView = if (themeOf(name) is Some(theme)) (if (theme.isDark) "dark" else "light") else "";
+            let row = String.format($"theme-{own}");
+            ui.open(
+                Style.row().id(row.view()).w(Size.grow()).h(Size.fixed(30.0)).px(10.0).rounded(Radius.Md)
+                    .justify(Justify.Between).items(Items.Center).when(own == this.chosen, (s) => s.bg(c.raised))
+                    .hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
+            );
+            ui.label(title, look(14.0, c.ink));
+            ui.label(kind, look(12.0, c.quiet));
+            ui.close();
+            let _ = ui.access(hashId(row.view()), AccessRole.Button, title.bytes());
+            if (ui.clicked(row.view())) {
+                this.chosen = own;
+                kept = true;
+            }
+        }
+        if (kept) {
+            this.keep(all[this.chosen]);
+            return true;
+        }
+        return this.chosen != before;
+    }
+
+    /// Writes the choice into the user's file, which all windows read again.
+    fn keep(borrow mut this, name: StringView) {
+        this.closeField();
+        match (keepTheme(name, systemIsDark())) {
+            Ok(_) => {
+                this.rereads = true;
+                this.perform("config-reload");
+            }
+            Err(why) => { this.say(why.view()); }
+        }
+    }
+}

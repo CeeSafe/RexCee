@@ -59,6 +59,7 @@ is "a file is written" "$dir/config" "$("$bin" config init)"
 # Another shell than the first, which is sh.
 another=$(command -v zsh || command -v bash)
 printf 'shell = %s\nkey x = find\n' "$another" > "$dir/config"
+has "the themes have names" "* RexCee Dark" "$("$bin" themes)"
 has "a mistake is told with its line" "config:2:" "$("$bin" config check)"
 "$bin" config reload 2>/dev/null; is "and when it is read again" 1 $?
 printf 'shell = %s\n' "$another" > "$dir/config"; "$bin" config reload; is "it is read again" 0 $?

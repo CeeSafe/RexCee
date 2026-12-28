@@ -157,3 +157,28 @@ fn theUsersKeysCount() -> Result<void, TestFailure> {
     Check.equalText("", press(mut app, letter('c', true, false, false)).view())?;
     return Check.isTrue(app.asking == Asking.Command, "a key with Control is the app's when the user says so");
 }
+
+@test
+fn aThemeIsTriedAndLeft() -> Result<void, TestFailure> {
+    Check.isTrue(themesFor("").length == THEMES + 1, "all, and the system's look")?;
+    Check.equalText("Monokai", themesFor("monokai")[0])?;
+    var storage = Vector<u8>.create();
+    storage.resize(16777216, 0);
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    var ui = Ui.create(memory, UiCapacity.of(4096))!;
+    var app = appWithBlock();
+    app.config = Config.read("theme = abyss\ndark.accent = #010203");
+    app.dress(mut ui);
+    Check.isTrue(app.colors.paper == 0x000C18FF && app.colors.accent == 0x010203FF, "the file's theme shows")?;
+    app.perform("themes");
+    Check.equalText("Abyss", themesFor("")[app.chosen])?;
+    app.chosen += 1;
+    app.dress(mut ui);
+    Check.isTrue(app.colors.paper != 0x000C18FF && app.colors.accent == 0x010203FF, "the next one, with the own colour")?;
+    app.chosen = THEMES;
+    app.dress(mut ui);
+    Check.isTrue(!ui.isDarkMode() && !app.isDark && app.colors.accent != 0x010203FF, "a light one")?;
+    app.closeField();
+    app.dress(mut ui);
+    return Check.isTrue(ui.isDarkMode() && app.colors.paper == 0x000C18FF, "as it was");
+}

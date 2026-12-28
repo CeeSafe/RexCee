@@ -92,3 +92,33 @@ fn hostsAreKnown() -> Result<void, TestFailure> {
     Check.equalText("C:\\My Apps\\rexcee.exe", laptop.program.view())?;
     return Check.equalText("rexcee", c.hosts[1].program.view());
 }
+
+@test
+fn themesHaveNames() -> Result<void, TestFailure> {
+    let c = Config.read("dark.accent = #010203\ntheme = monokai\ndark-theme = Abyss\nlight-theme = solarized LIGHT\n");
+    Check.isTrue(c.problems.length == 0 && c.look == Look.Dark, "a dark theme makes the window dark")?;
+    Check.equalText("Monokai", c.themeNow(false))?;
+    Check.isTrue(c.dark.paper == 0x272822FF && c.dark.accent == 0x010203FF, "with the user's own colour")?;
+    Check.isTrue(c.light.paper == 0xFDF6E3FF && c.light.accent != 0x010203FF, "that the light one does not get")?;
+    let s = Config.read("dark-theme = Abyss\nlight-theme = Red\ndark-theme = none\n");
+    Check.isTrue(s.problems.length == 2 && s.look == Look.System, "a dark theme is no light one")?;
+    Check.equalText("Abyss", s.themeNow(true))?;
+    Check.equalText(USUAL_LIGHT, s.themeNow(false))?;
+    let all = allThemes();
+    for (i in 0..all.length) {
+        Check.isTrue(themeOf(all[i].name).isSome(), all[i].name)?;
+        for (k in 0..i) { Check.isTrue(all[i].name != all[k].name, all[i].name)?; }
+    }
+    return Ok();
+}
+
+@test
+fn onlyTheThemesLineChanges() -> Result<void, TestFailure> {
+    Check.equalText("theme = Red\n", withLine("", "theme", "Red").view())?;
+    Check.equalText("a = 1\ntheme = Red\n", withLine("a = 1", "theme", "Red").view())?;
+    Check.equalText("# mine\ntheme = Red\n\nb = 2\n", withLine("# mine\n theme=dark\n\nb = 2\n", "theme", "Red").view())?;
+    Check.equalText("b = 2\ntheme = Red\n", withLine("b = 2\ntheme = dark", "theme", "Red").view())?;
+    Check.equalText("# theme = system\ntheme = Red\nb = 2\n", withLine("# theme = system\nb = 2\n", "theme", "Red").view())?;
+    Check.equalText("a = 1\r\ntheme = Red\r\n", withLine("a = 1\r\ntheme = dark\r\n", "theme", "Red").view())?;
+    return Check.equalText("theme = dark\ntheme = Red\n", withLine("theme = dark\ntheme = light\n", "theme", "Red").view());
+}

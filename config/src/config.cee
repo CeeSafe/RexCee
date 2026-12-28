@@ -17,6 +17,13 @@ public struct Problem {
     public what: String;
 }
 
+/// A colour of the user's own for the dark themes or the light ones.
+struct OwnColor {
+    light: bool;
+    name: String;
+    color: u32;
+}
+
 /// A key, and what it does.
 public struct Binding {
     public keys: String;
@@ -42,6 +49,13 @@ public struct Config {
     public look: Look;
     public dark: Colors;
     public light: Colors;
+    /// The themes that are used while it is dark and while it is light.
+    public darkTheme: String;
+    public lightTheme: String;
+    /// The one that `theme` names, or "". It counts wherever its line is.
+    named: String;
+    /// Single colours, which go over those of any theme.
+    own: Vector<OwnColor>;
     public fontSize: f32;
     public sidebar: bool;
     /// Whether what programs tell may become a notification of the system's.
@@ -63,6 +77,10 @@ impl Config {
         look: Look.System,
         dark: Colors.dark(),
         light: Colors.light(),
+        darkTheme: String.from(USUAL_DARK),
+        lightTheme: String.from(USUAL_LIGHT),
+        named: String.create(),
+        own: Vector<OwnColor>.create(),
         fontSize: USUAL_FONT,
         sidebar: true,
         notices: true,
@@ -83,6 +101,9 @@ impl Config {
             if (line.length == 0 || line.startsWith("#")) { continue; }
             if (config.take(line) is Some(what)) { config.problems.push(Problem { line: number, what: what }); }
         }
+        if (themeOf(config.named.view()) is Some(theme)) { config.useFor(theme); }
+        if (themeOf(config.darkTheme.view()) is Some(theme)) { config.dark = config.colorsOf(theme); }
+        if (themeOf(config.lightTheme.view()) is Some(theme)) { config.light = config.colorsOf(theme); }
         return config;
     }
 
@@ -98,6 +119,21 @@ impl Config {
         return Config.read(text.view());
     }
 
+    /// A theme's colours, with the user's own over them.
+    public fn colorsOf(borrow this, theme: Theme) -> Colors {
+        var colors = theme.colors;
+        for (i in 0..this.own.length) {
+            if (this.own[i].light != theme.isDark) { colors.set(this.own[i].name.view(), this.own[i].color); }
+        }
+        return colors;
+    }
+
+    /// The theme that shows, by whether the system is dark.
+    public fn themeNow(borrow this, systemDark: bool) -> StringView {
+        let dark = this.look == Look.Dark || (this.look == Look.System && systemDark);
+        return if (dark) this.darkTheme.view() else this.lightTheme.view();
+    }
+
     /// Takes one line. What is wrong with it.
     fn take(borrow mut this, line: StringView) -> String? {
         if (line.startsWith("key ")) { return this.takeKey(line["key ".length..].trim()); }
@@ -107,12 +143,25 @@ impl Config {
         let value = halves.right.trim();
         match (name) {
             "theme" => {
+                this.named = String.create();
                 this.look = match (value) {
                     "system" => Look.System,
                     "dark" => Look.Dark,
                     "light" => Look.Light,
-                    _ => { return Some(String.from("theme is system, dark or light")); }
+                    _ => {
+                        let theme = themeOf(value) ?? { return Some(noTheme(value)); };
+                        this.named = String.from(theme.name);
+                        if (theme.isDark) Look.Dark else Look.Light
+                    }
                 };
+            }
+            "dark-theme" | "light-theme" => {
+                let theme = themeOf(value) ?? { return Some(noTheme(value)); };
+                if (theme.isDark != (name == "dark-theme")) {
+                    let kind: StringView = if (theme.isDark) "dark" else "light";
+                    return Some(String.format($"{value} is a {kind} theme"));
+                }
+                this.useFor(theme);
             }
             "font-size" => {
                 let size = value.parseFloat<f32>() ?? 0.0;
@@ -147,13 +196,23 @@ impl Config {
         return null;
     }
 
+    fn useFor(borrow mut this, theme: Theme) {
+        if (theme.isDark) {
+            this.darkTheme = String.from(theme.name);
+        } else {
+            this.lightTheme = String.from(theme.name);
+        }
+    }
+
     fn takeColor(borrow mut this, name: StringView, value: StringView) -> String? {
         let light = name.startsWith("light.");
         if (!light && !name.startsWith("dark.")) { return Some(String.format($"nothing is called {name}")); }
         let color = colorOf(value) ?? { return Some(String.from("a colour is #rrggbb or #rrggbbaa")); };
         let own = name[if (light) 6 else 5..];
-        let known = if (light) this.light.set(own, color) else this.dark.set(own, color);
-        return if (known) null else Some(String.format($"no such colour: {own}"));
+        var trial = Colors.dark();
+        if (!trial.set(own, color)) { return Some(String.format($"no such colour: {own}")); }
+        this.own.push(OwnColor { light: light, name: String.from(own), color: color });
+        return null;
     }
 
     fn takeHost(borrow mut this, text: StringView) -> String? {
@@ -246,6 +305,9 @@ public fn isCommand(name: StringView) -> bool {
     return name.length == 8 && name.startsWith("window-") && name.bytes()[7] >= '1' && name.bytes()[7] <= '9';
 }
 
+fn noTheme(name: StringView) -> String =>
+    String.format($"no such theme: {name}; it is system, dark, light or one that `rexcee themes` lists");
+
 fn switchOf(value: StringView) -> bool? => match (value) {
     "on" => Some(true),
     "off" => Some(false),
@@ -306,6 +368,11 @@ public fn writeSample() -> Result<String, String> {
     if (isThere(path.view())) {
         return Err(String.format($"{path} is there already"));
     }
+    return writeWhole(path, sample().view());
+}
+
+/// Writes the file, and makes its folder when that is missing.
+fn writeWhole(path: String, text: StringView) -> Result<String, String> {
     if ((Environment.variable("REXCEE_CONFIG") ?? "").length == 0) {
         if (configFolder() is Some(folder)) {
             // The one above may be missing too.
@@ -316,8 +383,64 @@ public fn writeSample() -> Result<String, String> {
         }
     }
     var file = File.create(path.view()).ok() ?? { return Err(String.format($"{path} cannot be written")); };
-    if (file.write(sample().view().bytes()).isErr()) { return Err(String.format($"{path} cannot be written")); }
+    if (file.write(text.bytes()).isErr()) { return Err(String.format($"{path} cannot be written")); }
     return Ok(path);
+}
+
+/// Has the user's file name a theme, "" for the system's look. While the window follows the system, a theme that suits how that
+/// looks now is taken for it, and the window goes on following. All else in the file stays.
+public fn keepTheme(theme: StringView, systemDark: bool) -> Result<String, String> {
+    let path = configPath() ?? { return Err(String.from("there is no folder for it")); };
+    let text = if (!isThere(path.view())) sample() else textOf(path.view()) ?? {
+        return Err(String.format($"{path} cannot be read as text"));
+    };
+    if (theme.length == 0) { return writeWhole(path, withLine(text.view(), "theme", "system").view()); }
+    let isDark = (themeOf(theme) ?? { return Err(noTheme(theme)); }).isDark;
+    let follows = Config.read(text.view()).look == Look.System && isDark == systemDark;
+    let name: StringView = if (!follows) "theme" else if (isDark) "dark-theme" else "light-theme";
+    return writeWhole(path, withLine(text.view(), name, theme).view());
+}
+
+/// The text with `name = value` in it: in place of the last line that sets it, else below the comment that shows it, else at the end.
+fn withLine(text: StringView, name: StringView, value: StringView) -> String {
+    let end: StringView = if (text.contains("\r\n")) "\r\n" else "\n";
+    var set: usize? = null;
+    var shown: usize? = null;
+    var at: usize = 0;
+    for (line in text.split("\n")) {
+        let bare = line.trim();
+        if (setsThis(bare, name)) { set = Some(at); }
+        if (shown.isNull() && bare.startsWith("#") && setsThis(bare[1..].trim(), name)) { shown = Some(at); }
+        at += 1;
+    }
+    var out = String.create();
+    let whole = text.length == 0 || text.endsWith("\n");
+    let last = if (whole) at - 1 else at;
+    at = 0;
+    for (line in text.split("\n")) {
+        if (at == last) { break; }
+        if (set == Some(at)) {
+            addLine(mut out, name, value, end);
+        } else {
+            out.append(line);
+            // The last one may have no end of its own.
+            out.append(if (at + 1 == last && !whole) end else "\n");
+            if (set.isNull() && shown == Some(at)) { addLine(mut out, name, value, end); }
+        }
+        at += 1;
+    }
+    if (set.isNull() && shown.isNull()) { addLine(mut out, name, value, end); }
+    return out;
+}
+
+fn setsThis(line: StringView, name: StringView) -> bool =>
+    match (line.splitOnce("=")) { Some(halves) => halves.left.trim() == name, null => false };
+
+fn addLine(out: borrow mut String, name: StringView, value: StringView, end: StringView) {
+    out.append(name);
+    out.append(" = ");
+    out.append(value);
+    out.append(end);
 }
 
 /// The usual configuration as a file.
@@ -327,8 +450,11 @@ public fn sample() -> String {
         # RexCee's configuration. `rexcee config check` says what is wrong in it, `rexcee config reload` has it read again.
         # A line that begins with # says nothing. These are the usual values.
 
-        # system, dark or light
+        # system, dark or light, or one that `rexcee themes` lists
         # theme = system
+        # The themes for a system that is dark, and for one that is light.
+        # dark-theme = RexCee Dark
+        # light-theme = RexCee Light
         # font-size = 13
         # sidebar = on
         # Whether what programs tell may become a notification while the window is in the background.
@@ -351,7 +477,7 @@ public fn sample() -> String {
         # key f5 = config-reload
         # key cmd-w = none
 
-        # Colours, for the dark theme and the light one. Those of the terminal have the numbers 0 to 15.
+        # Single colours, over those of the dark theme or the light one. Those of the terminal have the numbers 0 to 15.
 
         """,
     );

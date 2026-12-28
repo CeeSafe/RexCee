@@ -39,6 +39,6 @@ Every command can answer in JSON.
 - Unread and activity marks, notifications from programs, muting.
 - A quick terminal that slides in with a global key.
 - Undo for a closed block, window or session.
-- Light and dark themes, fonts, cursor looks; a configuration written as a program, reloaded without a restart.
+- Light and dark themes to choose from by name, fonts, cursor looks; a configuration written as a program, reloaded without a restart.
 - macOS: AppleScript, Shortcuts, Finder services, an address scheme, a menu in the Dock, updates.
 - Pairing with a phone by a code, and access through a private network.

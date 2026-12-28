@@ -29,6 +29,7 @@ struct Tile {
 enum Asking {
     Nothing,
     Command,
+    Theme,
     SessionName,
     WindowName,
     BlockName,
@@ -55,6 +56,8 @@ struct App {
     /// The theme's, which are the config's dark or light ones.
     colors: Colors;
     isDark: bool;
+    /// The list of themes was closed, so the look is to be set again.
+    looksAnew: bool;
     /// The configuration is to be read again.
     rereads: bool;
     state: State;
@@ -137,6 +140,7 @@ impl App {
         config: Config.usual(),
         colors: Colors.dark(),
         isDark: true,
+        looksAnew: false,
         rereads: false,
         state: State.create(),
         session: 0,
@@ -393,6 +397,7 @@ impl App {
 
     fn closeField(borrow mut this) {
         if (this.asking == Asking.Find) { this.endFind(); }
+        if (this.asking == Asking.Theme) { this.looksAnew = true; }
         this.asking = Asking.Nothing;
         // The terminal gets the keys back.
         this.keyed = 0;
@@ -450,6 +455,7 @@ impl App {
             "palette" => {
                 if (this.asking == Asking.Command) { this.closeField(); } else { this.openField(Asking.Command); }
             }
+            "themes" => { if (this.asking == Asking.Theme) { this.closeField(); } else { this.openThemes(); } }
             "window-new" => {
                 if (this.shownSession().isNull()) {
                     this.newSession();
@@ -579,10 +585,15 @@ impl App {
         match (this.config.look) {
             Look.Dark => { if (!ui.isDarkMode()) { ui.setDarkMode(true); } }
             Look.Light => { if (ui.isDarkMode()) { ui.setDarkMode(false); } }
-            Look.System => {}
+            // The system's look is told only as it changes, and a theme that was tried may have had the other.
+            Look.System => { if (this.looksAnew) { ui.setDarkMode(systemIsDark()); } }
         }
+        this.looksAnew = false;
         this.isDark = ui.isDarkMode();
         this.colors = if (this.isDark) this.config.dark else this.config.light;
+        // The chosen one of the list shows until another is chosen or the list is closed.
+        if (this.asking == Asking.Theme) { this.tryTheme(mut ui); }
+        ui.setPalette(controlsIn(this.colors));
     }
 }
 

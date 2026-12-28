@@ -114,8 +114,10 @@ is. `tray = off` in the configuration does without it.
 `rexcee config init` writes a file with all that can be set, each line a comment; `rexcee config path` says where it is:
 `~/.config/rexcee/config`, on Windows `%APPDATA%\RexCee\config`, or what `REXCEE_CONFIG` names.
 
-    # system, dark or light
-    theme = light
+    # system, dark or light, or a theme by its name
+    theme = system
+    dark-theme = Monokai
+    light-theme = Solarized Light
     font-size = 14
     shell = /bin/zsh
     key ctrl-shift-x = split-right
@@ -124,6 +126,16 @@ is. `tray = off` in the configuration does without it.
 
 `rexcee config check` tells what is wrong, with its line; `rexcee config reload` has the server and every window read it again. A
 wrong line is passed over, and the others count. `rexcee keys` lists the commands and their keys.
+
+### Themes
+
+"Choose Theme" among the window's commands lists them: the window shows each as Up and Down go through them, Return keeps one in the
+configuration file, Escape leaves all as it was. `rexcee themes` lists them too. `theme` names one that always shows; while it is
+`system`, `dark-theme` and `light-theme` are used by how the system looks. Single colours such as `dark.accent` go over any theme.
+
+Besides RexCee's own dark and light one there are Visual Studio Code's: Abyss, Dark 2026, Dark Modern, Dark+, Kimbie Dark, Monokai,
+Monokai Dimmed, Red, Solarized Dark, Tomorrow Night Blue and Dark High Contrast; Light 2026, Light Modern, Light+, Quiet Light,
+Solarized Light and Light High Contrast. The terminal has their colours too.
 
 For completion, `eval "$(rexcee completion zsh)"` in `~/.zshrc` after `compinit`, the same for bash, `rexcee completion fish | source`,
 and `rexcee completion powershell | Out-String | Invoke-Expression`.

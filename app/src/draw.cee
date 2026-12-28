@@ -470,6 +470,7 @@ impl App {
             Asking.SessionName => "Name of the session",
             Asking.WindowName => "Name of the window",
             Asking.BlockName => "Name of the block",
+            Asking.Theme => "Theme",
             _ => "What to do",
         };
         let before = this.fieldLength;
@@ -506,12 +507,13 @@ impl App {
                 if (ui.clicked(row.view()) || (entered && own == this.chosen)) { act = one.name; }
             }
         }
+        if (this.asking == Asking.Theme && this.listThemes(mut ui, entered)) { ui.requestFrame(); }
         ui.close();
         if (act.length > 0) {
             this.closeField();
             this.perform(act);
             ui.requestFrame();
-        } else if (entered && this.asking != Asking.Command) {
+        } else if (entered && this.asking != Asking.Command && this.asking != Asking.Theme) {
             this.giveName();
             ui.requestFrame();
         }

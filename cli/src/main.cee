@@ -213,6 +213,10 @@ fn commandLine() -> Result<Command, ArgError> {
     keyList.option(jsonOption())?;
     all.subcommand(keyList)?;
 
+    var themes = Command.create("themes", "List the themes; those that are used have a mark")?;
+    themes.option(jsonOption())?;
+    all.subcommand(themes)?;
+
     var completion = Command.create(
         "completion",
         "Print what has a shell complete rexcee's words, for its startup file",
@@ -646,6 +650,7 @@ fn isLocal(name: StringView) -> bool {
         "marks",
         "completion",
         "keys",
+        "themes",
         "hosts",
         "pipe",
         "cp",
@@ -685,6 +690,10 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         }
         "keys" => {
             printKeys(Config.load(), m.flag("json"));
+            return Ok(0);
+        }
+        "themes" => {
+            printThemes(Config.load(), m.flag("json"));
             return Ok(0);
         }
         "hosts" => {
@@ -1051,6 +1060,25 @@ fn printProblems(config: borrow Config, toOutput: bool) {
 }
 
 /// Every command with its keys, and those without one.
+fn printThemes(config: borrow Config, json: bool) {
+    var out = JsonValue.array();
+    for (one in allThemes()) {
+        let kind: StringView = if (one.isDark) "dark" else "light";
+        let isUsed = one.name == config.darkTheme.view() || one.name == config.lightTheme.view();
+        if (json) {
+            var each = JsonValue.object();
+            each.insert("name", JsonValue.string(one.name));
+            each.insert("kind", JsonValue.string(kind));
+            each.insert("used", JsonValue.fromBool(isUsed));
+            out.push(each);
+        } else {
+            let mark: StringView = if (isUsed) "*" else " ";
+            Console.writeLine($"{mark} {one.name:<22} {kind}");
+        }
+    }
+    if (json) { printJson(out); }
+}
+
 fn printKeys(config: borrow Config, json: bool) {
     let all = config.bindings(onMac());
     var out = JsonValue.array();
