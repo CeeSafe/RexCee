@@ -56,6 +56,24 @@ fn openWindow() -> StringView<static> {
     return if (startOf([program][..])) "" else failed;
 }
 
+/// Shows the form with the settings, which is the window's: in the one that is open, or in a new one.
+fn openSettings() -> StringView<static> {
+    // Then the window takes no commands but the user's own, and does not say so.
+    if (!Config.load().outsideCommands) {
+        let wrong = openWindow();
+        return if (wrong.length > 0) wrong else "Choose Settings in the window: it takes no commands from outside";
+    }
+    let has = haveDone("settings-general");
+    let wrong = openWindow();
+    if (has || wrong.length > 0) { return wrong; }
+    let until = Timer.now() + WINDOW_MS;
+    while (Timer.now() < until) {
+        Thread.sleep(100);
+        if (haveDone("settings-general")) { return ""; }
+    }
+    return "The window does not show its settings";
+}
+
 /// Opens the configuration in the system's editor for text, and makes it first if it is missing.
 fn editConfig() -> StringView<static> {
     let path = configPath() ?? { return "There is no folder for the configuration"; };

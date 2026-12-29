@@ -17,6 +17,7 @@ const OPEN: u32 = 10;
 const START: u32 = 11;
 const STOP: u32 = 12;
 const RESTART: u32 = 13;
+const SETTINGS: u32 = 19;
 const EDIT: u32 = 20;
 const RELOAD: u32 = 21;
 const LOGIN: u32 = 22;
@@ -69,7 +70,8 @@ fn entriesOf(look: borrow Look, detail: StringView, atLogin: bool) -> Vector<Ent
         out.push(item(RESTART, "Restart Server"));
     }
     out.push(item(0, ""));
-    out.push(item(EDIT, "Edit Configuration"));
+    out.push(item(SETTINGS, "Settings…"));
+    out.push(item(EDIT, "Edit Configuration File"));
     if (look.health == Health.Runs) { out.push(item(RELOAD, "Reload Configuration")); }
     out.push(
         Entry {
@@ -150,6 +152,7 @@ fn choose(id: u32) -> StringView<static> => match (id) {
     START => startServer(),
     STOP => if (mayEnd("Stop")) stopServer() else "",
     RESTART => if (mayEnd("Restart")) restartServer() else "",
+    SETTINGS => openSettings(),
     EDIT => editConfig(),
     RELOAD => reloadConfig(),
     LOGIN => startAtLogin(!startsAtLogin()),

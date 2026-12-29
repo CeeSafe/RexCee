@@ -23,6 +23,7 @@ fn onlyWhatCanBeDoneIsOffered() -> Result<void, TestFailure> {
     let runs = entriesOf(lookOf(Health.Runs, 1, 1, VERSION), "", false);
     Check.isTrue(!has(runs, START) && has(runs, STOP) && has(runs, RESTART) && has(runs, RELOAD), "runs")?;
     Check.isTrue(!has(runs, NEWER) && !has(runs, DETAIL), "nothing to tell")?;
+    Check.isTrue(has(runs, SETTINGS) && has(stopped, SETTINGS), "the settings always")?;
     let silent = entriesOf(lookOf(Health.Silent, 0, 0, ""), "why", false);
     Check.isTrue(has(silent, STOP) && !has(silent, RELOAD) && has(silent, DETAIL), "silent")?;
     return Check.isTrue(has(entriesOf(lookOf(Health.Runs, 0, 0, "0.1.0"), "", false), NEWER), "an older server");

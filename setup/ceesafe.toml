@@ -1,6 +1,6 @@
 [package]
 name = "rexcee_setup"
-version = "1.5.0"
+version = "1.5.1"
 kind = "executable"
 windowed = true
 out-of-memory = "panic"

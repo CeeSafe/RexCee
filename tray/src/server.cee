@@ -11,6 +11,8 @@ const LOOK_MS: u64 = 1000;
 const ANSWER_MS: u64 = 2000;
 /// How long it has to begin, or to end.
 const CHANGE_MS: u64 = 5000;
+/// How long a window that is opened has until it can be asked something.
+const WINDOW_MS: u64 = 10000;
 
 @derive(Equal)
 enum Health { Stopped, Runs, Silent }
@@ -35,8 +37,10 @@ fn connected() -> Link? {
 }
 
 /// Asks the server something. Null when it does not answer in time or refuses.
-fn ask(link: borrow mut Link, method: StringView) -> JsonValue? {
-    link.send(request(1, method, JsonValue.object()));
+fn ask(link: borrow mut Link, method: StringView) -> JsonValue? => askWith(mut link, method, JsonValue.object());
+
+fn askWith(link: borrow mut Link, method: StringView, params: JsonValue) -> JsonValue? {
+    link.send(request(1, method, params));
     var waits = Waits.create();
     let until = Timer.now() + ANSWER_MS;
     loop {
@@ -102,6 +106,14 @@ fn stopServer() -> StringView<static> {
     var link = connected() ?? { return ""; };
     let _ = ask(mut link, "server.stop");
     return if (waitUntil(false)) "" else "The server does not stop";
+}
+
+/// Has the window that was used last do one of its commands. False when there is no window.
+fn haveDone(name: StringView) -> bool {
+    var link = connected() ?? { return false; };
+    var params = JsonValue.object();
+    params.insert("name", JsonValue.string(name));
+    return askWith(mut link, "client.do", params).isSome();
 }
 
 fn reloadConfig() -> StringView<static> {

@@ -177,7 +177,7 @@ Who may type into a terminal has all your rights there; only `--watch` takes the
 ## The icon in the tray
 
 On Windows the window puts an icon into the tray, on a Mac into the menu bar. It stays when the window is closed. It shows whether the
-server runs and with how many sessions; its menu opens the window, starts, stops and restarts the server, edits and reloads the
+server runs and with how many sessions; its menu opens the window and its settings, starts, stops and restarts the server, edits and reloads the
 configuration, and has the icon and the server start at login. It asks before it ends sessions. "Quit This Icon" leaves the server as it
 is. `tray = off` in the configuration does without it.
 

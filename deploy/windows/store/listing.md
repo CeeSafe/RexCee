@@ -48,7 +48,7 @@ Free, in all markets, without a trial, for the public. A submission that passed 
 > - For other computers, ssh has to be set up on them, with a key.
 > - RexCee runs the shells you have, such as PowerShell and Command Prompt. It does not bring its own.
 
-**What's new in this version** (up to 1500), for 1.5.0. It has what 1.4.0 brought too, which the Store did not have. Leave it empty while no version was published.
+**What's new in this version** (up to 1500), for 1.5.1. It has what 1.4.0 brought too, which the Store did not have. Leave it empty while no version was published.
 
 > - Terminals of another computer beside those of this one. They go on when the connection drops, and connect again
 > - A list of files beside a terminal, which shows text, tables, JSON, pictures and what is in archives
