@@ -11,6 +11,9 @@ const FILES: [StringView<static>; 4] = ["rexcee.exe", "rexcee_app.exe", "rexcee_
 const PROGRAM_KEY: StringView<static> = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\RexCee";
 /// Where the icon in the tray has itself started at login.
 const RUN_KEY: StringView<static> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+/// Has the system open addresses that begin with rexcee:// with RexCee.
+const SCHEME_KEY: StringView<static> = "Software\\Classes\\rexcee";
+const SCHEME_COMMAND: StringView<static> = "Software\\Classes\\rexcee\\shell\\open\\command";
 const ENVIRONMENT_KEY: StringView<static> = "Environment";
 const HOME: StringView<static> = "https://github.com/CeeSafe/RexCee";
 /// What the packer gave them for numbers.
@@ -89,6 +92,19 @@ fn installedAt() -> String => match (settingOf(PROGRAM_KEY, "InstallLocation")) 
     _ => String.create(),
 };
 
+/// The page that an address is on has no say in more than what stands for %1: `rexcee_app` looks at one argument alone.
+fn takeScheme(program: StringView) -> bool => setSetting(SCHEME_KEY, "", "URL:RexCee", false) &&
+    setSetting(SCHEME_KEY, "URL Protocol", "", false) &&
+    setSetting(SCHEME_COMMAND, "", String.format($"\"{program}\" --address \"%1\"").view(), false);
+
+/// Leaves the addresses to nobody, if they are ours.
+fn leaveScheme(folder: StringView) {
+    if (settingOf(SCHEME_COMMAND, "") is Setting.Text(line, _)) {
+        let own = String.format($"\"{folder}\\rexcee_app.exe\"");
+        if (line.view().startsWith(own.view())) { removeSettings(SCHEME_KEY); }
+    }
+}
+
 /// What the user is told after it, or "".
 fn install(folder: StringView) -> Result<String, String> {
     let damaged = String.from("this installer carries no programs; fetch it again");
@@ -118,6 +134,9 @@ fn install(folder: StringView) -> Result<String, String> {
     let home = Environment.variable("USERPROFILE") ?? "";
     if (!makeShortcut(shortcutPath()?.view(), program.view(), home, "Terminals that stay")) {
         told.append("The Start menu has no entry: that could not be made.\n\n");
+    }
+    if (!takeScheme(program.view())) {
+        told.append("rexcee:// addresses will open nothing: the registry cannot be written.\n\n");
     }
     if (!changePath(folder, true)) {
         told.append("Your Path could not be changed, so terminals do not find the command rexcee.\n\n");
@@ -201,6 +220,7 @@ fn uninstall(folder: StringView) -> Result<String, String> {
     if (!changePath(folder, false)) { told.append("Your Path could not be changed and still names its folder.\n\n"); }
     let shortcut = shortcutPath()?;
     if (isThere(shortcut.view())) { let _ = File.remove(shortcut.view()); }
+    leaveScheme(folder);
     removeSetting(RUN_KEY, "RexCee");
     // What `rexcee server install` made.
     removeSetting(RUN_KEY, "RexCee Server");

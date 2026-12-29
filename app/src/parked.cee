@@ -206,6 +206,7 @@ impl App {
             "limit" => { this.parked[p].onlyWatches = true; }
             // Only this computer operates the window.
             "config" => { if (isHome) { this.rereads = true; } }
+            "visit" => { if (isHome) { this.visits = String.from(textAt(message, "address")); } }
             "do" => { if (isHome) { asked.push(String.from(textAt(message, "name"))); } }
             _ => {}
         }

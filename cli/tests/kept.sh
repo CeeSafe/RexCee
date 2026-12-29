@@ -10,7 +10,7 @@ has() { case "$3" in *"$2"*) echo "ok   $1";; *) echo "FAIL $1: no '$2' in '$3'"
 lacks() { case "$3" in *"$2"*) echo "FAIL $1: '$2' in '$3'"; failed=1;; *) echo "ok   $1";; esac; }
 pid() { "$bin" server status | sed 's/.*"process":\([0-9]*\).*/\1/'; }
 gone() { i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; echo $((i < 50)); }
-mode() { stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"; }
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 mkdir "$dir/place"
 "$bin" new -n work -c "$dir/place" >/dev/null

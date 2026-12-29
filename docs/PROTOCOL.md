@@ -34,6 +34,7 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | client.list | all | the clients that gave commands, or all: client, session, commands, shows (blocks), idle (seconds since it was used), limited, asks (it is the one that asks) |
 | client.do | name, client | that client, else the one used last, is told to do it |
 | client.do, with the name of one of the user's own commands | args, block | as script.run; no window is needed |
+| client.visit | address, client | the window chosen in the same way shows what a `rexcee://` address names |
 | client.open | address, client | that window, else the one used last, is told to open an address or a file's whole path. For another computer it opens addresses alone, `http`, `https` and `mailto`, and asks its user first |
 | client.limit | | from now on this connection may only watch, for as long as it lasts |
 | script.run | text (the steps, docs/CONFIGURATION.md), name, line (of the first step, for mistakes), values, args, block | at its end: said (a list), result |

@@ -31,6 +31,12 @@
             <desktop:ExecutionAlias Alias="rexcee.exe" />
           </uap3:AppExecutionAlias>
         </uap3:Extension>
+        <!-- Addresses that show a session, window or block. -->
+        <uap3:Extension Category="windows.protocol">
+          <uap3:Protocol Name="rexcee" Parameters="--address &quot;%1&quot;">
+            <uap:DisplayName>RexCee</uap:DisplayName>
+          </uap3:Protocol>
+        </uap3:Extension>
         <!-- The icon in the tray, and with it the server. Off until the user wants it. -->
         <desktop:Extension Category="windows.startupTask" Executable="rexcee_tray.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="RexCeeTray" Enabled="false" DisplayName="RexCee" />

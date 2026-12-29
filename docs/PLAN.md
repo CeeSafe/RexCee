@@ -86,7 +86,8 @@ AppleScript and Shortcuts need more Objective-C classes than Finder's service, w
 - RexCee-Setup.exe is not signed: a downloaded one is stopped by SmartScreen until the user says otherwise. It is for x86-64 alone.
   The package for the Microsoft Store (deploy/windows) was tried on one computer and passed Microsoft's kit, but was not handed in.
   Its start at login, and what an update does to a server that runs, were not tried.
-- On Windows `rexcee://` addresses open nothing.
+- On Windows the installer has the system open `rexcee://` addresses with RexCee. That part of it was never run; the program with such an
+  address was.
 - The icon in the tray looks at this computer's server alone, not at hosts. It starts with the window, or at login once "Start at Login" is
   chosen; that was tried up to what it writes, not with a login. On the Mac that is an entry apart from `rexcee server install`.
   While its question is open the icon does nothing else. A quiet update on Windows leaves the old icon running until it is ended.
@@ -101,8 +102,8 @@ AppleScript and Shortcuts need more Objective-C classes than Finder's service, w
 - RexCee.app was tried on a real screen by a script: the global key, typing, menus, closing, reopening, addresses. Nobody has worked
   in it for a day yet, on Windows only its start and its first terminal were seen on a real screen, and on Linux it had
   an X server without a screen.
-- On Linux the window needs X11 (`libX11`); under Wayland it should come by way of XWayland, which was not tried. There is no package, so
-  no entry among the desktop's programs and no `rexcee://` addresses.
+- On Linux the window needs X11 (`libX11`); under Wayland it should come by way of XWayland, which was not tried. There is no package;
+  `rexcee desktop install` makes the entry among the desktop's programs, which was tried with GNOME's `gio` and no whole desktop.
 - Where systemd is set to end what a login started (`KillUserProcesses=yes`), a server started over ssh ends with it. Ubuntu is not.
 
 ## How it is checked

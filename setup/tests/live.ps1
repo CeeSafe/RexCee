@@ -27,6 +27,7 @@ Is 'the command runs' 0 $(& $rexcee --version | Out-Null; $LASTEXITCODE)
 Is 'the Start menu has it' "$dir\rexcee_app.exe" (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
 Is 'so has the Path' 1 @((UserPath).Split(';') | Where-Object { $_ -eq $dir }).Count
 Is 'the list of programs' $dir (Get-ItemProperty $list).InstallLocation
+Is 'addresses open with it' "`"$dir\rexcee_app.exe`" --address `"%1`"" (Get-Item 'HKCU:\Software\Classes\rexcee\shell\open\command').GetValue('')
 & $rexcee new -n stays | Out-Null
 $server = (& $rexcee server status | ConvertFrom-Json).process
 Is 'it updates while a server runs' 0 (Run $setup '--quiet')
@@ -42,6 +43,7 @@ Is 'only the file of another is left' 'notes.txt' ((Get-ChildItem $dir).Name -jo
 Remove-Item -Recurse $dir
 Is 'the Path is as before' $before.TrimEnd(';') (UserPath).TrimEnd(';')
 Is 'the Start menu is without it' False (Test-Path $link)
+Is 'and addresses open nothing' False (Test-Path 'HKCU:\Software\Classes\rexcee')
 Is 'and the list' False (Test-Path $list)
 Start-Sleep 5
 Is 'the uninstaller removed itself' 0 @(Get-ChildItem "$env:TEMP\rexcee uninstall *.exe").Count

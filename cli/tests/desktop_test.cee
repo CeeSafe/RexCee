@@ -1,0 +1,12 @@
+// The entry of a Linux desktop.
+
+@test
+fn anEntryHasTheProgramInQuotes() -> Result<void, TestFailure> {
+    Check.equalText("\"/home/jürgen/my apps/rexcee_app\"", execPath("/home/jürgen/my apps/rexcee_app").view())?;
+    // A dollar sign needs one backslash for the quotes, which is two in the file; a percent sign is doubled.
+    Check.equalText("\"/a\\\\$b/100%%\"", execPath("/a$b/100%").view())?;
+    Check.equalText("\"/a\\\\\\\\b\"", execPath("/a\\b").view())?;
+    let entry = entryFor("/opt/rexcee_app");
+    Check.isTrue(entry.view().contains("\nExec=\"/opt/rexcee_app\" --address %u\n"), "the line that starts it")?;
+    return Check.isTrue(entry.view().contains("\nMimeType=x-scheme-handler/rexcee;\n"), "its addresses");
+}

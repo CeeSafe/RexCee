@@ -361,6 +361,13 @@ fn commandLine() -> Result<Command, ArgError> {
     taking.option(named("theme", "NAME", "Make a theme of this name of its colours, and take over nothing else"))?;
     all.subcommand(taking)?;
 
+    var desktop = Command.create(
+        "desktop",
+        "On Linux: RexCee in the desktop's list of programs, and for rexcee:// addresses",
+    )?;
+    desktop.argument(Arg.named("what").required().choices(["install", "uninstall"][..]))?;
+    all.subcommand(desktop)?;
+
     var updates = Command.create("updates", "Ask GitHub whether there is a newer RexCee")?;
     updates.option(flagOf("install", "On a Mac: put it in the place of this one"))?;
     updates.option(named("from", "FILE", "With --install: a disk image of RexCee that you have already"))?;
@@ -754,7 +761,7 @@ fn isLocal(name: StringView) -> bool {
         "forwards",
         "pair",
         "import",
-        "updates",
+        "desktop", "updates",
         "diagnose",
         "guide",
     ]) { if (one == name) { return true; } }
@@ -813,6 +820,14 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
                 Console.writeLine($"RexCee {latest} is there, this is {VERSION}: {RELEASES}");
             } else {
                 Console.writeLine($"RexCee {VERSION} is the latest");
+            }
+            return Ok(0);
+        }
+        "desktop" => {
+            if (m.value("what") == Some("install")) {
+                Console.writeLine(enterDesktop()?.view());
+            } else {
+                Console.writeLine(if (leaveDesktop()?) "It is gone" else "There was none");
             }
             return Ok(0);
         }

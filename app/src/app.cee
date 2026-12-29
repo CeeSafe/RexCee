@@ -151,10 +151,15 @@ struct App {
     isOver: bool;
     /// The window is to close.
     leaves: bool;
+    /// The last frame had more in it than there is room for: 1 draws the block with the keys alone, 2 none; until when.
+    sparse: u32;
+    sparseUntil: u64;
     /// The keys are others than the menus show.
     keysChanged: bool;
     /// What an address asked for, until the state is known.
     wanted: Place?;
+    /// An address that came while another computer shows.
+    visits: String;
     /// The folders of this computer that Finder wants opened.
     wantedFolders: Vector<String>;
     updates: Updates;
@@ -260,8 +265,11 @@ impl App {
         turnsQuick: false,
         isOver: false,
         leaves: false,
+        sparse: 0,
+        sparseUntil: 0,
         keysChanged: true,
         wanted: null,
+        visits: String.create(),
         wantedFolders: Vector<String>.create(),
         updates: Updates.none(),
         form: FormState.none(),
@@ -389,6 +397,11 @@ impl App {
             "do" => {
                 // Only this computer may operate the window. Another could have it show this one's shell while the user types.
                 if (this.mayDo(textAt(message, "name"))) { this.perform(textAt(message, "name")); }
+                return;
+            }
+            "visit" => {
+                // Another computer has nothing to say about what shows here.
+                if (this.host.length == 0) { this.visit(textAt(message, "address")); }
                 return;
             }
             "open" => {
@@ -796,6 +809,10 @@ impl WindowApp for App {
         }
         this.dress(mut ui);
         if (this.known) { if (this.wanted.take() is Some(place)) { this.goTo(place); } }
+        if (this.visits.length > 0) {
+            let address = replace(mut this.visits, String.create());
+            this.visit(address.view());
+        }
         this.openWantedFolder();
         this.hearUpdate();
     }

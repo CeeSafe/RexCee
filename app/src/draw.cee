@@ -519,6 +519,12 @@ impl App {
 
     fn drawTile(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster, i: usize, focused: bool) {
         let block = this.tiles[i].block;
+        if (this.sparse > (if (focused) 1 else 0)) {
+            ui.open(Style.column().w(Size.grow()).h(Size.grow()).items(Items.Center).justify(Justify.Center));
+            ui.label("Too much to show at once", look(13.0, this.colors.quiet));
+            ui.close();
+            return;
+        }
         // With the find bar open, a press on the terminal gives that the keys.
         if (focused && this.keyed != block && this.asking == Asking.Nothing) {
             this.keyed = block;

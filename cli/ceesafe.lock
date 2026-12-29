@@ -25,6 +25,10 @@ name = "rex_config"
 source = "path+../config"
 
 [[package]]
+name = "rex_icon"
+source = "path+../icon"
+
+[[package]]
 name = "rex_model"
 source = "path+../model"
 

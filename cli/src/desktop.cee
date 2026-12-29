@@ -1,0 +1,105 @@
+// RexCee among the programs of a Linux desktop: an entry with its icon, which also opens the addresses that begin with rexcee://. The
+// files are the user's own. On a Mac RexCee.app has that in itself, and on Windows the installer writes it.
+
+import rex_config;
+import rex_icon;
+import rex_wire;
+
+const ENTRY: StringView<static> = "io.github.ceesafe.rexcee.desktop";
+const ICON: StringView<static> = "io.github.ceesafe.rexcee";
+const SCHEME_TYPE: StringView<static> = "x-scheme-handler/rexcee";
+
+/// A path as the entry's `Exec` has it: in quotes, with the characters escaped that mean something there, once for the quotes and
+/// once more for the file.
+fn execPath(path: StringView) -> String {
+    var out = Vector<u8>.create();
+    out.push('"');
+    for (b in path.bytes()) {
+        if (b == '"' || b == '`' || b == '$') { out.extend("\\\\".bytes()); }
+        if (b == '\\') { out.extend("\\\\\\".bytes()); }
+        if (b == '%') { out.push('%'); }
+        out.push(b);
+    }
+    out.push('"');
+    return String.from(StringView.fromUtf8(out[..]) ?? "");
+}
+
+fn entryFor(program: StringView) -> String {
+    let exec = execPath(program);
+    return String.format(
+        $"[Desktop Entry]\nType=Application\nName=RexCee\nComment=Terminals that stay\nExec={exec} --address %u\nIcon={ICON}\nTerminal=false\nCategories=System;TerminalEmulator;\nMimeType={SCHEME_TYPE};\n",
+    );
+}
+
+fn dataFolder() -> Result<String, String> {
+    let given = Environment.variable("XDG_DATA_HOME") ?? "";
+    // One that is no whole path does not count.
+    if (given.startsWith("/")) { return Ok(String.from(given)); }
+    let home = homeFolder()?;
+    return Ok(String.format($"{home}/.local/share"));
+}
+
+fn entryPath() -> Result<String, String> {
+    let data = dataFolder()?;
+    return Ok(String.format($"{data}/applications/{ENTRY}"));
+}
+
+fn iconPath() -> Result<String, String> {
+    let data = dataFolder()?;
+    return Ok(String.format($"{data}/icons/hicolor/256x256/apps/{ICON}.png"));
+}
+
+fn ran(program: StringView, words: Slice<StringView>) -> bool {
+    var all = Vector<StringView>.create();
+    for (word in words) { all.push(word); }
+    let Ok(done) = Process.capture(program, all, null) else { return false; };
+    return done.status == 0;
+}
+
+fn onlyLinux() -> Result<void, String> {
+    if (onMac()) { return Err(String.from("RexCee.app has this in itself")); }
+    if (onWindows()) { return Err(String.from("on Windows the installer does this")); }
+    return Ok();
+}
+
+fn putFile(path: StringView, bytes: Slice<u8>) -> Result<void, String> {
+    makeFolders(path);
+    var file = File.create(path).ok() ?? { return Err(String.format($"{path} cannot be written")); };
+    return if (file.write(bytes).isOk()) Ok() else Err(String.format($"{path} cannot be written"));
+}
+
+/// Makes the entry. What the user is told.
+fn enterDesktop() -> Result<String, String> {
+    onlyLinux()?;
+    let own = Process.executable().ok() ?? { return Err(String.from("this program's place is not known")); };
+    let folder = own.view()[..own.view().lastIndexOf("/") ?? 0];
+    let program = String.format($"{folder}/rexcee_app");
+    if (!isThere(program.view())) { return Err(String.format($"{program} is not there: it belongs beside rexcee")); }
+    for (b in program.view().bytes()) {
+        // GNOME looks for the program before it reads a doubled percent sign as one.
+        if (b < 0x20 || b == '%') { return Err(String.from("the folder's name cannot be written into an entry")); }
+    }
+    let entry = entryPath()?;
+    putFile(iconPath()?.view(), pngOf(drawIcon(256)[..], 256)[..])?;
+    putFile(entry.view(), entryFor(program.view()).view().bytes())?;
+    // Desktops look for themselves too; these only make it sooner.
+    let data = dataFolder()?;
+    let _ = ran("update-desktop-database", [String.format($"{data}/applications").view()][..]);
+    let opens = ran("xdg-mime", ["default", ENTRY, SCHEME_TYPE][..]);
+    return Ok(if (opens) entry else String.format(
+        $"{entry}\nxdg-mime did not take it, so rexcee:// addresses may open nothing",
+    ));
+}
+
+/// Takes the entry away. False when there was none.
+fn leaveDesktop() -> Result<bool, String> {
+    onlyLinux()?;
+    let entry = entryPath()?;
+    let icon = iconPath()?;
+    if (isThere(icon.view())) { let _ = File.remove(icon.view()); }
+    if (!isThere(entry.view())) { return Ok(false); }
+    if (File.remove(entry.view()).isErr()) { return Err(String.format($"{entry} cannot be removed")); }
+    let data = dataFolder()?;
+    let _ = ran("update-desktop-database", [String.format($"{data}/applications").view()][..]);
+    return Ok(true);
+}

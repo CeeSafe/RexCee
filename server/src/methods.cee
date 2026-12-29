@@ -264,7 +264,10 @@ impl Server {
                 if (this.rules.deedWrong(textAt(params, "name")) is Some(why)) { return Answer.Refused(why); }
                 return this.haveDone(textAt(params, "name"), numberAt(params, "client"));
             }
-            "client.open" => { return this.haveOpened(textAt(params, "address"), numberAt(params, "client")); }
+            "client.open" => { return this.haveOpened("open", textAt(params, "address"), numberAt(params, "client")); }
+            "client.visit" => {
+                return this.haveOpened("visit", textAt(params, "address"), numberAt(params, "client"));
+            }
             "window.wait" => {
                 let window = numberAt(params, "window") ?? 0;
                 if (this.state.windowAt(window).isNull()) { return refused("no such window"); }
@@ -693,8 +696,8 @@ impl Server {
         return Answer.Later;
     }
 
-    /// Has the window that was used last open an address or a file; that decides whether to ask its user.
-    fn haveOpened(borrow mut this, address: StringView, wanted: u64?) -> Answer {
+    /// Has the window that was used last open an address or a file, or show one of ours; that decides whether to ask its user.
+    fn haveOpened(borrow mut this, event: StringView, address: StringView, wanted: u64?) -> Answer {
         if (address.length == 0) { return refused("what is to be opened?"); }
         var best: usize? = null;
         for (c in 0..this.clients.length) {
@@ -704,7 +707,7 @@ impl Server {
         }
         let c = best ?? { return refused("no window is open"); };
         var out = JsonValue.object();
-        out.insert("event", JsonValue.string("open"));
+        out.insert("event", JsonValue.string(event));
         out.insert("address", JsonValue.string(address));
         this.clients[c].link.send(out);
         return done();

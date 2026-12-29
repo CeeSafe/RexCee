@@ -78,13 +78,21 @@ Tests: `ceesafec test` in each folder, and `cli/tests/live.sh` for a real server
 first. "Show Session in Another RexCee Window" and "Move Window to Another RexCee Window" take what is there along. Closing such a
 window ends nothing: its session stays. It closes by itself when its session ends. RexCee runs until the last window is closed.
 
+## Addresses
+
+`rexcee://session/NAME`, `rexcee://window/w3`, `rexcee://block/b1` and `rexcee://quick` show what they name, in the window that is open
+or else in a new one. They run, type and close nothing, since any web page can have one opened. RexCee.app and the installer for Windows
+have the system open them with RexCee. On Linux this does it, and puts RexCee among the desktop's programs:
+
+```sh
+rexcee desktop install      # `uninstall` takes it away again
+```
+
 ## On a Mac
 
 - **Quick terminal.** `quick-key = ctrl-alt-space` in the configuration names a key that shows and hides a terminal at the top of the
   screen from any program. Its session is called `Quick`. While there is such a key, closing the main window leaves RexCee running; ⌘Q
   quits it. Without a key, and on other systems, `rexcee do quick` and the command "Show or Hide Quick Terminal" do the same.
-- **Addresses.** `rexcee://session/NAME`, `rexcee://window/w3`, `rexcee://block/b1` and `rexcee://quick` show what they name. They run,
-  type and close nothing, since any web page can have one opened.
 - **At login.** `rexcee server install` has the server start then, `rexcee server uninstall` no longer. Neither touches the server that
   runs. The command line is in the bundle: `RexCee.app/Contents/MacOS/rexcee`. Move the app before you install, not after.
 

@@ -12,6 +12,10 @@ const WIDTH: u32 = 1100;
 const HEIGHT: u32 = 720;
 /// How much of the screen's height the quick terminal has.
 const QUICK_PART: f32 = 0.45;
+/// How long fewer blocks are drawn after a frame that was too much.
+const SPARSE_MS: u64 = 2000;
+/// How many elements a frame may have in the quick terminal and in the windows beside the main one. Each takes 3 KiB from the start.
+const FEWER_ELEMENTS: usize = 12288;
 /// How often the thread that listens to the system looks whether it is to end.
 const SYSTEM_MS: i32 = 1000;
 
@@ -60,10 +64,19 @@ fn frameOf<region r>(
     raster: borrow mut Raster,
     tools: borrow mut Tools,
 ) -> bool {
+    if (app.sparse > 0 && Timer.now() >= app.sparseUntil) { app.sparse = 0; }
     app.update(mut pane.ui);
     pane.begin(mut window);
     app.frame(mut pane.ui, raster);
-    if (!pane.end(mut window, raster)) { return false; }
+    if (!pane.end(mut window, raster)) {
+        // Programs can write a colour of its own into every cell of many blocks. The next frame has less in it.
+        if (app.sparse == 2) { return false; }
+        app.sparse += 1;
+        app.sparseUntil = Timer.now() + SPARSE_MS;
+        pane.platform.endFrame();
+        pane.ui.requestFrame();
+        return true;
+    }
     if (shows) {
         if (tools.styles.supplyFrame(mut raster, pane.ui) + tools.fonts.supplyFrame(mut raster, pane.ui) > 0) {
             // The same commands draw other glyphs now.
@@ -124,13 +137,14 @@ fn runWindows() -> i32 {
     let capacity = rasterCapacityFor(window);
     let pixels = capacity.width * capacity.height;
     // Memory that is not used is not taken from the machine.
-    var storage = zeros(Pane.bytes(room.elements, room.commands, pixels) * (2 + MOST_OTHERS) + capacity.restBytes());
+    var storage = zeros(Pane.bytes(room.elements, room.commands, pixels) +
+        Pane.bytes(FEWER_ELEMENTS, room.commands, pixels) * (1 + MOST_OTHERS) + capacity.restBytes());
     let memory = FixedBufferAllocator.over(mut storage.viewMut());
     var rasterStorage = RasterStorage.create(capacity);
     let Ok(var pane) = Pane.create(memory, 1, room.elements, room.commands, pixels, window.size()) else {
         return cannot("there is not enough memory");
     };
-    let Ok(var quickPane) = Pane.create(memory, 2, room.elements, room.commands, pixels, window.size()) else {
+    let Ok(var quickPane) = Pane.create(memory, 2, FEWER_ELEMENTS, room.commands, pixels, window.size()) else {
         return cannot("there is not enough memory");
     };
     let Ok(var raster) = Raster.over(memory, capacity, rasterStorage.buffers()) else {
@@ -163,6 +177,7 @@ fn runWindows() -> i32 {
     app.start(mut pane.ui, mut window, mut raster);
     if (wrongFont is Some(why)) { app.say(why.view()); }
     if (app.config.tray) { startTray(); }
+    if (givenAddress() is Some(address)) { app.visit(address); }
     var drops = Drops.create();
     var caught = String.create();
     let menus = appMenu();

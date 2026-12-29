@@ -284,3 +284,20 @@ that the caret of a copy mode on an empty line, or a selected empty line, shows 
 
 Wanted: a caret that the view's owner may set, or a place's line break shown as one cell.
 Instead: the caret of RexCee's copy mode is out of sight on empty lines.
+
+## 33. A pane takes all of its memory at the start
+
+`Pane.create` writes to the whole room of its `Ui`, 3 KiB for each element that a frame may ever have, and to a copy of the largest frame
+(`framePixels`, 2880 x 1800). With RexCee's 24576 elements a window took about 100 MB before it showed anything. The room cannot be
+given back when a window closes, since a `FixedBufferAllocator` frees nothing.
+
+Wanted: a `Ui` that touches its room only as frames need it, and `framePixels` that grow.
+Instead: the windows beside the first have half the elements, and a window's place is used again by the next.
+
+## 34. A frame with too many elements ends the app
+
+`Ui.endFrame` fails when a frame has more elements than its capacity, and `Pane.end` is then false, which `runApp` takes for the end. The
+terminal draws up to 5000 elements each, so that some full ones with a colour in every cell are enough.
+
+Wanted: a frame that leaves out what does not fit, and says so.
+Instead: RexCee's loop goes on, and draws the block with the keys alone for two seconds.

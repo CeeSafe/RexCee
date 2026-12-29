@@ -32,7 +32,7 @@ A third comparison, after 1.3.0, found these. They compare lists, not how each t
 |---|---|---|
 | 29 | **Several windows.** More than one window of the app; a session or a window that goes to another one | done; tried with windows that a script plays, not yet on a real screen. Which were open is not kept |
 | 30 | **Programs that start again.** A program tells the command that brings it back after the server was restarted; the user allows it | done: `rexcee resume`. It waits at the prompt, unless the user wants it run |
-| 31 | **Addresses and entries.** `rexcee://` on Windows and Linux, and an entry among Linux's programs | |
+| 31 | **Addresses and entries.** `rexcee://` on Windows and Linux, and an entry among Linux's programs | done; the installer's part for Windows was not run |
 | 32 | **Smaller things.** Folders used lately, a chosen socket of the ssh agent, colour and strength of the active block's edge, block headers and a toolbar that hide, icons of windows | |
 | 33 | **Command line.** A terminal type of RexCee's own for other computers, names for connected windows, blocks without a window, a channel for updates | |
 

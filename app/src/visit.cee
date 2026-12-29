@@ -1,0 +1,64 @@
+// An address that the system opens with this program, on Windows and Linux: `rexcee_app --address rexcee://…`. A window that is open
+// shows it, else this one. On a Mac the system tells the program that runs (own.cee and mac.cee in wire).
+
+import json;
+import rex_config;
+import rex_model;
+import rex_wire;
+
+/// How long the server may take to pass it on.
+const VISIT_MS: u64 = 3000;
+
+/// The address among the program's arguments. Only the one behind `--address` counts, whatever else a page put into it.
+fn givenAddress() -> StringView<static>? {
+    if (Process.argument(1) != Some("--address")) { return null; }
+    return Process.argument(2);
+}
+
+/// Has the window that was used last show it. False when there is none.
+fn passOn(address: StringView) -> bool {
+    let path = socketPath() ?? { return false; };
+    let Ok(fd) = connectTo(path.view()) else { return false; };
+    var link = Link.over(fd);
+    var params = JsonValue.object();
+    params.insert("address", JsonValue.string(address));
+    link.send(request(1, "client.visit", params));
+    var waits = Waits.create();
+    let end = Timer.now() + VISIT_MS;
+    while (Timer.now() < end && !link.broken) {
+        link.flush();
+        waits.clear();
+        waits.add(link.fd, true, link.waiting() > 0);
+        waits.wait(100);
+        link.fill();
+        while (link.next() is Some(frame)) {
+            if (frame.kind != FrameKind.Message) { continue; }
+            let Ok(answer) = Json.parse(frame.bytes[..]) else { continue; };
+            if (numberAt(answer, "id") == Some(1)) { return answer.get("error").isNull(); }
+        }
+    }
+    return false;
+}
+
+/// Whether another window shows what this program was started for, so that it need not open.
+fn isShownElsewhere() -> bool {
+    let address = givenAddress() ?? { return false; };
+    if (placeOf(address).isNull() || !passOn(address)) { return false; }
+    // The user clicked, so this program may bring a window to the front, which the other may not do for itself.
+    if (onWindows()) { if (Process.executable() is Ok(own)) { let _ = frontWindowOf(own.view(), "RexCee"); } }
+    return true;
+}
+
+impl App {
+    /// An address that another program was started with.
+    fn visit(borrow mut this, address: StringView) {
+        this.wanted = placeOf(address);
+        if (this.wanted.isNull()) {
+            this.say("The address is none that RexCee knows");
+            return;
+        }
+        // Addresses are of this computer's sessions.
+        if (this.wanted is Some(Place.Quick)) { return; }
+        this.showHost("");
+    }
+}
