@@ -39,6 +39,8 @@ Those who show a block get `{"event": "clipboard", "block", "text"}` when its pr
 | client.do, with the name of one of the user's own commands | args, block | as script.run; no window is needed |
 | client.visit | address, client | the window chosen in the same way shows what a `rexcee://` address names |
 | client.open | address, client | that window, else the one used last, is told to open an address or a file's whole path. For another computer it opens addresses alone, `http`, `https` and `mailto`, and asks its user first |
+| client.ask | title, hint (what an empty field says), value (what is in it to begin with), items, several, other, for (milliseconds; 5 minutes if not given, an hour at most), block, client | once the user said something: `answer`, a text, or a list with several; `typed` when it is none of the items. Without an answer `why` is dismissed, late or closed. Items are texts, where tabs part what is answered, a title and what stands beside it, or objects with id, title, detail and marked. The window that asks is chosen as for client.do |
+| client.answer | question, answer, typed | for windows that gave `asks` to client.show. They get `{"event": "ask", "question", …}`, answer with this, and get `{"event": "unask", "question"}` when nobody waits any longer |
 | client.limit | | from now on this connection may only watch, for as long as it lasts |
 | script.run | text (the steps, docs/CONFIGURATION.md), name, line (of the first step, for mistakes), values, args, block | at its end: said (a list), result |
 | event.watch | | from now on `{"event": "happened", "what"}` for each thing that happens |

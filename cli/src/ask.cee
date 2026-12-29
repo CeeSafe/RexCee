@@ -1,0 +1,48 @@
+// `rexcee ask`: a question for the user of the window, from a script.
+
+import args;
+import json;
+import rex_model;
+import rex_wire;
+
+/// The lines of the input that have something in them.
+fn linesRead() -> Vector<String> {
+    var out = Vector<String>.create();
+    loop {
+        var line = String.create();
+        let Ok(true) = Console.readLine(mut line) else { return out; };
+        let bare = if (line.view().endsWith("\r")) line.view()[..line.length - 1] else line.view();
+        if (bare.trim().length > 0) { out.push(String.from(bare)); }
+    }
+}
+
+/// Prints the answer. 1 when the user did not want to say, and 124 when they said nothing in time.
+fn askUser(server: borrow mut Caller, m: borrow Matches) -> Result<i32, String> {
+    var params = JsonValue.object();
+    for (key in ["title", "value", "hint"]) {
+        if (m.value(key) is Some(given)) { params.insert(key, JsonValue.string(given)); }
+    }
+    let Ok(words) = m.values("items") else { return Err(text("not enough memory")); };
+    var items = JsonValue.array();
+    if (words.length == 1 && words[0] == "-") {
+        for (line in linesRead()[..]) { items.push(JsonValue.string(line.view())); }
+    } else {
+        for (word in words[..]) { items.push(JsonValue.string(word)); }
+    }
+    if (words.length > 0) { params.insert("items", items); }
+    for (key in ["several", "other"]) { if (m.flag(key)) { params.insert(key, JsonValue.fromBool(true)); } }
+    putTime(m, "for", mut params)?;
+    putClient(mut server, m, mut params)?;
+    let own = Environment.variable("REXCEE_BLOCK") ?? "";
+    if (own.parseInt<u64>() is Some(block)) { params.insert("block", JsonValue.fromU64(block)); }
+    let said = server.call("client.ask", params)?;
+    if (m.flag("json")) { printJson(said); }
+    let answer = said.get("answer") ?? { return Ok(if (textAt(said, "why") == "late") 124 else 1); };
+    if (m.flag("json")) { return Ok(0); }
+    if (answer.asArray() is Some(all)) {
+        for (i in 0..all.length) { Console.writeLine(all[i].asStr() ?? ""); }
+    } else {
+        Console.writeLine(answer.asStr() ?? "");
+    }
+    return Ok(0);
+}

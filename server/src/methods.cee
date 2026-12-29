@@ -253,6 +253,7 @@ impl Server {
                 if (this.clients[client].name.length == 0) {
                     this.clients[client].name = this.freeName(textAt(params, "name"));
                 }
+                if (flagAt(params, "asks")) { this.clients[client].asks = true; }
                 if (params.get("commands") is Some(given)) {
                     if (this.clients[client].commands.length == 0) {
                         this.happened.push(happeningOf("client-new", this.clients[client]));
@@ -317,6 +318,8 @@ impl Server {
                 if (this.rules.deedWrong(textAt(params, "name")) is Some(why)) { return Answer.Refused(why); }
                 return this.haveDone(textAt(params, "name"), numberAt(params, "client"));
             }
+            "client.ask" => { return this.askUser(client, request, params); }
+            "client.answer" => { return this.takeAnswer(client, params); }
             "client.open" => { return this.haveOpened("open", textAt(params, "address"), numberAt(params, "client")); }
             "client.visit" => {
                 return this.haveOpened("visit", textAt(params, "address"), numberAt(params, "client"));

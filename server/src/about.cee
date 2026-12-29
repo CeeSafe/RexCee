@@ -20,7 +20,7 @@ fn method<region r>(
 ) -> Method<r> =>
     Method { name: name, takes: takes, gives: gives, about: about };
 
-public const METHODS: usize = 69;
+public const METHODS: usize = 71;
 
 public fn allMethods() -> [Method<static>; METHODS] => [
     method(
@@ -56,7 +56,7 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     method("client.list", "all:yes?", "list", "The windows that are connected; with all every connection"),
     method(
         "client.show",
-        "session:number? commands:words? name:text?",
+        "session:number? commands:words? name:text? asks:yes?",
         "",
         "A window tells what its user has before them and what it can do",
     ),
@@ -66,6 +66,18 @@ public fn allMethods() -> [Method<static>; METHODS] => [
         "name:text client:number? args:words? block:number?",
         "",
         "Has a window, or a command of the configuration, do something",
+    ),
+    method(
+        "client.ask",
+        "title:text hint:text? value:text? items:list? several:yes? other:yes? for:milliseconds? block:number? client:number?",
+        "answer:any? typed:yes? why:text? late:yes?",
+        "Has a window ask its user for a text, or for one or several of a list",
+    ),
+    method(
+        "client.answer",
+        "question:number answer:any? typed:yes?",
+        "",
+        "A window tells what its user said; without an answer they did not want to",
     ),
     method("client.open", "address:text client:number?", "", "Has a window open an address or a file"),
     method("client.visit", "address:text client:number?", "", "Has a window show what a rexcee:// address names"),

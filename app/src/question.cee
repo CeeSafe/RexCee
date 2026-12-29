@@ -1,0 +1,234 @@
+// What a program asks the user, by `rexcee ask` or a command of the configuration: a text, or one or several of a list. It waits until
+// the user does nothing else in the window and has not just typed, so that no key meant for a terminal answers it.
+
+import ceeui;
+import json;
+import rex_model;
+
+/// How long after the last key of a terminal a question may take the keys.
+const CALM_MS: u64 = 800;
+
+struct Offer {
+    id: String;
+    title: String;
+    detail: String;
+    marked: bool;
+}
+
+struct Question {
+    /// The computer whose server asks; "" for this one.
+    host: String;
+    id: u64;
+    title: String;
+    hint: String;
+    value: String;
+    lists: bool;
+    items: Vector<Offer>;
+    several: bool;
+    other: bool;
+    /// The block whose program asks, or 0.
+    block: u64;
+    /// The user was told of it while elsewhere.
+    isTold: bool;
+}
+
+fn questionOf(host: StringView, message: borrow JsonValue) -> Question {
+    var items = Vector<Offer>.create();
+    let given = message.get("items");
+    if (given is Some(list)) {
+        if (list.asArray() is Some(all)) {
+            for (i in 0..all.length) {
+                items.push(Offer {
+                    id: String.from(textAt(all[i], "id")), title: String.from(textAt(all[i], "title")),
+                    detail: String.from(textAt(all[i], "detail")), marked: flagAt(all[i], "marked"),
+                });
+            }
+        }
+    }
+    return Question {
+        host: String.from(host), id: numberAt(message, "question") ?? 0,
+        title: String.from(textAt(message, "title")), hint: String.from(textAt(message, "hint")),
+        value: String.from(textAt(message, "value")), lists: given.isSome(), items: items,
+        several: flagAt(message, "several"), other: flagAt(message, "other"), block: numberAt(message, "block") ?? 0,
+        isTold: false,
+    };
+}
+
+/// The places of the items that have what was typed, in the order of the list.
+fn offersWith(items: Slice<Offer>, typed: StringView) -> Vector<usize> {
+    var out = Vector<usize>.create();
+    for (i in 0..items.length) {
+        if (typed.length == 0 || items[i].title.view().indexOfIgnoreAsciiCase(typed).isSome() ||
+            items[i].detail.view().indexOfIgnoreAsciiCase(typed).isSome()) { out.push(i); }
+    }
+    return out;
+}
+
+impl App {
+    fn takeQuestion(borrow mut this, host: StringView, message: borrow JsonValue) {
+        this.questions.push(questionOf(host, message));
+    }
+
+    /// Nobody waits for it any longer.
+    fn dropQuestion(borrow mut this, host: StringView, message: borrow JsonValue) {
+        let id = numberAt(message, "question") ?? 0;
+        for (i in 0..this.questions.length) {
+            if (this.questions[i].id != id || this.questions[i].host.view() != host) { continue; }
+            let _ = this.questions.remove(i);
+            if (i == 0 && this.asking == Asking.Question) { this.closeField(); }
+            return;
+        }
+    }
+
+    /// The server of that computer is gone, and its questions with it.
+    fn dropQuestionsOf(borrow mut this, host: StringView) {
+        var i: usize = 0;
+        while (i < this.questions.length) {
+            if (this.questions[i].host.view() != host) {
+                i += 1;
+                continue;
+            }
+            let _ = this.questions.remove(i);
+            if (i == 0 && this.asking == Asking.Question) { this.closeField(); }
+        }
+    }
+
+    /// Opens the question that came first, once the user has a hand free for it.
+    fn openQuestion(borrow mut this, ui: borrow mut Ui) {
+        if (this.questions.length == 0) { return; }
+        if (!this.questions[0].isTold && !this.hasKeys(ui)) {
+            this.questions[0].isTold = true;
+            let one = borrow this.questions[0];
+            this.news.push(News {
+                host: one.host.clone(), block: one.block, title: titleFrom(one.host.view(), "A question"),
+                text: one.title.clone(), doing: Doing.Nothing,
+            });
+        }
+        if (this.asking != Asking.Nothing) { return; }
+        let now = Timer.now();
+        if (now < this.typedAt + CALM_MS) {
+            ui.requestFrameAfter(round<f64>(this.typedAt + CALM_MS - now) / 1000.0);
+            return;
+        }
+        this.openField(Asking.Question);
+        let bytes = this.questions[0].value.view().bytes();
+        let count = bytes.length.min(this.field.length);
+        for (i in 0..count) { this.field[i] = bytes[i]; }
+        this.fieldLength = count;
+        this.fieldEdit = TextEdit.at(count);
+        ui.requestFrame();
+    }
+
+    /// Sends what the user said to the one who asked; null when they did not want to.
+    fn answerQuestion(borrow mut this, said: JsonValue?, typed: bool) {
+        this.closeField();
+        if (this.questions.length == 0) { return; }
+        let one = this.questions.remove(0);
+        var params = JsonValue.object();
+        params.insert("question", JsonValue.fromU64(one.id));
+        if (said is Some(value)) {
+            params.insert("answer", value);
+            if (typed) { params.insert("typed", JsonValue.fromBool(true)); }
+        }
+        if (one.host.view() == this.host.view()) {
+            this.line.ask("client.answer", params);
+            return;
+        }
+        for (p in 0..this.parked.length) {
+            if (this.parked[p].host.view() == one.host.view()) {
+                this.parked[p].line.ask("client.answer", params);
+                return;
+            }
+        }
+    }
+
+    /// What is asked, above the field; another computer's question says so.
+    fn drawQuestionTitle(borrow this, ui: borrow mut Ui) {
+        if (this.questions.length == 0) { return; }
+        let one = borrow this.questions[0];
+        ui.open(
+            Style.row().id("question-title").w(
+                Size.grow(),
+            ).px(10.0).py(6.0).justify(Justify.Between).items(Items.Center),
+        );
+        // In a box that takes what is left, so that a long one goes on in the next row.
+        ui.open(Style.column().w(Size.grow()));
+        ui.label(one.title.view(), TextStyle.of().size(14.0).color(this.colors.ink));
+        ui.close();
+        var from = one.host.clone();
+        if (from.length == 0 && this.host.length == 0) {
+            if (this.state.blockAt(one.block) is Some(b)) { from = String.from(this.blockTitle(b)); }
+        }
+        if (from.length > 0) { ui.label(String.format($"from {from}").view(), look(12.0, this.colors.quiet)); }
+        ui.close();
+    }
+
+    fn listOffers(borrow mut this, ui: borrow mut Ui, entered: bool) {
+        if (this.questions.length == 0) {
+            this.closeField();
+            return;
+        }
+        let typed = String.from(this.fieldText());
+        if (!this.questions[0].lists) {
+            if (entered) {
+                this.answerQuestion(Some(JsonValue.string(typed.view())), false);
+                ui.requestFrame();
+            }
+            return;
+        }
+        let c = this.colors;
+        let found = offersWith(this.questions[0].items[..], typed.view().trim());
+        let several = this.questions[0].several;
+        let own = this.questions[0].other && typed.view().trim().length > 0;
+        // Behind the items is a row that takes what is ticked, or what was typed.
+        let rows = found.length + (if (several || own) 1 else 0);
+        if (rows == 0) {
+            ui.label("Nothing is called that", look(13.0, c.quiet));
+            return;
+        }
+        this.chosen = this.chosen.min(rows - 1);
+        if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % rows; }
+        if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + rows - 1) % rows; }
+        var taken: usize? = if (entered) Some(this.chosen) else null;
+        let from = if (this.chosen >= MOST_ROWS) this.chosen + 1 - MOST_ROWS else 0;
+        for (row in from..found.length.min(from + MOST_ROWS)) {
+            let one = borrow this.questions[0].items[found[row]];
+            let name = String.format($"offer-{row}");
+            let title = if (!several) one.title.clone()
+                else String.format("{} {}", if (one.marked) "☑" else "☐", one.title.view());
+            if (choiceRow(mut ui, c, name.view(), title.view(), one.detail.view(), row == this.chosen)) {
+                taken = Some(row);
+            }
+        }
+        if (rows > found.length) {
+            var count: usize = 0;
+            for (one in this.questions[0].items[..]) { if (one.marked) { count += 1; } }
+            let title = if (several) String.format($"Take {count} of them") else String.format(
+                "Use “{}”",
+                typed.view().trim(),
+            );
+            let beside: StringView = if (several) "Return ticks, ↑ from the first comes here" else "";
+            if (choiceRow(mut ui, c, "offer-last", title.view(), beside, this.chosen == found.length)) {
+                taken = Some(found.length);
+            }
+        }
+        let row = taken ?? { return; };
+        ui.requestFrame();
+        if (row < found.length && several) {
+            let one = borrow mut this.questions[0].items[found[row]];
+            one.marked = !one.marked;
+            this.chosen = row;
+            // The click gave the keys away.
+            this.fieldFocus = true;
+        } else if (row < found.length) {
+            let id = this.questions[0].items[found[row]].id.clone();
+            this.answerQuestion(Some(JsonValue.string(id.view())), false);
+        } else if (several) {
+            var all = JsonValue.array();
+            for (one in this.questions[0].items[..]) { if (one.marked) { all.push(JsonValue.string(one.id.view())); } }
+            this.answerQuestion(Some(all), false);
+        } else {
+            this.answerQuestion(Some(JsonValue.string(typed.view())), true);
+        }
+    }
+}

@@ -80,6 +80,8 @@ struct Client {
     /// The session that a user has before them there, or 0; and what the client can do by name.
     session: u64;
     commands: Vector<String>;
+    /// It is a window that can ask its user something.
+    asks: bool;
     /// What it is called: by the computer where it runs, until the user names it.
     name: String;
     /// When its user last did something.
@@ -144,6 +146,8 @@ public struct Server {
     runners: Vector<Runner>;
     clients: Vector<Client>;
     waiters: Vector<Waiter>;
+    questions: Vector<Question>;
+    lastQuestion: u64;
     leaving: Vector<Leaving>;
     exits: Vector<Exit>;
     /// Of the configuration; "" for the user's own.
@@ -200,6 +204,8 @@ impl Server {
         runners: Vector<Runner>.create(),
         clients: Vector<Client>.create(),
         waiters: Vector<Waiter>.create(),
+        questions: Vector<Question>.create(),
+        lastQuestion: 0,
         leaving: Vector<Leaving>.create(),
         exits: Vector<Exit>.create(),
         shell: Config.load().shell,
@@ -321,6 +327,7 @@ impl Server {
         this.takeReports();
         // What a client closed just now, another may wait for.
         this.answerWaiters();
+        this.endQuestions();
         this.goOnRuns();
         this.react();
         this.tellState();
@@ -336,7 +343,7 @@ impl Server {
             this.clients.push(Client {
                 id: id, link: Link.over(fd), onlyWatches: false,
                 name: String.create(), watches: false, shows: Vector<u64>.create(), place: 0, stuck: 0,
-                session: 0, commands: Vector<String>.create(), used: 0, agent: String.create(), file: String.create(), sent: 0, hears: false,
+                session: 0, commands: Vector<String>.create(), asks: false, used: 0, agent: String.create(), file: String.create(), sent: 0, hears: false,
             });
         }
     }
@@ -537,6 +544,7 @@ impl Server {
     // ---- those that wait -------------------------------------------------------------------------------------------
 
     fn waitsForTime(borrow this) -> bool {
+        if (this.questions.length > 0) { return true; }
         for (i in 0..this.waiters.length) {
             if (this.waiters[i].until != 0 || this.waiters[i].what is Awaited.Quiet(_)) { return true; }
         }

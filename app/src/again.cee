@@ -57,6 +57,8 @@ impl App {
         this.lost = if (end.why.length > 0) end.why.clone() else String.from("The connection was ended there");
         this.known = false;
         this.awaited = 0;
+        let host = this.host.clone();
+        this.dropQuestionsOf(host.view());
         this.state = State.create();
         this.tiles.clear();
         this.keyed = 0;

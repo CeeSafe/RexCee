@@ -55,8 +55,22 @@ It is in the window's list of commands, a key can do it, and so can `rexcee do t
 | `return value` | ends it; `rexcee do` prints the value |
 
 A command can call what begins with `session.`, `window.` and `block.` but for `block.show`, `block.hide` and `block.size`; and `state.get`,
-`state.undo`, `client.do`, `client.open`, `client.list`, `folder.list`, `port.list` and `server.status`. A call that names no session, window or block
+`state.undo`, `client.do`, `client.ask`, `client.open`, `client.list`, `folder.list`, `port.list` and `server.status`. A call that names no session, window or block
 is for the one where the command began.
+
+A command can ask its user something, in the window, and go on with the answer:
+
+```
+command branch "New Branch…"
+  let made = call client.ask title: "New branch", value: "feature/"
+  if made.answer
+    call window.create command: ["git", "switch", "-c", made.answer], keep: true
+  end
+end
+```
+
+With `items: ["main", "next"]` there is a list to choose from, `several: true` takes any number of it, and `other: true` also a text that is not in it. `answer`
+is null when the user pressed Escape, said nothing for 5 minutes, or closed the window.
 
 `rexcee do ./steps`, with a `/` in it, runs a file that has the steps alone; `rexcee do -` those from its input, and `rexcee do -e 'step' 'step'`
 its words. `rexcee do tests branch=main n=2` hands values on: `args.branch` is `"main"` and `args.n` is 2.

@@ -60,6 +60,8 @@ enum Asking {
     WindowOn,
     /// Whether something is to close.
     Sure,
+    /// What a program asks.
+    Question,
 }
 
 struct App {
@@ -183,6 +185,9 @@ struct App {
     wanted: Place?;
     /// An address that came while another computer shows.
     visits: String;
+    /// What programs ask, the first of which shows; and when the user typed into a terminal last.
+    questions: Vector<Question>;
+    typedAt: u64;
     /// The folders of this computer that Finder wants opened.
     wantedFolders: Vector<String>;
     updates: Updates;
@@ -305,6 +310,8 @@ impl App {
         keysChanged: true,
         wanted: null,
         visits: String.create(),
+        questions: Vector<Question>.create(),
+        typedAt: 0,
         wantedFolders: Vector<String>.create(),
         updates: Updates.none(),
         form: FormState.none(),
@@ -440,6 +447,16 @@ impl App {
             "do" => {
                 // Only this computer may operate the window. Another could have it show this one's shell while the user types.
                 if (this.mayDo(textAt(message, "name"))) { this.perform(textAt(message, "name")); }
+                return;
+            }
+            "ask" => {
+                let host = this.host.clone();
+                this.takeQuestion(host.view(), message);
+                return;
+            }
+            "unask" => {
+                let host = this.host.clone();
+                this.dropQuestion(host.view(), message);
                 return;
             }
             "visit" => {
@@ -903,6 +920,7 @@ impl WindowApp for App {
         this.trail.note(this.focusedBlock());
         this.keys(mut ui);
         this.tellShown(ui);
+        this.openQuestion(mut ui);
         this.tellNews(ui);
         while (this.clips.length > 0) {
             let one = this.clips.remove(0);

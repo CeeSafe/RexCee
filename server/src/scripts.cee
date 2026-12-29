@@ -72,6 +72,7 @@ fn isForCommands(method: StringView) -> bool {
         "state.get",
         "state.undo",
         "client.do",
+        "client.ask",
         "client.open",
         "client.list",
         "folder.list",

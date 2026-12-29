@@ -215,8 +215,16 @@ impl App {
             "limit" => { this.parked[p].onlyWatches = true; }
             // Only this computer operates the window.
             "config" => { if (isHome) { this.rereads = true; } }
+            "ask" => {
+                let host = this.parked[p].host.clone();
+                this.takeQuestion(host.view(), message);
+            }
+            "unask" => {
+                let host = this.parked[p].host.clone();
+                this.dropQuestion(host.view(), message);
+            }
             "visit" => { if (isHome) { this.visits = String.from(textAt(message, "address")); } }
-            "do" => { if (isHome) { asked.push(String.from(textAt(message, "name"))); } }
+            "do" => { if (isHome && this.config.outsideCommands) { asked.push(String.from(textAt(message, "name"))); } }
             _ => {}
         }
     }
@@ -227,6 +235,8 @@ impl App {
         this.parked[p].line.close();
         this.parked[p].known = false;
         this.parked[p].state = State.create();
+        let host = this.parked[p].host.clone();
+        this.dropQuestionsOf(host.view());
         if (this.parked[p].host.length == 0) {
             this.parked[p].again.due = now + LOOK_MS;
             return;

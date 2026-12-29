@@ -666,6 +666,7 @@ impl App {
         let middled = replace(mut tile.view.middled, false);
         if (tile.out.length > 0) {
             this.line.typeInto(block, tile.out[..]);
+            this.typedAt = Timer.now();
             tile.out.clear();
             types = true;
         }
@@ -755,6 +756,7 @@ impl App {
         if (ui.keyPressed(Key.Escape) || (!opened && ui.pressedOutside(hashId("field-card"), 0))) {
             // The program waits for an answer.
             if (this.inDoubt is Doubt.Reads(block)) { this.lendText(block, ""); }
+            if (this.asking == Asking.Question) { this.answerQuestion(null, false); }
             this.closeField();
             ui.requestFrame();
             return;
@@ -766,7 +768,11 @@ impl App {
             ).top(70.0).z(80).w(Size.fixed(width))
                 .bg(c.side).border(1.0, c.edge).rounded(Radius.Lg).p(8.0).gap(2.0),
         );
+        let asks = this.asking == Asking.Question;
+        if (asks) { this.drawQuestionTitle(mut ui); }
+        let asked = if (asks && this.questions.length > 0) this.questions[0].hint.clone() else String.create();
         let hint: StringView = match (this.asking) {
+            Asking.Question => asked.view(),
             Asking.SessionName => "Name of the session",
             Asking.WindowName => "Name of the window",
             Asking.BlockName => "Name of the block",
@@ -838,12 +844,13 @@ impl App {
         if (entered && (adds || ports)) { ui.requestFrame(); }
         let own = this.asking == Asking.Sure;
         if (own) { this.listAnswers(mut ui, entered); }
+        if (asks) { this.listOffers(mut ui, entered); }
         ui.close();
         if (act.length > 0) {
             this.closeField();
             this.perform(act.view());
             ui.requestFrame();
-        } else if (entered && !goes && !paths && !runs && !picks && !adds && !ports && !own &&
+        } else if (entered && !goes && !paths && !runs && !picks && !adds && !ports && !own && !asks &&
             this.asking != Asking.Command && this.asking != Asking.Theme) {
             this.giveName();
             ui.requestFrame();

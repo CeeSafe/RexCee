@@ -60,6 +60,8 @@ Either starts a server when none runs. The command line in short:
     rexcee server log --follow
     rexcee methods window         # what `api` can call, with what it takes; --json for programs
     rexcee api - < steps.json     # [{"method", "params"}, …]; "$1.block" is what the first one answered
+    rexcee ask "Which branch?" main next    # asks in the window and prints the answer; no items ask for a text
+    git branch --format '%(refname:short)' | rexcee ask --several "Delete which?" -
     rexcee float -- htop          # over the others
     rexcee ports                  # what programs in blocks listen on
     rexcee programs -b web        # what a block runs

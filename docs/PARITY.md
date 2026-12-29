@@ -49,6 +49,18 @@ its server 1.1.0-preview.4. It found:
 | 39 | **Blocks of other kinds.** A browser of files and a viewer (text, tables, JSON, pictures, what is in archives) | done as programs of the terminal, `rexcee files` and `rexcee view`, so that they work in every block. Files dropped on the list are copied there. Not: dragging files out of the list, pictures finer than cells (CEESAFE_FINDINGS.md, 38), and own keys for them |
 | 40 | **Blocks of another computer** beside those of this one, in one window | done: `--on HOST` with `new`, `run`, `split` and `float`, and two commands in the window. Its program goes on there when the connection breaks or this server restarts. Not: files dropped on such a block, and clicks on its paths |
 
+A fifth comparison, after 1.5.1, read the pages on custom UI, program resume and device policy too, and the list of changes up to December 2026. It found:
+
+| Phase | What comes | State |
+|---|---|---|
+| 41 | **Questions.** A script or a command of the configuration asks its user something in the window, a text or one or several of a list, and goes on with the answer | done: `rexcee ask` and `client.ask`. Not: pictures beside the items |
+| 42 | **Menus of windows and blocks** by a secondary click: read or unread, mute, order, join another window, rename, close. A long text written in peace and then sent to the block | next |
+| 43 | **What a session remembers and shows.** Muted windows and folded sessions after a restart, checked and filled where they are missing; closing a session goes to the one used last; going to a session shows the window that waits for its user | |
+| 44 | **Programs that say how they start again** (the Program Resume Protocol, OSC 7577), with the user's consent, beside `rexcee resume` | |
+| 45 | **Coding agents.** `rexcee guide` put where each agent looks for it, kept up to date and taken away again | |
+| 46 | **Keys in the settings.** Pressed instead of written, grouped, and searched by what they are | |
+| 47 | **Rules for a company's computers.** Settings that an administrator fixes in a file that the user cannot change | |
+
 These wait for CeeUI or CeeSafe: ligatures, the pace of the cursor's blinking, smooth scrolling, trackpad
 gestures, animations, an icon in Linux's tray, windows whose background alone is clear, and edges of terminals in a program's colour.
 

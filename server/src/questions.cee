@@ -1,0 +1,183 @@
+// Questions that a program has for the user: a window shows one, and its answer goes to whoever asked.
+
+import json;
+import rex_model;
+import rex_wire;
+
+/// How long a question waits for its answer, and how long at most.
+const USUAL_ANSWER_MS: u64 = 300000;
+const MOST_ANSWER_MS: u64 = 3600000;
+const MOST_ITEMS: usize = 2000;
+/// How long its title, its hint and what each line of its list says may be.
+const MOST_LINE: usize = 300;
+/// How many may wait at a time: one that asks in a circle is not to bury the user.
+const MOST_QUESTIONS: usize = 20;
+
+struct Question {
+    id: u64;
+    /// Who asked, or 0 for a command of the configuration; and the number of what it asked with.
+    client: u64;
+    request: u64;
+    /// The window that shows it.
+    window: u64;
+    until: u64;
+}
+
+/// One line that shows as it is written: a program could else have a text look like another.
+fn plainLine(text: StringView) -> String {
+    var out = String.create();
+    for (c in text.chars()) {
+        if (out.length + 4 > MOST_LINE) { break; }
+        let turns = (c.value >= 0x202A && c.value <= 0x202E) || (c.value >= 0x2066 && c.value <= 0x2069);
+        if (c.value < 0x20 || (c.value >= 0x7F && c.value < 0xA0) || turns) {
+            out.append(" ");
+        } else {
+            out.appendChar(c.value);
+        }
+    }
+    return out;
+}
+
+/// What a list has: texts, where a tab parts what is answered from its title and that from what stands beside it, or objects with `id`,
+/// `title`, `detail` and `marked`. Null when one is neither, or two have the same answer.
+fn itemsOf(given: borrow JsonValue) -> JsonValue? {
+    let all = given.asArray() ?? { return null; };
+    var out = JsonValue.array();
+    var ids = Vector<String>.create();
+    for (i in 0..all.length) {
+        var id: StringView = "";
+        var title: StringView = "";
+        var detail: StringView = "";
+        var marked = false;
+        if (all[i].asStr() is Some(line)) {
+            id = line;
+            if (line.splitOnce("\t") is Some(halves)) {
+                id = halves.left;
+                title = halves.right;
+                if (halves.right.splitOnce("\t") is Some(rest)) {
+                    title = rest.left;
+                    detail = rest.right;
+                }
+            }
+        } else if (all[i].isObject()) {
+            id = textAt(all[i], "id");
+            title = textAt(all[i], "title");
+            detail = textAt(all[i], "detail");
+            marked = flagAt(all[i], "marked");
+        }
+        if (id.length == 0) { return null; }
+        ids.push(String.from(id));
+        var one = JsonValue.object();
+        one.insert("id", JsonValue.string(id));
+        one.insert("title", JsonValue.string(plainLine(if (title.length > 0) title else id).view()));
+        one.insert("detail", JsonValue.string(plainLine(detail).view()));
+        one.insert("marked", JsonValue.fromBool(marked));
+        out.push(one);
+    }
+    ids.sortBy((a, b) => a.view().compare(b.view()));
+    for (i in 1..ids.length.max(1)) { if (ids[i].view() == ids[i - 1].view()) { return null; } }
+    return Some(out);
+}
+
+fn withoutAnswer(why: StringView) -> Answer {
+    var out = JsonValue.object();
+    out.insert("why", JsonValue.string(why));
+    if (why == "late") { out.insert("late", JsonValue.fromBool(true)); }
+    return Answer.Now(out);
+}
+
+impl Server {
+    /// Has the window that was used last ask its user. The answer comes later.
+    fn askUser(borrow mut this, client: usize, request: u64, params: borrow JsonValue) -> Answer {
+        let title = plainLine(textAt(params, "title"));
+        if (title.view().trim().length == 0) { return refused("what is to be asked?"); }
+        if (this.questions.length >= MOST_QUESTIONS) { return refused("too many questions wait already"); }
+        var items = JsonValue.array();
+        if (params.get("items") is Some(given)) {
+            if ((given.asArray() ?? { return refused("the items are a list"); }).length > MOST_ITEMS) {
+                return refused("a list has 2000 items at most");
+            }
+            items = itemsOf(
+                given,
+            ) ?? { return refused("each item is a text, or has an id, and no two have the same"); };
+        }
+        let several = flagAt(params, "several");
+        let other = flagAt(params, "other");
+        let some = params.get("items").isSome();
+        if (!some && (several || other)) { return refused("several and other are for a list of items"); }
+        if (several && other) { return refused("several and other do not go together"); }
+        let wanted = numberAt(params, "client");
+        var best: usize? = null;
+        for (c in 0..this.clients.length) {
+            if (!this.clients[c].asks) { continue; }
+            if (wanted is Some(id)) { if (this.clients[c].id != id) { continue; } }
+            if (best.isNull() || this.clients[c].used > this.clients[best!].used) { best = Some(c); }
+        }
+        let c = best ?? {
+            return refused(if (wanted.isSome()) "that window can ask nothing" else "no window is open that could ask");
+        };
+        this.lastQuestion += 1;
+        let id = this.lastQuestion;
+        var out = JsonValue.object();
+        out.insert("event", JsonValue.string("ask"));
+        out.insert("question", JsonValue.fromU64(id));
+        out.insert("title", JsonValue.string(title.view()));
+        out.insert("hint", JsonValue.string(plainLine(textAt(params, "hint")).view()));
+        out.insert("value", JsonValue.string(plainLine(textAt(params, "value")).view()));
+        if (some) { out.insert("items", items); }
+        out.insert("several", JsonValue.fromBool(several));
+        out.insert("other", JsonValue.fromBool(other));
+        out.insert("block", JsonValue.fromU64(numberAt(params, "block") ?? 0));
+        this.clients[c].link.send(out);
+        let time = (numberAt(params, "for") ?? USUAL_ANSWER_MS).min(MOST_ANSWER_MS);
+        this.questions.push(Question {
+            id: id, client: if (client < this.clients.length) this.clients[client].id else 0, request: request,
+            window: this.clients[c].id, until: Timer.now() + time,
+        });
+        return Answer.Later;
+    }
+
+    /// A window tells what its user said. Only the one that shows the question may.
+    fn takeAnswer(borrow mut this, client: usize, params: borrow JsonValue) -> Answer {
+        let id = numberAt(params, "question") ?? 0;
+        for (i in 0..this.questions.length) {
+            if (this.questions[i].id != id || this.questions[i].window != this.clients[client].id) { continue; }
+            let one = this.questions.remove(i);
+            if (params.get("answer") is Some(given)) {
+                var out = JsonValue.object();
+                out.insert("answer", given.clone());
+                if (flagAt(params, "typed")) { out.insert("typed", JsonValue.fromBool(true)); }
+                this.answer(one.client, one.request, Answer.Now(out));
+            } else {
+                this.answer(one.client, one.request, withoutAnswer("dismissed"));
+            }
+            return done();
+        }
+        return refused("nobody waits for that answer");
+    }
+
+    /// Looks after questions whose time is over, whose window went, or whose asker did.
+    fn endQuestions(borrow mut this) {
+        var i: usize = 0;
+        while (i < this.questions.length) {
+            let window = this.clientAt(this.questions[i].window);
+            let late = Timer.now() >= this.questions[i].until;
+            let asker = this.questions[i].client;
+            let left = if (asker == 0) this.runAt(
+                this.questions[i].request,
+            ).isNull() else this.clientAt(asker).isNull();
+            if (window.isSome() && !late && !left) {
+                i += 1;
+                continue;
+            }
+            let one = this.questions.remove(i);
+            if (window is Some(w)) {
+                var out = JsonValue.object();
+                out.insert("event", JsonValue.string("unask"));
+                out.insert("question", JsonValue.fromU64(one.id));
+                this.clients[w].link.send(out);
+            }
+            if (!left) { this.answer(one.client, one.request, withoutAnswer(if (late) "late" else "closed")); }
+        }
+    }
+}

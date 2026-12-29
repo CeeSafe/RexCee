@@ -244,6 +244,22 @@ fn commandLine() -> Result<Command, ArgError> {
     close.option(jsonOption())?;
     all.subcommand(close)?;
 
+    var ask = Command.create("ask", "Ask the user something in the window, and print the answer")?;
+    ask.option(named("value", "TEXT", "What is in the field to begin with"))?;
+    ask.option(named("hint", "TEXT", "What an empty field says"))?;
+    ask.option(flagOf("several", "Any number of the items; each is a line of the answer"))?;
+    ask.option(flagOf("other", "Also a text that is none of the items").conflictsWith("several"))?;
+    ask.option(named("for", "TIME", "Give up after so long, with the status 124; 5 minutes, if not given"))?;
+    ask.option(named("client", "WINDOW", "In this window, by its number or name, and not in the one used last"))?;
+    ask.option(jsonOption())?;
+    ask.argument(Arg.named("title").required().help("The question"))?;
+    ask.argument(
+        Arg.named("items").many().help(
+            "What there is to choose from; - reads one from each line: answer, or answer, title and more with tabs between",
+        ),
+    )?;
+    all.subcommand(ask)?;
+
     var undo = Command.create("undo", "Bring back what was closed last, in the app or with --undoable")?;
     undo.option(jsonOption())?;
     all.subcommand(undo)?;
@@ -1111,6 +1127,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             if (m.flag("json")) { printJson(clients); } else { printClients(clients); }
             return Ok(0);
         }
+        "ask" => { return askUser(mut server, m); }
         "open" => {
             let Ok(names) = m.values("addresses") else { return Err(text("not enough memory")); };
             for (one in names[..]) {
