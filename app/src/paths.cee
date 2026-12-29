@@ -38,6 +38,21 @@ struct Upload {
     asked: u64;
 }
 
+/// A file that is to be sent after others, by its path here.
+struct Waiting {
+    block: u64;
+    path: String;
+}
+
+/// Files that were dropped on a block.
+struct Landed {
+    block: u64;
+    number: u64;
+}
+
+/// How many files one drop may bring.
+const MOST_DROPPED: usize = 200;
+
 impl Paths {
     fn none() -> Paths => Paths {
         typed: String.create(), asked: 0, known: false, windows: false, folder: String.create(),
@@ -139,6 +154,7 @@ impl App {
         if (why.length > 0 && id != 0 && id >= up.asked) {
             this.upload = null;
             this.say(why);
+            this.sendNext();
             return true;
         }
         if (id != up.asked) { return false; }
@@ -152,7 +168,16 @@ impl App {
         }
         let gone = this.upload.take() ?? { return true; };
         this.writePath(gone.block, gone.path.view(), gone.windows);
+        this.sendNext();
         return true;
+    }
+
+    /// One that cannot be read is told of and passed over.
+    fn sendNext(borrow mut this) {
+        while (this.upload.isNull() && this.waiting.length > 0) {
+            let next = this.waiting.remove(0);
+            this.giveFile(next.block, next.path.view());
+        }
     }
 
     /// Sends on what fits.
@@ -191,20 +216,83 @@ impl App {
 
     fn beginFile(borrow mut this, path: StringView) {
         let block = this.focusedBlock();
+        if (block != 0) { this.giveFile(block, path); }
+    }
+
+    /// The part of a block's frame that takes files from the system: it is marked while some are over it.
+    fn takeDrop(borrow mut this, ui: borrow mut Ui, tile: u32, block: u64, w: f32, h: f32) {
+        if (this.asking != Asking.Nothing) { return; }
+        match (ui.dropTarget(tile, DRAG_FILES)) {
+            DropState.Away => {}
+            DropState.Over(_) => {
+                ui.open(Style.box().absolute().passthrough().left(0.0).top(0.0).z(30).w(Size.fixed(w)).h(Size.fixed(h))
+                    .bg(this.colors.accent & 0xFFFFFF00 | 0x22).border(2.0, this.colors.accent));
+                ui.close();
+            }
+            DropState.Dropped(what) => { this.landed = Some(Landed { block: block, number: what.value }); }
+        }
+    }
+
+    /// Files of this computer for a block's program: their paths are written there, after they were sent if it is on another.
+    fn takeFiles(borrow mut this, block: u64, paths: Slice<String>) {
+        if (this.onlyWatches) {
+            this.say("You may only watch here");
+            return;
+        }
+        if (paths.length > MOST_DROPPED) {
+            this.say("Those are too many files at once");
+            return;
+        }
+        for (one in paths) { this.giveFile(block, one.view()); }
+        // The keys go where the files went.
+        if (block != this.focusedBlock()) { this.line.ask("block.focus", blockParams(block)); }
+    }
+
+    /// Sends the clipboard's picture to the block with the keys, as a file whose path is written there.
+    fn pastePicture(borrow mut this) {
+        let block = this.focusedBlock();
         if (block == 0) { return; }
-        if (this.host.length == 0) {
-            this.writePath(block, path, onWindows());
+        if (this.onlyWatches) {
+            this.say("You may only watch here");
+            return;
+        }
+        let bytes = clipboardPicture() ?? {
+            this.say("The clipboard has no text and no picture");
+            return;
+        };
+        if (bytes.length > MOST_SENT) {
+            this.say("That picture has more than 64 MB");
             return;
         }
         if (this.upload.isSome()) {
             this.say("Another file is on its way");
             return;
         }
+        this.send(block, "picture.png", bytes);
+    }
+
+    fn giveFile(borrow mut this, block: u64, path: StringView) {
+        if (this.host.length == 0) {
+            this.writePath(block, path, onWindows());
+            return;
+        }
+        if (this.upload.isSome()) {
+            this.waiting.push(Waiting { block: block, path: String.from(path) });
+            return;
+        }
+        if ((File.kind(path).ok() ?? null) == Some(PathKind.Directory)) {
+            this.say("A folder is sent with `rexcee cp`");
+            return;
+        }
         let bytes = fileBytes(path, MOST_SENT) ?? {
             this.say("That file cannot be read, or has more than 64 MB: use `rexcee cp`");
             return;
         };
-        let name = String.from(path[lastPart(path)..]);
+        this.send(block, path[lastPart(path)..], bytes);
+    }
+
+    fn send(borrow mut this, block: u64, called: StringView, bytes: Vector<u8>) {
+        let name = String.from(called);
         var params = JsonValue.object();
         params.insert("name", JsonValue.string(name.view()));
         let asked = this.line.ask("file.begin", params);

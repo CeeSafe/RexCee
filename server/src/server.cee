@@ -768,7 +768,7 @@ impl Server {
                 arguments = shellArguments(shell.view(), command[..]);
             }
         }
-        var environment = environmentFor(block, this.socket.view(), folder.view());
+        var environment = environmentFor(block, this.socket.view(), folder.view(), this.rules.linksToWindow);
         if (this.lendsAgent()) {
             var own = JsonValue.array();
             own.push(JsonValue.string(String.format("SSH_AUTH_SOCK={}", this.agentPath()).view()));

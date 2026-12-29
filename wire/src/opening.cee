@@ -9,6 +9,9 @@ public fn isOpenable(text: StringView) -> bool {
     return false;
 }
 
+/// The name of the script that the programs in our terminals have as their browser.
+public const OPENER: StringView<static> = "/rexcee-open";
+
 /// Has the system open it. Whether that was started. `what` is an address or a file's whole path.
 public fn openOutside(what: StringView) -> bool {
     if (onWindows()) {
@@ -16,6 +19,8 @@ public fn openOutside(what: StringView) -> bool {
         for (one in ["rundll32.exe", "url.dll,FileProtocolHandler", what]) { words.push(String.from(one)); }
         return startApart(words[..]);
     }
+    // Started in one of our own terminals, xdg-open would ask us again.
+    if ((Environment.variable("BROWSER") ?? "").endsWith(OPENER)) { let _ = Environment.removeVariable("BROWSER"); }
     var arguments = Vector<StringView>.create();
     arguments.push(what);
     var program: StringView = "xdg-open";

@@ -384,3 +384,41 @@ public fn serveFinder() {
     }
     letGo(name);
 }
+
+/// The clipboard's picture as PNG, which the system makes of what else it holds; null without one. On the main thread.
+public fn macPicture() -> Vector<u8>? {
+    let board = tellObject(named("objc_getClass\0", "NSPasteboard\0"), "generalPasteboard\0", 0);
+    return pictureOn(board);
+}
+
+/// Safety: `representationUsingType:properties:` takes a number and an object, and gives data; 4 is PNG. What data holds stays as long as
+/// it does, which is until the main thread's next turn.
+fn pictureOn(board: usize) -> Vector<u8>? {
+    var data = 0usize;
+    for (kind in ["public.png", "public.tiff"]) {
+        let name = systemText(kind);
+        data = tellObject(board, "dataForType:\0", name);
+        letGo(name);
+        if (data == 0) { continue; }
+        if (kind == "public.png") { break; }
+        let picture = tellObject(named("objc_getClass\0", "NSBitmapImageRep\0"), "imageRepWithData:\0", data);
+        let nothing = tellObject(named("objc_getClass\0", "NSDictionary\0"), "dictionary\0", 0);
+        let call = functionOf("objc_msgSend\0");
+        let method = named("sel_registerName\0", "representationUsingType:properties:\0");
+        data = 0;
+        if (picture == 0 || call == 0 || method == 0) { continue; }
+        unsafe {
+            let does = call as extern "C" fn(usize, usize, usize, usize) -> usize;
+            data = does(picture, method, 4, nothing);
+        }
+    }
+    let length = tellObject(data, "length\0", 0);
+    let from = tellObject(data, "bytes\0", 0);
+    if (length == 0 || from == 0) { return null; }
+    var out = Vector<u8>.create();
+    unsafe {
+        let bytes: Slice<u8> = Slice.fromRaw(from as *u8, length);
+        out.extend(bytes);
+    }
+    return Some(out);
+}

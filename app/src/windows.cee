@@ -155,6 +155,7 @@ fn runWindows() -> i32 {
     app.start(mut pane.ui, mut window, mut raster);
     if (wrongFont is Some(why)) { app.say(why.view()); }
     if (app.config.tray) { startTray(); }
+    var drops = Drops.create();
     var caught = String.create();
     let menus = appMenu();
     var shows = true;
@@ -165,6 +166,7 @@ fn runWindows() -> i32 {
 
     loop {
         let closed = pane.takeEvents(mut window);
+        drops.poll(mut window, mut pane.platform);
         var quickClosed = false;
         if (borrow mut quickWindow is Some(w)) { quickClosed = quickPane.takeEvents(mut w); }
         if (closed) {
@@ -259,6 +261,10 @@ fn runWindows() -> i32 {
         if (!frameOf(mut app, mut pane, mut window, shows, mut raster, mut tools)) {
             app.stop();
             return cannot("the window cannot be drawn");
+        }
+        if (app.landed.take() is Some(on)) {
+            if (drops.pathsOf(on.number) is Some(paths)) { app.takeFiles(on.block, paths[..]); }
+            pane.ui.requestFrame();
         }
         var busy = pane.ui.needsFrame();
         var delay = pane.ui.frameDelayMs(IDLE_MS);

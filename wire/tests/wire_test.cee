@@ -101,3 +101,27 @@ fn aRenamedProgramIsStillTheSame() -> Result<void, TestFailure> {
     Check.isTrue(isProgram("c:\\r\\REXCEE_app.exe", own) && isProgram("C:\\R\\rexcee_app.exe.old-12", own), "ours")?;
     return Check.isTrue(!isProgram("C:\\R\\rexcee_app.exe2", own) && !isProgram("C:\\R", own) && !isProgram("", own), "others");
 }
+
+@test
+fn pixelsBecomeAPng() -> Result<void, TestFailure> {
+    // Two by two, from the bottom, each row filled up to a multiple of four.
+    var all = Vector<u8>.create();
+    all.extend([40u8, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1, 0, 24, 0][..]);
+    all.resize(40, 0);
+    all.extend([255u8, 0, 0, 0, 255, 0, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0][..]);
+    let made = pngOfPixels(all[..]) ?? Vector<u8>.create();
+    Check.isTrue(isPicture(made[..]), "a PNG")?;
+    // As another program makes it: the sums of the parts are right, and red is first.
+    let file = Environment.variable("REXCEE_PNG") ?? "";
+    if (file.length > 0) {
+        if (File.create(file) is Ok(opened)) {
+            var out = opened;
+            let _ = out.write(made[..]);
+        }
+    }
+    Check.isTrue(crcOf("123456789".bytes()) == 0xCBF43926, "the sum")?;
+    all[14] = 8;
+    Check.isTrue(pngOfPixels(all[..]).isNull() && pngOfPixels(all[..20]).isNull(), "others are left")?;
+    all[14] = 24;
+    return Check.isTrue(pngOfPixels(all[..50]).isNull(), "one that ends too soon");
+}

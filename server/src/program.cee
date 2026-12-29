@@ -1,6 +1,7 @@
 // How programs are started in blocks: by the user's shell, with an environment of their own.
 
 import json;
+import rex_config;
 import rex_wire;
 
 /// `cfg` is for conditions of statements alone.
@@ -87,7 +88,7 @@ fn isOthers(name: StringView) -> bool =>
     name.startsWith("REX_") || name.startsWith("REXCEE_") || name.startsWith("GHOSTTY_") || name.startsWith("TERM") ||
         name == "COLORTERM" || name == "PWD" || name == "OLDPWD" || name == "SHLVL";
 
-fn environmentFor(block: u64, socket: StringView, folder: StringView) -> Vector<String> {
+fn environmentFor(block: u64, socket: StringView, folder: StringView, ourLinks: bool) -> Vector<String> {
     var out = Vector<String>.create();
     var tongue = false;
     if (Environment.variables() is Ok(var all)) {
@@ -104,6 +105,14 @@ fn environmentFor(block: u64, socket: StringView, folder: StringView) -> Vector<
     out.push(String.from("COLORTERM=truecolor"));
     out.push(String.from("TERM_PROGRAM=RexCee"));
     if (!tongue) { out.push(String.from(if (onMac()) "LANG=en_US.UTF-8" else "LANG=C.UTF-8")); }
+    let browser = Environment.variable("BROWSER") ?? "";
+    let opener = String.format($"{socket}.bin{OPENER}");
+    if (browser.length == 0 || browser.endsWith(OPENER)) {
+        // One of a RexCee that the server was started in is not ours.
+        var i: usize = 0;
+        while (i < out.length) { if (out[i].view().startsWith("BROWSER=")) { let _ = out.remove(i); } else { i += 1; } }
+        if (ourLinks && isThere(opener.view())) { out.push(String.format($"BROWSER={opener}")); }
+    }
     out.push(String.format($"PWD={folder}"));
     out.push(String.format($"REXCEE_BLOCK={block}"));
     out.push(String.format($"REXCEE_SOCKET={socket}"));

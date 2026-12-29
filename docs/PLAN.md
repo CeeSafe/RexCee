@@ -43,9 +43,11 @@ github.com/CeeSafe.
 | 21 | Values, conditions, own commands and reactions in the configuration | done |
 | 22 | New versions, a move-in from other terminals, Finder's service, the server at login on all systems | done; not tried: login on Linux |
 | 23 | A form for the settings, with keys, computers and colours, that checks each change | done; not tried by hand, nor in a window on Windows |
+| 24 | Dropped files, pictures from the clipboard, links of programs | done; not tried by hand in a real window |
 
-AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
-Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.
+What follows is in docs/PARITY.md, phases 25 to 28.
+
+AppleScript and Shortcuts need more Objective-C classes than Finder's service, which is made as the program runs. The same holds for a GPU renderer: CeeUI's own is used.
 
 ## What is known to be missing in what is done
 
@@ -63,8 +65,8 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   which the system asks for at the first notice; this has not been tried yet. A bell is only the dot everywhere.
 - Hosts are reached by the system's `ssh`, since ceessh is a server only (CEESAFE_FINDINGS.md, 25). The window cannot be asked for a
   password: it needs a key, or an agent. The command line can.
-- The window shows one computer at a time. The others are not connected meanwhile, so their notices do not arrive; only this
-  computer's do. `rexcee do` on a host does not reach the window (docs/PAIRING.md).
+- The window shows one computer at a time, and stays connected to the others. `rexcee do` on a host does not reach the window
+  (docs/PAIRING.md).
 - A connection that broke is made again by the window, but not by a command: `rexcee -H laptop run` or `wait` ends with an error. The
   window notices a silent end after 15 to 20 seconds, and shows nothing of the host meanwhile. A host that it never reached is not tried
   again by itself. This was tried on macOS alone.
@@ -74,10 +76,10 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   never tried there. A device that is removed keeps the connection that it has.
 - RexCee.app is signed for the Mac it was made on. For others it needs a Developer ID (`rexcee_pack --identity`) and Apple's
   notaries: `deploy/macos/release.sh` does that. Apple accepted 0.3.1; nobody opened it on another Mac yet. It is for Apple silicon
-  alone, and has no updates of its own.
+  alone. It tells of a newer version, and does not install it.
 - The quick terminal's key is macOS's only; elsewhere the command `quick` shows it. It appears at once and does not slide, always at
   the top, 45 % of the screen high. The key is taken by its place on an American keyboard.
-- `rexcee server install` is macOS's only, and was tried up to the file that it writes, not with a login.
+- `rexcee server install` was tried up to what it writes, not with a login.
 - RexCee-Setup.exe is not signed: a downloaded one is stopped by SmartScreen until the user says otherwise. It is for x86-64 alone.
   The package for the Microsoft Store (deploy/windows) was tried on one computer and passed Microsoft's kit, but was not handed in.
   Its start at login, and what an update does to a server that runs, were not tried.

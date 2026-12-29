@@ -182,6 +182,10 @@ sign at each where something waits, and you are notified. The menu "Computer" ad
 "New Window in Folder…" and "Write a Path…" list the folders of the computer that shows. "Write the Path of a File of This Computer…" sends
 the file there, up to 64 MB, into a folder that only you can enter, until RexCee's server starts there the next time.
 
+Files that you drop on a terminal are written there as paths; on another computer they are sent first, in the same way. Pasting does it with a picture
+from the clipboard, if there is no text in it (macOS and Windows). Links that programs open, such as a login page, open where the window is: `BROWSER` is set
+for them on macOS and Linux, and a link from another computer asks first. `links-to-window = off` leaves that alone.
+
 `ssh-agent-for = laptop` lets programs on that computer use the keys of your ssh agent while the window is connected. It is off for all others: whoever
 rules such a computer can log in elsewhere as you in that time.
 

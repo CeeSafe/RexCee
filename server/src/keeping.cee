@@ -263,7 +263,7 @@ impl Server {
             block,
             shell.view(),
             shellArguments(shell.view(), [][..])[..],
-            environmentFor(block, this.socket.view(), folder.view())[..],
+            environmentFor(block, this.socket.view(), folder.view(), this.rules.linksToWindow)[..],
             folder.view(),
             truncate<usize>(columns),
             truncate<usize>(rows),

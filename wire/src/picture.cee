@@ -1,0 +1,129 @@
+// A picture of the clipboard as a PNG file's bytes. Windows' programs may leave plain pixels there: those are put into a PNG here,
+// which needs no packing, only the right sums.
+
+/// The most that is taken, in pixels each way.
+const MOST_SIDE: usize = 20000;
+const MOST_PIXELS: usize = 100000000;
+
+/// The clipboard's picture as PNG; null when it holds none. On macOS to be called on the main thread.
+public fn clipboardPicture() -> Vector<u8>? {
+    if (onMac()) { return macPicture(); }
+    if (!onWindows()) { return null; }
+    let (bytes, isPng) = windowsPicture();
+    if (bytes.length == 0) { return null; }
+    return if (isPng) Some(bytes) else pngOfPixels(bytes[..]);
+}
+
+/// Whether bytes begin as a PNG file does.
+public fn isPicture(bytes: Slice<u8>) -> bool =>
+    bytes.startsWith([0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A][..]);
+
+fn little(bytes: Slice<u8>, at: usize) -> u32 =>
+    bytes[at] as u32 | (bytes[at + 1] as u32) << 8 | (bytes[at + 2] as u32) << 16 | (bytes[at + 3] as u32) << 24;
+
+fn putBig(out: borrow mut Vector<u8>, n: u32) {
+    for (shift in [24u32, 16, 8, 0]) { out.push(truncate<u8>(n >> shift)); }
+}
+
+/// A PNG of pixels as Windows keeps them (a BITMAPINFOHEADER and rows of blue, green and red); null for other kinds of them.
+fn pngOfPixels(all: Slice<u8>) -> Vector<u8>? {
+    if (all.length < 40) { return null; }
+    let head = little(all, 0) as usize;
+    let width = little(all, 4) as usize;
+    let tall = little(all, 8);
+    // Below zero it is counted from the top.
+    let fromTop = (tall & 0x80000000) != 0;
+    let height = (if (fromTop) ~tall + 1 else tall) as usize;
+    let bits = all[14] as usize | (all[15] as usize) << 8;
+    let packed = little(all, 16);
+    if (head < 40 || head > 200 || width == 0 || height == 0 || width > MOST_SIDE || height > MOST_SIDE) {
+        return null;
+    }
+    if (width * height > MOST_PIXELS || (bits != 24 && bits != 32) || (packed != 0 && packed != 3) || little(
+        all,
+        32,
+    ) != 0) { return null; }
+    var from = head;
+    if (packed == 3) {
+        // The masks come after the short head, and are in the longer ones.
+        if (all.length < 52 || little(
+            all,
+            40,
+        ) != 0xFF0000 || little(all, 44) != 0xFF00 || little(all, 48) != 0xFF) { return null; }
+        if (head == 40) { from += 12; }
+    }
+    let step = bits / 8;
+    let row = (width * step + 3) / 4 * 4;
+    if (all.length < from + row * height) { return null; }
+    var pixels = Vector<u8>.create();
+    for (y in 0..height) {
+        // No filter.
+        pixels.push(0);
+        let line: usize = if (fromTop) y else height - 1 - y;
+        var at = from + row * line;
+        for (_ in 0..width) {
+            pixels.push(all[at + 2]);
+            pixels.push(all[at + 1]);
+            pixels.push(all[at]);
+            at += step;
+        }
+    }
+    var out = Vector<u8>.create();
+    out.extend([0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A][..]);
+    var info = Vector<u8>.create();
+    putBig(mut info, truncate<u32>(width));
+    putBig(mut info, truncate<u32>(height));
+    info.extend([8u8, 2, 0, 0, 0][..]);
+    putPart(mut out, "IHDR", info[..]);
+    putPart(mut out, "IDAT", stored(pixels[..])[..]);
+    putPart(mut out, "IEND", "".bytes());
+    return Some(out);
+}
+
+fn putPart(out: borrow mut Vector<u8>, name: StringView, bytes: Slice<u8>) {
+    putBig(mut out, truncate<u32>(bytes.length));
+    let from = out.length;
+    out.extend(name.bytes());
+    out.extend(bytes);
+    let sum = crcOf(out[from..]);
+    putBig(mut out, sum);
+}
+
+/// zlib's form with blocks that are kept as they are.
+fn stored(bytes: Slice<u8>) -> Vector<u8> {
+    var out = Vector<u8>.create();
+    out.extend([0x78u8, 0x01][..]);
+    var at: usize = 0;
+    loop {
+        let end = (at + 65535).min(bytes.length);
+        let n = truncate<u16>(end - at);
+        out.push(if (end == bytes.length) 1 else 0);
+        for (v in [n, ~n]) {
+            out.push(truncate<u8>(v));
+            out.push(truncate<u8>(v >> 8));
+        }
+        out.extend(bytes[at..end]);
+        at = end;
+        if (at == bytes.length) { break; }
+    }
+    var a: u32 = 1;
+    var b: u32 = 0;
+    for (one in bytes) {
+        a = (a + one as u32) % 65521;
+        b = (b + a) % 65521;
+    }
+    putBig(mut out, b << 16 | a);
+    return out;
+}
+
+fn crcOf(bytes: Slice<u8>) -> u32 {
+    var table = [0u32; 256];
+    for (n in 0..256usize) {
+        var c = truncate<u32>(n);
+        for (_ in 0..8) { c = if ((c & 1) != 0) 0xEDB88320 ^ (c >> 1) else c >> 1; }
+        table[n] = c;
+    }
+    var sum: u32 = 0xFFFFFFFF;
+    for (one in bytes) { sum = table[((sum ^ one as u32) & 0xFF) as usize] ^ (sum >> 8); }
+    return ~sum;
+}

@@ -76,6 +76,10 @@ struct App {
     deedsFor: u64;
     paths: Paths;
     upload: Upload?;
+    /// Files that wait for the one that is on its way, and the block that files were dropped on with the drop's number.
+    waiting: Vector<Waiting>;
+    landed: Landed?;
+    pastesPicture: bool;
     waker: WindowWaker?;
     config: Config;
     /// The theme's, which are the config's dark or light ones.
@@ -193,6 +197,9 @@ impl App {
         deedsFor: 0,
         paths: Paths.none(),
         upload: null,
+        waiting: Vector<Waiting>.create(),
+        landed: null,
+        pastesPicture: false,
         waker: null,
         config: Config.usual(),
         colors: Colors.dark(),
@@ -765,10 +772,18 @@ impl WindowApp for App {
         // The Ui's own clipboard is short.
         if (this.copied.take() is Some(text)) { let _ = window.setClipboardText(text.view()); }
         if (replace(mut this.turnsFull, false)) { setFullScreen(window, !isFullScreen(window)); }
+        if (replace(mut this.pastesPicture, false)) {
+            this.pastePicture();
+            ui.requestFrame();
+        }
         if (replace(mut this.pastes, false)) {
             var held = String.create();
             let i = this.tileOf(this.focusedBlock()) ?? { return; };
-            if (!window.clipboardText(mut held) || held.length == 0) { return; }
+            if (!window.clipboardText(mut held) || held.length == 0) {
+                this.pastePicture();
+                ui.requestFrame();
+                return;
+            }
             var bytes = Vector<u8>.create();
             bytes.extend(held.view().bytes());
             this.tiles[i].view.agreed = Some(bytes);

@@ -1,6 +1,7 @@
 // Files that a window sends from its computer, for a program here to read. They are in a folder beside the socket, which only the user may
 // enter, until the server starts the next time.
 
+import rex_config;
 import rex_wire;
 
 /// The longest file that is taken.
@@ -40,6 +41,30 @@ fn dropFiles(socket: StringView) {
         let _ = File.remove(String.format($"{folder}/{name}").view());
     }
     let _ = Directory.remove(folder.view());
+}
+
+/// Writes the script that programs in our terminals have as `BROWSER`: an address opens where the window is, which may be another computer,
+/// and here when there is no window.
+fn makeOpener(socket: StringView) {
+    if (onWindows()) { return; }
+    let folder = String.format($"{socket}.bin");
+    let path = String.format($"{folder}{OPENER}");
+    let _ = File.remove(path.view());
+    let program = Process.executable().ok() ?? { return; };
+    // The app's own file is no command line, and that is beside it.
+    let at = program.view().lastIndexOf("/") ?? { return; };
+    let command = String.format("{}/rexcee", program.view()[..at]);
+    if (command.view().contains("'") || !isThere(command.view())) { return; }
+    let _ = Directory.create(folder.view());
+    if (File.setPermissions(folder.view(), 0o700).isErr()) { return; }
+    let usual: StringView = if (onMac()) "/usr/bin/open" else "xdg-open";
+    var file = File.create(path.view()).ok() ?? { return; };
+    let text = String.format(
+        $"#!/bin/sh\n'{command}' open \"$@\" 2>/dev/null && exit\nunset BROWSER\nexec {usual} \"$@\"\n",
+    );
+    if (file.write(text.view().bytes()).isErr() || File.setPermissions(path.view(), 0o700).isErr()) {
+        let _ = File.remove(path.view());
+    }
 }
 
 impl Server {

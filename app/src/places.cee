@@ -362,6 +362,7 @@ impl App {
             }
             "copy" => { this.copyFrom(); }
             "paste" => { this.pastes = true; }
+            "picture-paste" => { this.pastesPicture = true; }
             "full-screen" => { this.turnsFull = true; }
             "updates" => { this.lookForUpdate(); }
             "config-path" => {

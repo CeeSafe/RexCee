@@ -103,6 +103,8 @@ public struct Config {
     public quickKey: String;
     public hosts: Vector<Host>;
     public connectsHosts: bool;
+    /// What programs open in a browser goes to the computer where the window is.
+    public linksToWindow: bool;
     /// GitHub is asked once a day whether there is a newer version.
     public looksForUpdates: bool;
     /// The names of the hosts, between spaces, whose programs may use the keys of the ssh agent here.
@@ -162,6 +164,7 @@ impl Config {
         quickKey: String.create(),
         hosts: Vector<Host>.create(),
         connectsHosts: false,
+        linksToWindow: true,
         looksForUpdates: false,
         agentFor: String.create(),
         keys: Vector<Binding>.create(),
@@ -652,6 +655,9 @@ public fn sample() -> String {
 
         # A key that shows and hides the quick terminal from any program (macOS). There is none unless you name one.
         # quick-key = ctrl-alt-space
+
+        # Links that programs open go to the computer where the window is: BROWSER is set in new blocks, unless it was set. Not on Windows.
+        # links-to-window = on
 
         # Other computers that have RexCee, for the window's sidebar and `rexcee --host laptop`: the address as ssh takes it,
         # and after a space how the command line is called there, if not `rexcee`.

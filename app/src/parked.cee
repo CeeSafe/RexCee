@@ -72,6 +72,7 @@ impl App {
         for (i in 0..this.tiles.length) { this.line.ask("block.hide", blockParams(this.tiles[i].block)); }
         this.tiles.clear();
         this.upload = null;
+        this.waiting.clear();
         this.deeds.clear();
         this.deedsFor = 0;
         // Its user has nothing of it before them.

@@ -987,3 +987,44 @@ public fn playWindows(kind: u32) {
         unsafe { beep(kind); }
     }
 }
+
+/// The clipboard's picture: a PNG file's bytes and true, or plain pixels with their head and false; no bytes without one.
+/// Safety: what the clipboard gives belongs to the system and stays until it is closed; it is as long as GlobalSize says. The types are those
+/// of the functions.
+public fn windowsPicture() -> (Vector<u8>, bool) {
+    var out = Vector<u8>.create();
+    var isPng = false;
+    let open = loaded("user32.dll", "OpenClipboard");
+    let close = loaded("user32.dll", "CloseClipboard");
+    let give = loaded("user32.dll", "GetClipboardData");
+    let kind = loaded("user32.dll", "RegisterClipboardFormatW");
+    let (lock, unlock, size) = (kernel("GlobalLock"), kernel("GlobalUnlock"), kernel("GlobalSize"));
+    if (open == 0 || close == 0 || give == 0 || kind == 0 || lock == 0 || unlock == 0 || size == 0) {
+        return (out, false);
+    }
+    let name = wide("PNG");
+    unsafe {
+        let openIt = open as extern "C" fn(usize) -> i32;
+        let closeIt = close as extern "C" fn() -> i32;
+        let kindOf = kind as extern "C" fn(*u16) -> u32;
+        let giveIt = give as extern "C" fn(u32) -> usize;
+        let lockIt = lock as extern "C" fn(usize) -> usize;
+        let unlockIt = unlock as extern "C" fn(usize) -> i32;
+        let sizeOf = size as extern "C" fn(usize) -> usize;
+        if (openIt(0) == 0) { return (out, false); }
+        // 8 is CF_DIB, which the system makes of any picture.
+        for (one in [kindOf(name.view().ptr), 8u32]) {
+            let held = if (one != 0) giveIt(one) else 0;
+            if (held == 0) { continue; }
+            let from = lockIt(held);
+            if (from == 0) { continue; }
+            let bytes: Slice<u8> = Slice.fromRaw(from as *u8, sizeOf(held));
+            out.extend(bytes);
+            unlockIt(held);
+            isPng = one != 8;
+            if (out.length > 0) { break; }
+        }
+        closeIt();
+    }
+    return (out, isPng);
+}

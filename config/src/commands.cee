@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 100;
+public const COMMANDS: usize = 101;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -109,6 +109,7 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("folder-go", "New Window in Folder…", "cmd-shift-o", ""),
     command("path-insert", "Write a Path…", "", ""),
     command("file-insert", "Write the Path of a File of This Computer…", "", ""),
+    command("picture-paste", "Paste a Picture", "", ""),
     command("activity", "Show or Hide Activity", "", ""),
     command("activity-order", "Activity by Urgency or by Session", "", ""),
     command("filter", "Filter Sidebar", "cmd-shift-f", "ctrl-shift-y"),

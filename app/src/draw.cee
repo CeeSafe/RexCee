@@ -314,6 +314,7 @@ impl App {
             if (headed) { this.drawHead(mut ui, block, block == focused, zoomed == block); }
             this.drawTile(mut ui, metrics, i, block == focused);
             if (placed.length > 1) { this.drawOver(mut ui, block == focused, w, h); }
+            if (!onOne(ui, box, over[..])) { this.takeDrop(mut ui, hashId(name.view()), block, w, h); }
             ui.close();
             if (follows && block != focused && this.pointed != block && ui.hovered(name.view()) && !onOne(
                 ui,
@@ -469,9 +470,18 @@ impl App {
             CaretLook.Bar => CaretShape.Bar,
             CaretLook.Underline => CaretShape.Underline,
         }, this.config.caretBlinks);
+        // Paste with no text there may mean a picture.
+        if (focused && this.asking == Asking.Nothing && ui.commanded(
+            EditCommand.Paste,
+        ) && ui.pastedText().length == 0 &&
+            tile.view.pasting.isNull()) {
+            this.pastesPicture = true;
+        }
         ui.open(Style.column().w(Size.grow()).h(Size.grow()).p(this.config.padding));
         tile.view.shades = shades(this.colors, this.isDark);
         tile.view.draw(mut ui, metrics, name.view(), mut tile.terminal, mut tile.out);
+        // Marks around nothing: some programs then take the picture from the clipboard themselves, and would have it twice.
+        if (tile.out[..] == "\u{1B}[200~\u{1B}[201~".bytes()) { tile.out.clear(); }
         if (tile.out.length > 0 && tile.out[0] == 0x1B) {
             keepFunctionKeys(mut tile.out, this.config.bindings(ui.usesCommand())[..]);
         }

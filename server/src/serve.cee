@@ -42,6 +42,7 @@ public fn serve() -> Result<void, ServeError> {
     server.setKeeping(config.keeps);
     server.takeRules(config);
     dropFiles(path.view());
+    makeOpener(path.view());
     server.comeBack();
     server.run();
     server.log.write("stopped");

@@ -56,7 +56,7 @@ fn sectionOf(name: StringView) -> usize => match (name) {
         0,
     "option-key" | "copy-on-select" | "wheel-speed" | "scrollback" | "shell" | "focus-follows-mouse" => 1,
     "sidebar" | "windows-in" | "ask-before-closing" | "key-hints" | "tray" | "look-for-updates" => 2,
-    "notices" | "notices-for" | "sounds-for" | "sound-volume" | "badge-for" | "activity" | "activity-order" | "activity-idle" =>
+    "notices" | "notices-for" | "sounds-for" | "sound-volume" | "badge-for" | "activity" | "activity-order" | "activity-idle" | "links-to-window" =>
         3,
     "connect-hosts" | "ssh-agent-for" => COMPUTERS,
     _ => 4,
@@ -72,6 +72,7 @@ fn hintOf(name: StringView) -> StringView<static> => match (name) {
     "session-folder" => "Your home folder if left empty.",
     "keep-sessions" => "all keeps what the blocks have shown, too. Programs are not started again.",
     "look-for-updates" => "Asks GitHub. It tells you, and installs nothing.",
+    "links-to-window" => "In terminals that are opened from now on. Not on Windows, nor where BROWSER is set.",
     "notices" => "While the window is in the background.",
     _ => "",
 };
