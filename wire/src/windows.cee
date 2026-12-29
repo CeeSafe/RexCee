@@ -924,6 +924,48 @@ fn programOf(process: u32) -> String {
     return narrow(room[..length as usize]) ?? String.create();
 }
 
+/// Goes to a folder. Whether it is there.
+/// Safety: the text ends with a 0 and lives until the call is over. The type is SetCurrentDirectoryW's.
+fn windowsGoInto(folder: StringView) -> bool {
+    let at = kernel("SetCurrentDirectoryW");
+    if (at == 0) { return false; }
+    let place = wide(folder);
+    unsafe {
+        let go = at as extern "C" fn(*u16) -> i32;
+        return go(place.view().ptr) != 0;
+    }
+}
+
+/// When a process began, or 0 for one that is gone or has ended.
+/// Safety: the handle is closed once; each time has two halves of 32 bits. The types are those of OpenProcess
+/// (PROCESS_QUERY_LIMITED_INFORMATION), GetProcessTimes and GetExitCodeProcess, which tells 259 of one that runs.
+fn windowsSince(process: u32) -> u64 {
+    let (open, times, code) = (kernel("OpenProcess"), kernel("GetProcessTimes"), kernel("GetExitCodeProcess"));
+    if (open == 0 || times == 0 || code == 0) { return 0; }
+    var began: u64 = 0;
+    var ended: u64 = 0;
+    var inside: u64 = 0;
+    var own: u64 = 0;
+    var status: u32 = 0;
+    unsafe {
+        let openOne = open as extern "C" fn(u32, i32, u32) -> usize;
+        let tell = times as extern "C" fn(usize, *mut u64, *mut u64, *mut u64, *mut u64) -> i32;
+        let tellCode = code as extern "C" fn(usize, *mut u32) -> i32;
+        let held = openOne(0x1000, 0, process);
+        if (held == 0) { return 0; }
+        let good = tell(
+            held,
+            borrow mut began as *mut u64,
+            borrow mut ended as *mut u64,
+            borrow mut inside as *mut u64,
+            borrow mut own as *mut u64,
+        ) != 0 && tellCode(held, borrow mut status as *mut u32) != 0;
+        closeHandle(held);
+        if (!good || status != 259) { return 0; }
+    }
+    return began;
+}
+
 /// Whether this program is one of a package, as the Store's are. Such a one has the user's AppData under another: what it makes
 /// there is seen by it alone, and it cannot connect to a socket there at all.
 /// Safety: without room for the name it is not written, only its length. 122 is ERROR_INSUFFICIENT_BUFFER, so that there is one.

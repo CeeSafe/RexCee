@@ -53,6 +53,7 @@ struct Runner {
     marked: bool;
     /// How its program starts again.
     resume: Resume;
+    comebacks: Comebacks;
     /// The program that it stands for, when that is on another computer.
     away: Away?;
     /// It wrote something.
@@ -443,6 +444,7 @@ impl Server {
                 Told.Report(body) => { this.runners[i].records.take(body.view()); }
                 Told.Progress(rest) => { this.runners[i].records.takeProgress(rest.view()); }
                 Told.Asks => { this.runners[i].unsent.extend(UNDERSTOOD.bytes()); }
+                Told.Comeback(body) => { this.hearComeback(i, body.view()); }
                 Told.Prompt => { this.runners[i].records.stopped(); }
                 Told.Reset => { this.runners[i].records.reset(); }
                 Told.Copies(copied) => { this.tellClipboard(block, Some(copied.view())); }
@@ -672,6 +674,7 @@ impl Server {
             if (this.runners[i].over) { continue; }
             let at = this.state.blockAt(this.runners[i].block) ?? { continue; };
             this.lookAtResume(i);
+            this.lookAtComebacks(i);
             // What is here of another computer's program is only what carries it.
             let isAway = this.runners[i].away.isSome();
             let title = if (isAway) String.create() else this.runners[i].pty.frontName();
@@ -883,7 +886,17 @@ impl Server {
         rows: usize,
         keep: bool,
     ) -> bool {
-        let pty = Pty.start(program, arguments, environment, folder, columns, rows) ?? { return false; };
+        // One that this server was started with is another terminal's, and not to be passed on.
+        var variables = Vector<String>.create();
+        for (one in environment) {
+            if (one.view().indexOf("=") is Some(at)) {
+                if (one.view()[..at].equalsIgnoreAsciiCase(TOKEN)) { continue; }
+            }
+            variables.push(one.clone());
+        }
+        let token = this.tokenFor();
+        if (token.length > 0) { variables.push(String.format($"{TOKEN}={token}")); }
+        let pty = Pty.start(program, arguments, variables[..], folder, columns, rows) ?? { return false; };
         this.log.write(String.format($"b{block} started").view());
         this.runners.push(Runner {
             block: block,
@@ -905,6 +918,7 @@ impl Server {
             reportDue: 0,
             marked: false,
             resume: Resume.none(),
+            comebacks: Comebacks.with(token),
             away: null,
             hasSpoken: false,
             folderAt: Timer.now(),

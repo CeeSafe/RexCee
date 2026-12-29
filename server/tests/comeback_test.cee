@@ -1,0 +1,88 @@
+// What programs report of how they start again. The first three hashes are the protocol's own examples.
+
+const DUMMY: StringView<static> = "dummy-token-replace-me";
+const NOW: i64 = 1795543200;
+
+/// What a report with the right hash says: the words between bars, "forget" or "nothing".
+fn said(body: StringView, windows: bool) -> String {
+    let whole = String.format("{}:mac={}", body, proofOf(body, DUMMY));
+    return saidBy(whole.view(), DUMMY, NOW, windows);
+}
+
+fn saidBy(whole: StringView, token: StringView, now: i64, windows: bool) -> String {
+    let (what, _) = reportedIn(whole, token, now, windows);
+    return match (what) {
+        Reported.Nothing => String.from("nothing"),
+        Reported.Forget(process) => String.format($"forget {process}"),
+        Reported.Keep(one) => {
+            var out = String.format("{}", one.process);
+            for (w in one.words[..]) { out.append("|"); out.append(w.view()); }
+            if (one.named) { out.append(" in "); out.append(one.folder.view()); }
+            out
+        }
+    };
+}
+
+@test
+fn theProtocolsExamplesAreTaken() -> Result<void, TestFailure> {
+    let start = "pid=74877:time=1795543200:";
+    let all = [
+        "clear=1:mac=c30603369f98fef581a4098be889175b0c74f0641e49f8b25f4326cb38f97c93",
+        "argv=bnZpbQ==,LVM=,L2hvbWUvdXNlci8ubG9jYWwvc3RhdGUvbnZpbS9zZXNzaW9ucy84ZjJjMWQudmlt:mac=9dbb99bfb856749a87563839d7ce9062818d78cf25909db93f309e0cd3b1909b",
+        "argv=bGF6eWdpdA==:cwd=L2hvbWUvdXNlci9zcmMvcHJvamVjdA==:mac=35cb909805c380336efd3689a125acc774a9dec8422a1d21492ebec06ca758e1",
+    ];
+    let want = [
+        "forget 74877",
+        "74877|nvim|-S|/home/user/.local/state/nvim/sessions/8f2c1d.vim",
+        "74877|lazygit in /home/user/src/project",
+    ];
+    for (i in 0..all.length) {
+        let whole = String.format("{}{}", start, all[i]);
+        Check.equalText(want[i], saidBy(whole.view(), DUMMY, NOW, false).view())?;
+        Check.equalText("nothing", saidBy(whole.view(), "another-token-of-22-xx", NOW, false).view())?;
+        Check.equalText("nothing", saidBy(whole.view(), "", NOW, false).view())?;
+        Check.equalText("nothing", saidBy(whole.view(), DUMMY, NOW + 61, false).view())?;
+        Check.equalText("nothing", saidBy(whole.view(), DUMMY, NOW - 61, false).view())?;
+        Check.isTrue(saidBy(whole.view(), DUMMY, NOW + 60, false).view() != "nothing", "a minute later")?;
+    }
+    return Check.equalText("nothing", saidBy("pid=1:time=1795543200:clear=1", DUMMY, NOW, false).view());
+}
+
+@test
+fn whatIsWrongTakesTheCommandAway() -> Result<void, TestFailure> {
+    let start = "pid=7:time=1795543200";
+    for (bad in [
+        "", ":argv=", ":clear=0", ":clear=1:argv=dmlt", ":argv=dmlt:argv=dmlt", ":argv=dmlt:pid=7", ":argv=dmlt:need=other",
+        ":argv=dmlt:need=", ":argv=dmlt:cwd=", ":argv=dmlt:cwd=c3Jj", ":argv=LXg=", ":argv=Li92aW0=", ":argv=dmlt,YQpi", ":argv=dmlt,woU=",
+        ":argv=dmlt,_w==", ":argv=dmlt,/w==", ":argv=dmlt,YQ=", ":argv=dmlt:x", ":argv=dmlt:X=1", ":argv=dmlt:x=a b", ":argv=dmlt:",
+        ":argv=dmlt:mac=1", ":argv=dmlt:=1",
+    ]) {
+        let body = String.format("{}{}", start, bad);
+        if (said(body.view(), false).view() != "forget 7") { return Check.equalText(bad, "is to be refused"); }
+    }
+    return Check.equalText("nothing", said("time=1795543200:argv=dmlt", false).view());
+}
+
+@test
+fn whatIsRightIsKept() -> Result<void, TestFailure> {
+    let start = "pid=7:time=1795543200";
+    Check.equalText("7|vim", said(String.format("{}:argv=dmlt", start).view(), false).view())?;
+    Check.equalText("7|vim|", said(String.format("{}:argv=dmlt,", start).view(), false).view())?;
+    Check.equalText("7|vim|a", said(String.format("{}:argv=dmlt,YQ", start).view(), false).view())?;
+    Check.equalText("7|vim", said(String.format("{}:later=x,y:need=argv,pid:argv=dmlt", start).view(), false).view())?;
+    // C:\x and x\y, on Windows and elsewhere.
+    Check.equalText("7|C:\\x", said(String.format("{}:argv=QzpceA==", start).view(), true).view())?;
+    Check.equalText("forget 7", said(String.format("{}:argv=eFx5", start).view(), true).view())?;
+    var many = String.format("{}:argv=dmlt", start);
+    for (_ in 0..63) { many.append(",YQ=="); }
+    return Check.isTrue(said(many.view(), false).view().startsWith("7|vim|a|a"), "64 words");
+}
+
+@test
+fn theUserSeesWhatIsHidden() -> Result<void, TestFailure> {
+    var words = Vector<String>.create();
+    for (w in ["vim", "a b", "x\u{202E}y", "it's"]) { words.push(String.from(w)); }
+    Check.equalText("vim 'a b' 'x<U+202e>y' 'it'\\''s'", shownCommand(words[..]).view())?;
+    let (one, other) = (newProof(), newProof());
+    return Check.isTrue(one.length == 43 && one.view() != other.view(), "a token of its own");
+}

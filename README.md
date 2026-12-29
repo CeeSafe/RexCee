@@ -328,7 +328,13 @@ names, folders and what the blocks showed, each with a new shell. No program is 
 show in a folder beside its socket that you alone may enter; passwords that a program shows are in it too. `keep-sessions = layout` keeps
 the sessions without that, `keep-sessions = nothing` keeps nothing and removes what was kept. `rexcee server stop --forget` ends all for good.
 
-Programs are not started again by themselves. A program, or a script around it, can give the command that brings it back:
+Programs are not started again by themselves. Some tell their terminal how they start again, by the
+[Program Resume Protocol](https://superlogical.com/rex/docs/build/program-resume) (OSC 7577). After a restart the block's new shell shows what ran
+there and has `rexcee again` at its prompt: Enter starts it, in its folder. No shell reads the program's words, a report counts only from a
+program of that block, with a secret that the block alone was given, and it is forgotten when the program ends. Programs of `root` and of a
+server that `root` runs cannot leave one.
+
+Any other program, or a script around it, can give a command as well, which counts more than what the program says:
 
 ```sh
 rexcee resume -- my-tool --continue 1234    # inside the program: forgotten when it ends
@@ -337,7 +343,7 @@ rexcee resume -b dev                        # show it
 ```
 
 After a restart the block's new shell has the command at its prompt, and Enter runs it. `resume-programs = always` runs it at once, and
-`never` leaves it out. A command that you give at the prompt stays like one with `--stay`, which Windows always needs.
+`never` leaves it out, for both kinds; blocks opened under it give their programs no secret either. A command that you give at the prompt stays like one with `--stay`, which Windows always needs.
 
 `rexcee server restart`, or "Restart the Server" among the window's commands, starts it anew, as after an update: all programs in blocks end. From
 one of its own blocks it works too, and with `--host` for another computer.

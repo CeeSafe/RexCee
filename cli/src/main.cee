@@ -260,6 +260,13 @@ fn commandLine() -> Result<Command, ArgError> {
     )?;
     all.subcommand(ask)?;
 
+    all.subcommand(
+        Command.create(
+            "again",
+            "Start what ran in this block before the server's restart; a new shell has it at its prompt",
+        )?,
+    )?;
+
     var undo = Command.create("undo", "Bring back what was closed last, in the app or with --undoable")?;
     undo.option(jsonOption())?;
     all.subcommand(undo)?;
@@ -1128,6 +1135,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             return Ok(0);
         }
         "ask" => { return askUser(mut server, m); }
+        "again" => { return startsAgain(mut server); }
         "open" => {
             let Ok(names) = m.values("addresses") else { return Err(text("not enough memory")); };
             for (one in names[..]) {

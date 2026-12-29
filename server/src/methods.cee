@@ -592,9 +592,28 @@ impl Server {
                     }
                 }
                 var out = JsonValue.object();
+                if (params.get("command").isSome()) {
+                    // What the user says about the block counts more than what a program said before.
+                    this.runners[i].comebacks.all.clear();
+                    this.runners[i].comebacks.waits = null;
+                } else if (this.runners[i].resume.words.length == 0) {
+                    if (this.comebackJson(i) is Some(told)) {
+                        out.insert("command", told.get("command")!.clone());
+                        out.insert("folder", JsonValue.string(textAt(told, "folder")));
+                        out.insert("stays", JsonValue.fromBool(false));
+                        return Answer.Now(out);
+                    }
+                }
                 out.insert("command", this.runners[i].resume.toJson());
                 out.insert("stays", JsonValue.fromBool(this.runners[i].resume.holder == 0));
                 return Answer.Now(out);
+            }
+            "block.again" => {
+                let process = truncate<u32>((numberAt(params, "process") ?? 0).min(0xFFFFFFFF));
+                return match (this.startComeback(i, process)) {
+                    Some(told) => Answer.Now(told),
+                    null => refused("no program of this block waits to be started again"),
+                };
             }
             "block.mark" => {
                 let at = this.state.blockAt(block) ?? { return refused("no such block"); };

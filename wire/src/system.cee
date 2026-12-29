@@ -63,6 +63,8 @@ extern "C" {
     fn accept(fd: i32, address: *mut sockaddr, length: *mut u32) -> i32;
     fn fork() -> i32;
     fn setsid() -> i32;
+    fn geteuid() -> u32;
+    fn execvp(name: *CChar, arguments: **mut CChar) -> i32;
     fn execv(path: *CChar, arguments: **mut CChar) -> i32;
     fn execve(path: *CChar, arguments: **mut CChar, environment: **mut CChar) -> i32;
     fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
@@ -591,25 +593,87 @@ struct UnixPty {
     fn frontName(borrow this) -> String => nameOfProcess(this.front());
 
     /// The folder that program is in, or "".
-    /// Safety: the buffer has the size that is given. `struct proc_vnodepathinfo` begins with the folder: 152 bytes of
-    /// what it is, then its path in 1024.
-    fn frontFolder(borrow this) -> String {
-        let pid = this.front();
-        if (cfg("target.macos")) {
-            var words = [0u64; 294];
-            let at = borrow mut words[0] as *mut u64;
-            let n = unsafe { proc_pidinfo(pid, 9, 0, at as *mut void, 2352) };
-            if (n != 2352) { return String.create(); }
-            let bytes: Slice<u8> = unsafe { Slice.fromRaw(at as *u8, 2352) };
-            var end: usize = 152;
-            while (end < 1176 && bytes[end] != 0) { end += 1; }
-            return String.from(StringView.fromUtf8(bytes[152..end]) ?? "");
-        } else {
-            let path = String.format($"/proc/{pid}/cwd");
-            let Ok(found) = File.readSymbolicLink(path.view()) else { return String.create(); };
-            return String.from(StringView.fromUtf8(found.view().bytes()) ?? "");
+    fn frontFolder(borrow this) -> String => folderOfProcess(this.front());
+}
+
+/// The folder that a program is in, or "".
+/// Safety: the buffer has the size that is given. `struct proc_vnodepathinfo` begins with the folder: 152 bytes of
+/// what it is, then its path in 1024.
+fn folderOfProcess(pid: i32) -> String {
+    if (cfg("target.macos")) {
+        var words = [0u64; 294];
+        let at = borrow mut words[0] as *mut u64;
+        let n = unsafe { proc_pidinfo(pid, 9, 0, at as *mut void, 2352) };
+        if (n != 2352) { return String.create(); }
+        let bytes: Slice<u8> = unsafe { Slice.fromRaw(at as *u8, 2352) };
+        var end: usize = 152;
+        while (end < 1176 && bytes[end] != 0) { end += 1; }
+        return String.from(StringView.fromUtf8(bytes[152..end]) ?? "");
+    } else {
+        let path = String.format($"/proc/{pid}/cwd");
+        let Ok(found) = File.readSymbolicLink(path.view()) else { return String.create(); };
+        return String.from(StringView.fromUtf8(found.view().bytes()) ?? "");
+    }
+}
+
+/// The folder that a program is in, or "", as always on Windows.
+public fn folderOf(process: u32) -> String =>
+    if (onWindows()) String.create() else folderOfProcess(truncate<i32>(process));
+
+/// The number of the user that this runs as; 0 is the one who may do all, and Windows has no numbers.
+/// Safety: it takes nothing and cannot fail.
+public fn ownUser() -> u32 {
+    if (cfg("!target.windows")) { return unsafe { geteuid() }; }
+    return 1;
+}
+
+/// Since when a process runs, in the system's own measure, and whose it is.
+@derive(Equal)
+public struct Living {
+    public since: u64;
+    public user: u32;
+}
+
+/// A process that runs, or null for one that is gone or has ended.
+/// Safety: the buffer has the size that is given. PROC_PIDTBSDINFO is 3; its 136 bytes have the state at 4 (5 for one that has ended),
+/// the user at 20, and at 120 the seconds and microseconds at which it began.
+public fn livingAt(process: u32) -> Living? {
+    if (process == 0 || process > 0x7FFFFFFF) { return null; }
+    if (cfg("target.windows")) {
+        let since = windowsSince(process);
+        return if (since == 0) null else Some(Living { since: since, user: ownUser() });
+    }
+    if (cfg("target.macos")) {
+        var words = [0u64; 17];
+        let at = borrow mut words[0] as *mut u64;
+        if (unsafe { proc_pidinfo(truncate<i32>(process), 3, 0, at as *mut void, 136) } != 136) { return null; }
+        if (words[0] >> 32 == 5) { return null; }
+        return Some(Living { since: words[15] * 1000000 + words[16], user: truncate<u32>(words[2] >> 32) });
+    }
+    return linuxLiving(process);
+}
+
+/// Has this process be another program, found as the system finds one by its name, with these words. Returns only when that fails.
+/// Safety: the texts live until the call, which either replaces all or changes nothing.
+public fn become(words: Slice<String>) {
+    if (words.length == 0) { return; }
+    let name = zeroEnded(words[0].view());
+    let given = Texts.of(words);
+    if (cfg("!target.windows")) {
+        unsafe {
+            // What this program does not heed, the other would not hear of either.
+            signal(SIGPIPE, 0usize as extern "C" fn(i32));
+            execvp(name.view().ptr as *CChar, given.ptr());
         }
     }
+}
+
+/// Goes to a folder, which programs that are started from here then begin in. Whether it is there.
+/// Safety: the text lives until the call is over.
+public fn goInto(folder: StringView) -> bool {
+    let place = zeroEnded(folder);
+    if (cfg("!target.windows")) { return unsafe { chdir(place.view().ptr as *CChar) } == 0; }
+    return windowsGoInto(folder);
 }
 
 /// The name of the program with this number, or "".

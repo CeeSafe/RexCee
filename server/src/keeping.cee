@@ -189,6 +189,7 @@ impl Server {
                 one.insert("resume", this.runners[i].resume.toJson());
                 one.insert("stays", JsonValue.fromBool(this.runners[i].resume.holder == 0));
             }
+            if (this.comebackJson(i) is Some(again)) { one.insert("again", again); }
             sizes.push(one);
         }
         var out = JsonValue.object();
@@ -308,9 +309,20 @@ impl Server {
         this.state.blocks[at].exit = 0;
         this.state.blocks[at].report = Report.none();
         let i = this.runners.length - 1;
-        if (past.length > 0) {
+        var again = String.create();
+        if (sizes is Some(list)) {
+            if (list.asArray() is Some(all)) {
+                for (k in 0..all.length) {
+                    if (numberAt(all[k], "block") != Some(block)) { continue; }
+                    this.takeResume(i, all[k]);
+                    if (this.runners[i].resume.words.length == 0) { again = this.takeComeback(i, all[k]); }
+                }
+            }
+        }
+        if (past.length > 0 || again.length > 0) {
             this.runners[i].terminal.feed(past[..]);
-            this.runners[i].terminal.feed(seam(was.view()).view().bytes());
+            if (past.length > 0) { this.runners[i].terminal.feed(seam(was.view()).view().bytes()); }
+            this.runners[i].terminal.feed(again.view().bytes());
             if (onWindows()) {
                 // The system's terminal there begins with clearing the screen: what was shown goes up into the past before that.
                 for (_ in 0..rows) { this.runners[i].terminal.feed("\r\n".bytes()); }
@@ -320,13 +332,6 @@ impl Server {
             let _ = this.runners[i].terminal.takeReplies();
             let _ = this.runners[i].terminal.takeSigns();
             this.runners[i].bells = this.runners[i].terminal.bells;
-        }
-        if (sizes is Some(list)) {
-            if (list.asArray() is Some(all)) {
-                for (k in 0..all.length) {
-                    if (numberAt(all[k], "block") == Some(block)) { this.takeResume(i, all[k]); }
-                }
-            }
         }
         return true;
     }

@@ -1,0 +1,50 @@
+// `rexcee again`: what a new shell gets after a restart of the server, to start the program that ran there before. The program's words
+// come from the server and go to the program, and no shell ever reads them.
+
+import json;
+import rex_model;
+import rex_wire;
+
+fn startsAgain(server: borrow mut Caller) -> Result<i32, String> {
+    let own = (Environment.variable("REXCEE_BLOCK") ?? "").parseInt<u64>() ?? {
+        return Err(String.from("this is for a shell in a block of RexCee"));
+    };
+    var params = JsonValue.object();
+    params.insert("block", JsonValue.fromU64(own));
+    params.insert("process", JsonValue.fromU64(Process.id() as u64));
+    let told = server.call("block.again", params)?;
+    var words = Vector<String>.create();
+    if (told.get("command") is Some(list)) {
+        if (list.asArray() is Some(all)) { for (i in 0..all.length) { words.push(String.from(all[i].asStr() ?? "")); } }
+    }
+    if (words.length == 0) { return Err(String.from("the server gave no program")); }
+    let folder = String.from(textAt(told, "folder"));
+    let name = words[0].clone();
+    if (folder.length > 0) {
+        if (goInto(folder.view())) {
+            let _ = Environment.setVariable("PWD", folder.view());
+        } else if (flagAt(told, "named")) {
+            return Err(String.format($"its folder is gone: {folder}"));
+        }
+    }
+    if (onWindows()) {
+        // cmd reads the words of such a file as its own text.
+        for (end in [".bat", ".cmd"]) {
+            let from = name.length.max(4) - 4;
+            if (name.length >= 4 &&
+                name.view().bytes()[from..].length == 4 && name.view()[from..].equalsIgnoreAsciiCase(
+                end,
+            )) {
+                return Err(String.format($"{name} is a script for cmd, which would read the words anew"));
+            }
+        }
+        var given = Vector<StringView>.create();
+        for (i in 1..words.length) { given.push(words[i].view()); }
+        let Ok(var child) = Process.spawn(name.view(), given, ChildOptions.inherit()) else {
+            return Err(String.format($"{name} cannot be started"));
+        };
+        return Ok(match (child.wait()) { Ok(ChildExit.Status(n)) => n, _ => 1 });
+    }
+    become(words[..]);
+    return Err(String.format($"{name} cannot be started"));
+}

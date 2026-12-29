@@ -20,7 +20,7 @@ fn method<region r>(
 ) -> Method<r> =>
     Method { name: name, takes: takes, gives: gives, about: about };
 
-public const METHODS: usize = 71;
+public const METHODS: usize = 72;
 
 public fn allMethods() -> [Method<static>; METHODS] => [
     method(
@@ -173,6 +173,12 @@ public fn allMethods() -> [Method<static>; METHODS] => [
         "block:number command:words? stays:yes?",
         "command:words stays:yes",
         "The command that brings a program back after a restart",
+    ),
+    method(
+        "block.again",
+        "block:number process:number?",
+        "command:words folder:text named:yes",
+        "Takes the program that waits to be started again, for the process that will be it",
     ),
     method("block.mark", "block:number unread:yes?", "", "Marks a block as read or unread"),
     method("block.notify", "block:number title:text? text:text?", "", "Tells the user something in a block's name"),

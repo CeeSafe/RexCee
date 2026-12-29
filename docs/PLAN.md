@@ -117,6 +117,7 @@ AppleScript and Shortcuts need more Objective-C classes than Finder's service, w
 | `cd pack && ceesafec build && out/rexcee_pack` | that the bundle is made and its signature holds |
 | `ceesafec build --target linux --arch x86_64 --cc …` in cli | that Linux still compiles |
 | `cli/tests/own.sh` | commands and reactions of the configuration |
+| `cli/tests/kept.sh`, `cli/tests/comeback.sh` | sessions and programs after a restart of the server, and what programs report of how they start again |
 | `cli/tests/hosts.sh` | ports, sockets and the ssh agent, with an sshd of its own |
 | `cli/tests/pair.sh` | paired devices and those that only watch, with an sshd of its own |
 | `app/tests/again.sh`, on macOS | connections that end under the window and are made again |

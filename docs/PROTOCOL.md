@@ -77,7 +77,8 @@ Those who show a block get `{"event": "clipboard", "block", "text"}` when its pr
 | window.away | window, on (else it changes): all its floating blocks | |
 | block.place | block, x, y, w, h | |
 | block.notify | block, title, text | |
-| block.resume | block, command (a list of words; an empty one takes it away; without it nothing changes), stays (it outlives the program) | command, stays |
+| block.resume | block, command (a list of words; an empty one takes it away, and what programs reported too; without it nothing changes), stays (it outlives the program) | command, stays; folder for one that a program reported |
+| block.again | block, process (that will be the program) | command, folder, named (the program gave the folder itself). Once only; an error when none waits |
 | block.report | block, state (idle, working, blocked, error, done or clear), message, title, app, kind, id, progress | |
 | block.mark | block, unread (true if left out) | |
 | block.zoom | block, on (else it changes) | |
@@ -118,6 +119,20 @@ their numbers, and starts a shell in each block's folder. What programs were sta
 
 The exception is a command that was given with `block.resume`. It is in `sessions.json` beside the terminal's size, and in no state that
 clients get. It belongs to the program that has the terminal when it is given, and is forgotten once another has it.
+
+## How programs start again
+
+A block's first process has `OSC7577_TOKEN`, 43 random characters that are new for each block and each start. Programs report by the
+[Program Resume Protocol](https://superlogical.com/rex/docs/build/program-resume), OSC 7577, with a hash over that token. The server takes a
+report whose hash and time are right, from a process that runs below the block's own and belongs to the same user; one that is right but has
+something wrong in it takes the process's command away. There is no token with `resume-programs = never`, for a server that `root` runs, and
+here for blocks of other computers, whose own server gives one. One that the server was itself started with is not passed on.
+
+A command is kept in `sessions.json` as `again` beside the terminal's size, until 2 seconds after its process ended. Of several the server
+takes the one whose process started the others. After a restart it types `rexcee again` into the new shell, with Enter only for
+`resume-programs = always`, and shows the command above it, with characters that cannot be seen written as `<U+202e>`. `rexcee again` asks for
+the command by `block.again`, goes to the folder and becomes the program; on Windows it starts it and waits. If the program had named a
+folder that is gone, it is not offered. A command that failed to start is not tried again.
 
 ## What programs say they are doing
 

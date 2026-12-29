@@ -13,7 +13,7 @@ for updates by itself unless you have it do so.
   showed, to a folder on your computer that only your account may enter. `keep-sessions = layout` leaves out what they showed, and
   `keep-sessions = nothing` keeps nothing and removes what was kept. Anything that is shown there, passwords included, can be seen by
   whoever can use your account on that computer.
-- **Commands that bring programs back**, if a program or you gave one with `rexcee resume`. They are kept in that folder too, unless
+- **Commands that bring programs back**, if a program reported one or you gave one with `rexcee resume`. They are kept in that folder too, unless
   `keep-sessions = nothing`.
 - **Names of sessions, programs and folders**, to show them in the window. They are kept in the same way.
 - **The last 30 folders that your terminals stayed in**, to open a window there again. They are kept in the same way, and forgotten with

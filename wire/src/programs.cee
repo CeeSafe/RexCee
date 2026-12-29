@@ -52,6 +52,27 @@ public fn descendants(all: Slice<Kin>, root: u32) -> Vector<Kin> {
     return out;
 }
 
+/// Whether a process descends from another, or is it.
+public fn isBelow(process: u32, root: u32) -> bool {
+    var names = Vector<String>.create();
+    let all = if (onWindows()) windowsProcesses(mut names) else if (onMac()) macProcesses() else linuxProcesses();
+    return comesFrom(all[..], process, root);
+}
+
+/// Goes from a process to the one that started it, and on.
+public fn comesFrom(all: Slice<Kin>, process: u32, root: u32) -> bool {
+    var at = process;
+    // Not for ever, should they go round.
+    for (_ in 0usize..256) {
+        if (at == root) { return true; }
+        var next: u32 = 0;
+        for (i in 0..all.length) { if (all[i].process == at) { next = all[i].parent; } }
+        if (next == 0 || next == at) { return false; }
+        at = next;
+    }
+    return false;
+}
+
 /// The programs with these numbers and all that they started, with what they listen on. One that is gone is not there, and none when
 /// the system tells nothing.
 public fn programsBelow(roots: Slice<u32>) -> Vector<Program> {
@@ -159,6 +180,36 @@ public fn parentIn(stat: StringView) -> u32? {
         at += 1;
     }
     return null;
+}
+
+/// The part of a process's `stat` after its name, from 0 for the state.
+fn partIn(stat: StringView, place: usize) -> String {
+    var end = stat.length;
+    while (end > 0 && stat.bytes()[end - 1] != ')') { end -= 1; }
+    var at: usize = 0;
+    for (part in stat[end..].trim().split(" ")) {
+        if (at == place) { return String.from(part); }
+        at += 1;
+    }
+    return String.create();
+}
+
+fn linuxLiving(process: u32) -> Living? {
+    let stat = procFile(String.format($"/proc/{process}/stat").view());
+    let state = partIn(stat.view(), 0);
+    if (state.length == 0 || state.view() == "Z" || state.view() == "X") { return null; }
+    let about = procFile(String.format($"/proc/{process}/status").view());
+    var user: u32? = null;
+    for (line in about.view().split("\n")) {
+        if (!line.startsWith("Uid:")) { continue; }
+        // The one it was started by, then the one whose rights it has.
+        var at: usize = 0;
+        for (part in line.split("\t")) {
+            if (at == 2) { user = part.trim().parseInt<u32>(); }
+            at += 1;
+        }
+    }
+    return Some(Living { since: partIn(stat.view(), 19).view().parseInt<u64>() ?? 0, user: user ?? { return null; } });
 }
 
 fn linuxProcesses() -> Vector<Kin> {

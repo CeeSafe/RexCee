@@ -16,6 +16,8 @@ enum Told {
     Progress(String),
     /// Whether such reports are understood.
     Asks,
+    /// How the program starts again: the body of an `OSC 7577`.
+    Comeback(String),
     /// A shell shows its prompt.
     Prompt,
     /// It puts a text on the clipboard, or wants to have what is there (OSC 52).
@@ -103,6 +105,8 @@ fn toldIn(bytes: Slice<u8>) -> Told? {
         let body = whole["7501;".length..].trim();
         return Some(if (body == "?") Told.Asks else Told.Report(String.from(body)));
     }
+    // As it is: a hash is over its bytes.
+    if (whole.startsWith("7577;")) { return Some(Told.Comeback(String.from(whole["7577;".length..]))); }
     if (whole.startsWith("9;4;")) { return Some(Told.Progress(String.from(whole["9;4;".length..]))); }
     if (whole == "133;A" || whole.startsWith("133;A;")) { return Some(Told.Prompt); }
     return match (noticeIn(bytes)) { Some(one) => Some(Told.Notice(one)), null => null };

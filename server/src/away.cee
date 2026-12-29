@@ -123,6 +123,8 @@ impl Server {
         )) { return false; }
         let i = this.runners.length - 1;
         this.runners[i].away = Some(away);
+        // Its programs report to the server there.
+        this.runners[i].comebacks = Comebacks.with(String.create());
         return true;
     }
 

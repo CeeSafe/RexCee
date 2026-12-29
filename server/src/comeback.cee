@@ -1,0 +1,425 @@
+// Programs that say themselves how they start again: the Program Resume Protocol, OSC 7577, revision 0.6
+// (https://www.superlogical.com/rex/docs/build/program-resume). A report counts only with a hash over a token that the block's first
+// process has in its environment, so that no text that is merely shown, and no other computer, can leave a command here.
+//
+// Nothing of a report ever becomes a shell's text: the new shell gets `rexcee again`, which takes the words from the server and starts
+// the program itself.
+
+import json;
+import rex_config;
+import rex_model;
+import rex_wire;
+
+/// The variable that has the token.
+const TOKEN: StringView<static> = "OSC7577_TOKEN";
+/// How far a report's time may be from ours, in seconds.
+const MOST_APART: i64 = 60;
+/// How long after its program's end a command still counts: when all ends, programs may go first.
+const ENDED_MS: u64 = 2000;
+/// The most commands that are held for one block, and times of programs that have reported.
+const MOST_COMEBACKS: usize = 32;
+
+/// A command that brings a program back.
+struct Comeback {
+    process: u32;
+    since: u64;
+    words: Vector<String>;
+    folder: String;
+    /// The program named the folder itself, so without that it is not to run.
+    named: bool;
+    /// When its program ended, or 0.
+    ended: u64;
+    /// It is the one that was just started again, which has not reported itself.
+    old: bool;
+}
+
+/// When a process reported last.
+struct Heard {
+    process: u32;
+    time: i64;
+}
+
+struct Comebacks {
+    /// Empty where reports do not count.
+    token: String;
+    all: Vector<Comeback>;
+    heard: Vector<Heard>;
+    /// One from before the restart that was not started yet, and the shell that it waits in.
+    waits: Comeback?;
+    waitsIn: u32;
+}
+
+impl Comeback {
+    fn toJson(borrow this) -> JsonValue {
+        var words = JsonValue.array();
+        for (w in this.words[..]) { words.push(JsonValue.string(w.view())); }
+        var out = JsonValue.object();
+        out.insert("command", words);
+        out.insert("folder", JsonValue.string(this.folder.view()));
+        out.insert("named", JsonValue.fromBool(this.named));
+        return out;
+    }
+
+    /// What the file has, if it is still as a report may have it.
+    fn fromJson(value: borrow JsonValue) -> Comeback? {
+        let words = resumedWords(value.get("command") ?? { return null; }) ?? { return null; };
+        if (words.length == 0 || !isStartable(words[0].view(), onWindows())) { return null; }
+        let folder = textAt(value, "folder");
+        if (hasControl(folder)) { return null; }
+        return Some(Comeback {
+            process: 0, since: 0, words: words, folder: String.from(folder), named: flagAt(
+                value,
+                "named",
+            ), ended: 0, old: false,
+        });
+    }
+}
+
+impl Comebacks {
+    fn with(token: String) -> Comebacks => Comebacks {
+        token: token, all: Vector<Comeback>.create(), heard: Vector<Heard>.create(), waits: null, waitsIn: 0,
+    };
+
+    /// Forgets those of a process. Whether there were any.
+    fn drop(borrow mut this, process: u32) -> bool {
+        var had = false;
+        var i: usize = 0;
+        while (i < this.all.length) {
+            if (this.all[i].process == process) {
+                let _ = this.all.remove(i);
+                had = true;
+            } else {
+                i += 1;
+            }
+        }
+        return had;
+    }
+
+    fn isEmpty(borrow this) -> bool => this.all.length == 0 && this.waits.isNull();
+}
+
+/// 43 letters of 64, which are 256 random bits; empty when the system has none to give.
+fn newProof() -> String {
+    var bytes = [0u8; 43];
+    if (Random.fill(mut bytes[..]).isErr()) { return String.create(); }
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".bytes();
+    var out = String.create();
+    for (b in bytes) { out.appendChar(letters[(b & 63) as usize] as u32); }
+    return out;
+}
+
+fn hasControl(text: StringView) -> bool {
+    for (c in text.chars()) { if (c.value < 0x20 || (c.value >= 0x7F && c.value < 0xA0)) { return true; } }
+    return false;
+}
+
+fn isWhole(path: StringView, windows: bool) -> bool {
+    if (!windows) { return path.startsWith("/"); }
+    if (path.startsWith("\\\\")) { return path.length > 2; }
+    let b = path.bytes();
+    return b.length >= 3 &&
+        ((b[0] | 0x20) >= 'a' && (b[0] | 0x20) <= 'z') && b[1] == ':' && (b[2] == '\\' || b[2] == '/');
+}
+
+/// Whether a word can name the program: a whole path, or a name alone.
+fn isStartable(word: StringView, windows: bool) -> bool {
+    if (word.length == 0) { return false; }
+    if (isWhole(word, windows)) { return true; }
+    if (word.startsWith("-") || word.contains("/")) { return false; }
+    return !windows || (!word.contains("\\") && !word.contains(":"));
+}
+
+/// A text in base64 with its padding or none, or null.
+fn plainText(part: StringView) -> String? {
+    if (part.endsWith("=") && part.length % 4 != 0) { return null; }
+    let bytes = fromBase64(part) ?? { return null; };
+    let text = StringView.fromUtf8(bytes[..]) ?? { return null; };
+    return if (hasControl(text)) null else Some(String.from(text));
+}
+
+/// A number as the protocol writes it: no zero before it.
+fn plainNumber(text: StringView) -> u64? {
+    if (text.length == 0 || text.bytes()[0] == '0') { return null; }
+    for (b in text.bytes()) { if (b < '0' || b > '9') { return null; } }
+    return text.parseInt<u64>();
+}
+
+/// The hash of a report's other keys with the token.
+fn proofOf(body: StringView, token: StringView) -> String {
+    var sum = Sha256.create();
+    sum.update(body.bytes());
+    sum.update(":".bytes());
+    sum.update(token.bytes());
+    var out = String.create();
+    for (b in sum.finish()) { out.append(String.format($"{b:02x}").view()); }
+    return out;
+}
+
+enum Reported {
+    /// It has no effect at all.
+    Nothing,
+    /// The process's commands are to be forgotten: it wants that, or gave one that cannot be taken.
+    Forget(u32),
+    Keep(Comeback),
+}
+
+/// What a report says, the bytes after `7577;`, and when it was made. `now` is in seconds since 1970.
+fn reportedIn(body: StringView, token: StringView, now: i64, windows: bool) -> (Reported, i64) {
+    if (token.length == 0 || body.length < 69) { return (Reported.Nothing, 0); }
+    // First the hash and the time: until these are right it is not known who speaks.
+    let end = body.length - 69;
+    if (!body.bytes()[end..].startsWith(":mac=".bytes())) { return (Reported.Nothing, 0); }
+    let rest = StringView.fromUtf8(body.bytes()[..end]) ?? { return (Reported.Nothing, 0); };
+    if (proofOf(rest, token).view().bytes() != body.bytes()[end + 5..]) { return (Reported.Nothing, 0); }
+    var time: i64? = null;
+    var process: u64? = null;
+    for (pair in rest.split(":")) {
+        if (pair.startsWith("time=") && time.isNull()) {
+            let made = plainNumber(pair[5..]) ?? 0;
+            if (made > 0 && made < 1u64 << 62) { time = Some(truncate<i64>(made)); }
+        }
+        if (pair.startsWith("pid=") && process.isNull()) { process = plainNumber(pair[4..]); }
+    }
+    let made = time ?? { return (Reported.Nothing, 0); };
+    if (made > now + MOST_APART || made < now - MOST_APART) { return (Reported.Nothing, 0); }
+    let number = process ?? 0;
+    if (number == 0 || number > 0xFFFFFFFF) { return (Reported.Nothing, 0); }
+    let owner = truncate<u32>(number);
+    var one = commandIn(rest, windows) ?? { return (Reported.Forget(owner), made); };
+    if (one.words.length == 0) { return (Reported.Forget(owner), made); }
+    one.process = owner;
+    return (Reported.Keep(one), made);
+}
+
+/// The command of a report whose hash is right, without words for one that takes it away; null when something in it is wrong.
+fn commandIn(rest: StringView, windows: bool) -> Comeback? {
+    var seen = Vector<String>.create();
+    var out = Comeback {
+        process: 0, since: 0, words: Vector<String>.create(), folder: String.create(), named: false, ended: 0, old: false,
+    };
+    var clears = false;
+    for (pair in rest.split(":")) {
+        let at = pair.indexOf("=") ?? { return null; };
+        let (key, value) = (pair[..at], pair[at + 1..]);
+        if (key.length == 0) { return null; }
+        for (b in key.bytes()) { if (b < 'a' || b > 'z') { return null; } }
+        for (b in value.bytes()) {
+            let isLetter = ((b | 0x20) >= 'a' && (b | 0x20) <= 'z') || (b >= '0' && b <= '9');
+            if (!isLetter && b != '_' && b != '.' && b != ',' && b != '+' && b != '/' && b != '=' && b != '-') {
+                return null;
+            }
+        }
+        for (one in seen[..]) { if (one.view() == key) { return null; } }
+        seen.push(String.from(key));
+        match (key) {
+            "pid" | "time" => { if (plainNumber(value).isNull()) { return null; } }
+            // It is the last one alone.
+            "mac" => { return null; }
+            "clear" => {
+                if (value != "1") { return null; }
+                clears = true;
+            }
+            "need" => {
+                for (name in value.split(",")) {
+                    if (name != "pid" && name != "time" && name != "mac" && name != "argv" && name != "cwd" &&
+                        name != "clear" && name != "need") { return null; }
+                }
+            }
+            "cwd" => {
+                let folder = plainText(value) ?? { return null; };
+                if (!isWhole(folder.view(), windows)) { return null; }
+                out.folder = folder;
+                out.named = true;
+            }
+            "argv" => {
+                var length: usize = 0;
+                for (part in value.split(",")) {
+                    let word = plainText(part) ?? { return null; };
+                    length += word.length + 1;
+                    out.words.push(word);
+                }
+                if (length > MOST_RESUMED || out.words.length > MOST_WORDS) { return null; }
+                if (!isStartable(out.words[0].view(), windows)) { return null; }
+            }
+            _ => {}
+        }
+    }
+    // One of the two, and not both.
+    if (clears == (out.words.length > 0)) { return null; }
+    return Some(out);
+}
+
+/// A command as its user is shown it, in one line: signs that are not seen, or turn the text round, by their numbers.
+fn shownCommand(words: Slice<String>) -> String {
+    var out = String.create();
+    for (i in 0..words.length) {
+        if (i > 0) { out.append(" "); }
+        var word = String.create();
+        for (c in words[i].view().chars()) {
+            let v = c.value;
+            let hides =
+                v < 0x20 ||
+                    (v >= 0x7F && v <= 0xA0) || v == 0xAD || v == 0x61C || v == 0x180E ||
+                    (v >= 0x200B && v <= 0x200F) ||
+                    (v >= 0x2028 && v <= 0x202F) ||
+                    (v >= 0x2060 && v <= 0x206F) || (v >= 0xFE00 && v <= 0xFE0F) || v == 0xFEFF ||
+                    (v >= 0xE0000 && v <= 0xE0FFF);
+            if (hides) { word.append(String.format($"<U+{v:04x}>").view()); } else { word.appendChar(v); }
+        }
+        if (isPlainWord(word.view())) { out.append(word.view()); } else { out.append(quoted(word.view()).view()); }
+    }
+    return out;
+}
+
+impl Server {
+    /// The token for a new block; empty where its programs' reports are not to count: the user wants none, or may do all here.
+    fn tokenFor(borrow this) -> String =>
+        if (this.keeper.resumes == Resumes.Never || ownUser() == 0) String.create() else newProof();
+
+    /// Takes a report over.
+    fn hearComeback(borrow mut this, i: usize, body: StringView) {
+        if (this.keeper.resumes == Resumes.Never) { return; }
+        let now = Clock.unixMillis() / 1000;
+        let (said, time) = reportedIn(body, this.runners[i].comebacks.token.view(), now, onWindows());
+        let owner = match (borrow said) {
+            Reported.Nothing => { return; }
+            Reported.Forget(process) => process + 0,
+            Reported.Keep(one) => one.process + 0,
+        };
+        // One that was made before the last one is an old one that somebody shows again.
+        for (one in this.runners[i].comebacks.heard[..]) { if (one.process == owner && time < one.time) { return; } }
+        var good: Comeback? = null;
+        if (said is Reported.Keep(one)) { good = this.checked(i, one); }
+        let there = borrow mut this.runners[i].comebacks;
+        let had = there.drop(owner);
+        var k: usize = 0;
+        while (k < there.heard.length) {
+            if (there.heard[k].process == owner || there.heard.length >= MOST_COMEBACKS) {
+                let _ = there.heard.remove(k);
+            } else {
+                k += 1;
+            }
+        }
+        there.heard.push(Heard { process: owner, time: time });
+        let one = good ?? {
+            if (had) { this.state.touch(); }
+            return;
+        };
+        // The one that was started again speaks for itself now, or what it started in its place does.
+        k = 0;
+        while (k < there.all.length) { if (there.all[k].old) { let _ = there.all.remove(k); } else { k += 1; } }
+        if (there.all.length >= MOST_COMEBACKS) { let _ = there.all.remove(0); }
+        there.all.push(one);
+        there.waits = null;
+        this.state.touch();
+    }
+
+    /// A command whose program runs in this block, as this user, with the folder it is in; else null.
+    fn checked(borrow this, i: usize, given: Comeback) -> Comeback? {
+        var one = given;
+        let living = livingAt(one.process) ?? { return null; };
+        if (living.user != ownUser() || !isBelow(one.process, this.runners[i].pty.process())) { return null; }
+        one.since = living.since;
+        if (!one.named) { one.folder = folderOf(one.process); }
+        return Some(one);
+    }
+
+    /// Forgets the commands of programs that have ended, and one that waits in a shell where something else was started.
+    fn lookAtComebacks(borrow mut this, i: usize) {
+        if (this.runners[i].comebacks.isEmpty()) { return; }
+        let now = Timer.now();
+        let front = this.runners[i].pty.frontProcess();
+        let isOurs = this.runners[i].pty.frontName().view() == "rexcee";
+        let typed = this.runners[i].resume.typed.length > 0;
+        let there = borrow mut this.runners[i].comebacks;
+        var changed = false;
+        if (there.waits.isSome() && !typed && front != 0 && !isOurs) {
+            if (there.waitsIn == 0) { there.waitsIn = front; }
+            if (there.waitsIn != front) {
+                there.waits = null;
+                changed = true;
+            }
+        }
+        var k: usize = 0;
+        while (k < there.all.length) {
+            let runs = match (livingAt(there.all[k].process)) {
+                Some(living) => living.since == there.all[k].since,
+                null => false,
+            };
+            if (runs) {
+                k += 1;
+                continue;
+            }
+            if (there.all[k].ended == 0) { there.all[k].ended = now; }
+            if (now >= there.all[k].ended + ENDED_MS) {
+                let _ = there.all.remove(k);
+                changed = true;
+            } else {
+                k += 1;
+            }
+        }
+        if (changed) { this.state.touch(); }
+    }
+
+    /// The command that would bring the block's program back: of one that others were started by rather than of these, then of the one
+    /// that has the terminal, then the latest.
+    fn comebackOf(borrow this, i: usize) -> usize? {
+        let all = borrow this.runners[i].comebacks.all;
+        if (all.length == 0) { return null; }
+        var best = all.length - 1;
+        if (all.length == 1) { return Some(best); }
+        let front = this.runners[i].pty.frontProcess();
+        for (k in 0..all.length) { if (all[k].process == front) { best = k; } }
+        for (_ in 0..all.length) {
+            var above: usize? = null;
+            for (k in 0..all.length) {
+                if (k != best && isBelow(all[best].process, all[k].process)) { above = Some(k); }
+            }
+            best = above ?? { return Some(best); };
+        }
+        return Some(best);
+    }
+
+    fn comebackJson(borrow this, i: usize) -> JsonValue? {
+        if (borrow this.runners[i].comebacks.waits is Some(one)) { return Some(one.toJson()); }
+        let k = this.comebackOf(i) ?? { return null; };
+        return Some(this.runners[i].comebacks.all[k].toJson());
+    }
+
+    /// A block came back: what its program told is to be started from its shell. The line that tells the user of it.
+    fn takeComeback(borrow mut this, i: usize, kept: borrow JsonValue) -> String {
+        let nothing = String.create();
+        if (this.runners[i].comebacks.token.length == 0) { return nothing; }
+        let one = Comeback.fromJson(kept.get("again") ?? { return nothing; }) ?? { return nothing; };
+        if (one.named && Directory.list(one.folder.view()).isErr()) {
+            this.log.write("a program does not start again, as its folder is gone");
+            return nothing;
+        }
+        let own = ownCommand() ?? { return nothing; };
+        // Of ours alone. On Windows a path with spaces is a text for PowerShell, so that PATH has to have it.
+        var line = if (onWindows()) (if (isPlainPath(own.view())) own else String.from("rexcee"))
+            else if (isPlainWord(own.view())) own else quoted(own.view());
+        line.append(" again");
+        let shown = shownCommand(one.words[..]);
+        let always = this.keeper.resumes == Resumes.Always;
+        if (always) { line.append("\r"); }
+        this.runners[i].resume.typed = line;
+        this.runners[i].comebacks.waits = Some(one);
+        let how = if (always) "starts again" else "Enter starts again";
+        return String.format($"\u{1B}[0m\u{1B}[2m── {how}: {shown} ──\u{1B}[0m\r\n");
+    }
+
+    /// Gives what waits to the process that will be it, once.
+    fn startComeback(borrow mut this, i: usize, process: u32) -> JsonValue? {
+        var one = this.runners[i].comebacks.waits.take() ?? { return null; };
+        let out = one.toJson();
+        this.state.touch();
+        let living = livingAt(process) ?? { return Some(out); };
+        if (!isBelow(process, this.runners[i].pty.process())) { return Some(out); }
+        one.process = process;
+        one.since = living.since;
+        one.old = true;
+        this.runners[i].comebacks.all.push(one);
+        return Some(out);
+    }
+}
