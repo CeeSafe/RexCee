@@ -26,6 +26,8 @@ It needs Xcode's tools, a "Developer ID Application" certificate in the keychain
 The version is the one in `app/ceesafe.toml`. Two things are sent to Apple, the app and then the disk image, so that both open on a Mac
 that is offline. When Apple refuses one, its reasons are printed.
 
+A release that GitHub has as a "pre-release" is told only to those with `update-channel = preview`. Once the mark is taken away, all hear of it.
+
 ## Windows
 
     deploy/windows/package.sh 1.0.0 me@pc               # deploy/out/RexCee-1.0.0-windows-x64.msix

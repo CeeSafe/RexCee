@@ -48,15 +48,15 @@ Free, in all markets, without a trial, for the public. A submission that passed 
 > - For other computers, ssh has to be set up on them, with a key.
 > - RexCee runs the shells you have, such as PowerShell and Command Prompt. It does not bring its own.
 
-**What's new in this version** (up to 1500), for 1.3.0. Leave it empty while no version was published.
+**What's new in this version** (up to 1500), for 1.4.0. Leave it empty while no version was published.
 
-> - A form for all settings, themes of your own, and many more settings
-> - Sessions come back after a restart, with their layout, folders and what they showed
-> - Lists to go to any session, window or block, and to see which ports your programs listen on
-> - Copy mode, keys that follow one another, and keys that type text or run your own commands
-> - Activity: programs can say whether they work, wait for you, failed or are done
-> - Drop files on a terminal, paste pictures as files
-> - Floating terminals can be put away and brought back
+> - Several RexCee windows at once, and sessions that move from one to another
+> - Programs in the background: they need no tab, and get one when you want to see them
+> - A program can tell which command brings it back after a restart. RexCee puts it at the prompt, and you decide
+> - Links that begin with rexcee:// open a session, tab or terminal
+> - Open a tab in a folder you used lately
+> - Tabs and headings that hide until you need them, signs for programs, and an edge around the active terminal in your colour
+> - Each window takes less memory
 
 **Product features** (up to 20, each up to 200)
 
