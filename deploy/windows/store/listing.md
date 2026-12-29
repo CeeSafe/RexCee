@@ -41,10 +41,10 @@ Free, in all markets, without a trial, for the public. A submission that passed 
 > The command "rexcee" does from any terminal what the window does: start sessions, run programs, send text, wait for a result, and read what a terminal shows. It answers in JSON if you like.
 >
 > YOURS
-> Dark and light themes, your own colours and your own keys, in one plain text file. No account, no advertising, and nothing is sent to us. The source code is open.
+> Dark and light themes, your own colours and your own keys, set in a form or in one plain text file. No account, no advertising, and nothing is sent to us. The source code is open.
 >
 > GOOD TO KNOW
-> - Programs keep running until you end them, stop RexCee's server or restart the computer.
+> - Programs keep running until you end them, stop RexCee's server or restart the computer. After that your sessions come back, each terminal with a new shell.
 > - For other computers, ssh has to be set up on them, with a key.
 > - RexCee runs the shells you have, such as PowerShell and Command Prompt. It does not bring its own.
 
@@ -70,10 +70,10 @@ Free, in all markets, without a trial, for the public. A submission that passed 
 8. A device can be allowed to watch without typing
 9. The command "rexcee" for scripts, with JSON answers
 10. Dark and light themes, your own colours and keys
-11. A form for all settings, and themes of your own
-12. Sessions come back after a restart, each with a new shell
-13. A list of the ports that your programs listen on
-14. An icon in the notification area to start, stop and restart the server
+11. An icon in the notification area to start, stop and restart the server
+12. A form for all settings, and themes of your own
+13. Sessions come back after a restart, each with a new shell
+14. A list of the ports that your programs listen on
 
 **Screenshots** (PNG, at least 1366 × 768; these are 1920 × 1080, taken on Windows)
 
