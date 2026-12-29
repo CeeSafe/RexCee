@@ -1,0 +1,204 @@
+// What a terminal sends for keys, the mouse and what is pasted, taken apart.
+
+/// One thing that the user did.
+public enum Press {
+    Letter(u32),
+    /// With Ctrl, as its small letter.
+    Control(u8),
+    Enter,
+    Escape,
+    Tab,
+    Backspace,
+    Up,
+    Down,
+    Left,
+    Right,
+    PageUp,
+    PageDown,
+    Home,
+    End,
+    /// The left button, in this column and row from 0.
+    Click(usize, usize),
+    /// The wheel, down or up.
+    Wheel(bool),
+    /// Pasted, or dropped on the terminal.
+    Pasted(String),
+}
+
+const PASTE: StringView<static> = "\u{1B}[200~";
+const PASTE_END: StringView<static> = "\u{1B}[201~";
+/// More is no paste for a program that wants a path.
+const MOST_PASTED: usize = 65536;
+
+/// The bytes that have come and are not taken apart yet.
+public struct Keys {
+    bytes: Vector<u8>;
+
+    public fn create() -> Keys => Keys { bytes: Vector<u8>.create() };
+
+    /// Whether something waits for its rest.
+    public fn isHalf(borrow this) -> bool => this.bytes.length > 0;
+
+    /// What the bytes with those from before come to. With `isAll` no more came for a while: an escape then is the key itself.
+    public fn take(borrow mut this, more: Slice<u8>, isAll: bool, out: borrow mut Vector<Press>) {
+        this.bytes.extend(more);
+        var at: usize = 0;
+        while (at < this.bytes.length) {
+            let used = pressAt(this.bytes[at..], isAll, mut out);
+            if (used == 0) { break; }
+            at += used;
+        }
+        var rest = Vector<u8>.create();
+        rest.extend(this.bytes[at..]);
+        this.bytes = rest;
+        if (this.bytes.length > MOST_PASTED) { this.bytes.clear(); }
+    }
+}
+
+fn holdsAt(bytes: Slice<u8>, at: usize, what: Slice<u8>) -> bool =>
+    at + what.length <= bytes.length && bytes[at..at + what.length] == what;
+
+/// Takes the first thing off the bytes. How many it had; 0 when its rest is still to come.
+fn pressAt(bytes: Slice<u8>, isAll: bool, out: borrow mut Vector<Press>) -> usize {
+    let b = bytes[0];
+    if (b == 0x1B) { return escapeAt(bytes, isAll, mut out); }
+    if (b == 13 || b == 10) {
+        out.push(Press.Enter);
+        return 1;
+    }
+    if (b == 9) {
+        out.push(Press.Tab);
+        return 1;
+    }
+    if (b == 127 || b == 8) {
+        out.push(Press.Backspace);
+        return 1;
+    }
+    if (b < 32) {
+        if (b > 0 && b < 27) { out.push(Press.Control(b + 0x60)); }
+        return 1;
+    }
+    let long: usize = if (b < 0x80) 1 else if (b < 0xE0) 2 else if (b < 0xF0) 3 else 4;
+    if (bytes.length < long && !isAll) { return 0; }
+    let one = letterAt(bytes, 0);
+    if (one.isWhole) { out.push(Press.Letter(one.code)); }
+    return one.long;
+}
+
+fn escapeAt(bytes: Slice<u8>, isAll: bool, out: borrow mut Vector<Press>) -> usize {
+    if (bytes.length == 1) {
+        if (!isAll) { return 0; }
+        out.push(Press.Escape);
+        return 1;
+    }
+    if (bytes[1] == 0x1B) {
+        out.push(Press.Escape);
+        return 1;
+    }
+    if (bytes[1] == 'O') {
+        if (bytes.length < 3) { return if (isAll) 2 else 0; }
+        putNamed(bytes[2], mut out);
+        return 3;
+    }
+    // With Alt: nothing here has such a key.
+    if (bytes[1] != '[') { return 2; }
+    if (holdsAt(bytes, 0, PASTE.bytes())) {
+        for (i in PASTE.length..bytes.length) {
+            if (!holdsAt(bytes, i, PASTE_END.bytes())) { continue; }
+            out.push(Press.Pasted(cleaned(bytes[PASTE.length..i])));
+            return i + PASTE_END.length;
+        }
+        return 0;
+    }
+    var end: usize = 2;
+    while (end < bytes.length && (bytes[end] < 0x40 || bytes[end] > 0x7E)) { end += 1; }
+    if (end >= bytes.length) { return if (isAll) bytes.length else 0; }
+    let inside = StringView.fromUtf8(bytes[2..end]) ?? "";
+    let last = bytes[end];
+    if (inside.startsWith("<")) {
+        if (last == 'M') { putMouse(inside[1..], mut out); }
+    } else if (last == '~') {
+        match (inside) {
+            "1" | "7" => { out.push(Press.Home); }
+            "4" | "8" => { out.push(Press.End); }
+            "5" => { out.push(Press.PageUp); }
+            "6" => { out.push(Press.PageDown); }
+            _ => {}
+        }
+    } else {
+        putNamed(last, mut out);
+    }
+    return end + 1;
+}
+
+fn putNamed(letter: u8, out: borrow mut Vector<Press>) {
+    match (letter) {
+        'A' => { out.push(Press.Up); }
+        'B' => { out.push(Press.Down); }
+        'C' => { out.push(Press.Right); }
+        'D' => { out.push(Press.Left); }
+        'H' => { out.push(Press.Home); }
+        'F' => { out.push(Press.End); }
+        _ => {}
+    }
+}
+
+/// `button;column;row`, from 1.
+fn putMouse(text: StringView, out: borrow mut Vector<Press>) {
+    var parts = [0u32; 3];
+    var n: usize = 0;
+    for (part in text.split(";")) {
+        if (n >= 3) { return; }
+        parts[n] = part.parseInt<u32>() ?? { return; };
+        n += 1;
+    }
+    if (n != 3 || parts[1] == 0 || parts[2] == 0) { return; }
+    let button = parts[0];
+    if (button & 64 != 0) {
+        if (button & 2 == 0) { out.push(Press.Wheel(button & 1 == 1)); }
+        return;
+    }
+    if (button & 0xE3 == 0) { out.push(Press.Click(parts[1] as usize - 1, parts[2] as usize - 1)); }
+}
+
+/// The paths in what was dropped or pasted: words as a shell has them, with quotes and, but on Windows, backslashes.
+public fn pathsIn(text: StringView, windows: bool) -> Vector<String> {
+    var out = Vector<String>.create();
+    var word = String.create();
+    var quote: u8 = 0;
+    var begun = false;
+    var skips = false;
+    for (c in text.chars()) {
+        let n = c.value;
+        if (skips) {
+            word.appendChar(c.value);
+            skips = false;
+            continue;
+        }
+        if (quote != 0) {
+            if (n == quote as u32) {
+                quote = 0;
+            } else if (n == 0x5C && quote == '"' && !windows) {
+                skips = true;
+            } else {
+                word.appendChar(c.value);
+            }
+            continue;
+        }
+        if (n == '\'' as u32 && !windows || n == '"' as u32) {
+            quote = truncate<u8>(n);
+            begun = true;
+        } else if (n == 0x5C && !windows) {
+            skips = true;
+            begun = true;
+        } else if (n == 0x20 || n == 0x0A || n == 0x0D || n == 0x09) {
+            if (begun) { out.push(replace(mut word, String.create())); }
+            begun = false;
+        } else {
+            word.appendChar(c.value);
+            begun = true;
+        }
+    }
+    if (begun) { out.push(word); }
+    return out;
+}

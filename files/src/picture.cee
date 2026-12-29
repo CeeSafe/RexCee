@@ -1,0 +1,104 @@
+// A picture in cells: each has two pixels, one above the other.
+
+import ceeui;
+
+const MOST_PICTURE: usize = 100000000;
+/// From here on a JPEG is read at an eighth of its size, which is far faster.
+const LARGE_PICTURE: usize = 24000000;
+
+struct Picture {
+    width: usize;
+    height: usize;
+    /// As the file has it.
+    full: [usize; 2];
+    /// 0xAABBGGRR.
+    pixels: Vector<u32>;
+}
+
+fn isPictureFile(bytes: Slice<u8>) -> bool => imageInfo(bytes).isOk();
+
+fn pictureOf(bytes: Slice<u8>) -> Picture? {
+    let whole = imageInfo(bytes).ok() ?? { return null; };
+    let scale: usize = if (whole.w * whole.h > LARGE_PICTURE) 8 else 1;
+    let info = imageInfoScaled(bytes, scale).ok() ?? { return null; };
+    if (info.w == 0 || info.h == 0 || info.w * info.h > MOST_PICTURE) { return null; }
+    var pixels = Vector<u32>.create();
+    pixels.resize(info.w * info.h, 0);
+    var scratch = Vector<u8>.create();
+    scratch.resize(info.scratchBytes, 0);
+    if (decodeImageScaled(bytes, scale, mut pixels[..], mut scratch[..]).isErr()) { return null; }
+    return Some(Picture { width: info.w, height: info.h, full: [whole.w, whole.h], pixels: pixels });
+}
+
+/// One pixel of the smaller picture: red, green, blue, and whether something is there.
+struct Dot {
+    color: [u32; 3];
+    isThere: bool;
+}
+
+impl Picture {
+    /// The mean of what a dot covers.
+    fn dot(borrow this, x: usize, y: usize, across: usize, down: usize) -> Dot {
+        let (left, right) = (x * this.width / across, ((x + 1) * this.width / across).max(x * this.width / across + 1));
+        let (top, bottom) = (y * this.height / down, ((y + 1) * this.height / down).max(y * this.height / down + 1));
+        var sums = [0u64; 4];
+        for (row in top..bottom.min(this.height)) {
+            for (column in left..right.min(this.width)) {
+                let pixel = this.pixels[row * this.width + column];
+                let share = (pixel >> 24) as u64;
+                sums[0] += (pixel & 255) as u64 * share;
+                sums[1] += (pixel >> 8 & 255) as u64 * share;
+                sums[2] += (pixel >> 16 & 255) as u64 * share;
+                sums[3] += share;
+            }
+        }
+        let count = ((right - left) * (bottom - top)) as u64;
+        if (sums[3] < count * 128 || sums[3] == 0) { return Dot { color: [0, 0, 0], isThere: false }; }
+        var color = [0u32; 3];
+        for (k in 0..3usize) { color[k] = truncate<u32>(sums[k] / sums[3]); }
+        return Dot { color: color, isThere: true };
+    }
+
+    /// In the middle of so many cells, never larger than it is.
+    fn rows(borrow this, columns: usize, rows: usize) -> Vector<String> {
+        var across = this.width.min(columns).max(1);
+        var down = (this.height * across / this.width).max(1);
+        if (down > rows * 2) {
+            down = (rows * 2).max(1);
+            across = (this.width * down / this.height).max(1).min(columns);
+        }
+        let lines = (down + 1) / 2;
+        let above = (rows - lines.min(rows)) / 2;
+        let beside = (columns - across.min(columns)) / 2;
+        var out = Vector<String>.create();
+        for (row in 0..rows) {
+            var line = String.create();
+            if (row >= above && row < above + lines) {
+                for (_ in 0..beside) { line.append(" "); }
+                for (x in 0..across) {
+                    let y = (row - above) * 2;
+                    let high = this.dot(x, y, across, down);
+                    let low = if (y + 1 < down) this.dot(x, y + 1, across, down) else Dot {
+                        color: [0, 0, 0],
+                        isThere: false,
+                    };
+                    line.append(PLAIN);
+                    if (!high.isThere && !low.isThere) {
+                        line.append(" ");
+                        continue;
+                    }
+                    let front = if (high.isThere) high.color else low.color;
+                    line.append(String.format("\u{1B}[38;2;{};{};{}m", front[0], front[1], front[2]).view());
+                    if (high.isThere && low.isThere) {
+                        line.append(
+                            String.format("\u{1B}[48;2;{};{};{}m", low.color[0], low.color[1], low.color[2]).view(),
+                        );
+                    }
+                    line.append(if (high.isThere) "▀" else "▄");
+                }
+            }
+            out.push(line);
+        }
+        return out;
+    }
+}

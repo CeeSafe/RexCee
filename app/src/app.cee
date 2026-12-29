@@ -716,6 +716,17 @@ impl App {
             "find-next" => { if (this.asking == Asking.Find) { this.stepFound(false); } else { this.openFind(); } }
             "prompt-before" => { this.toPrompt(true); }
             "prompt-next" => { this.toPrompt(false); }
+            "files-browse" => {
+                if (block != 0) {
+                    var params = blockParams(block);
+                    params.insert("way", JsonValue.string("right"));
+                    params.insert("shell", JsonValue.string("none"));
+                    var words = JsonValue.array();
+                    for (word in ["rexcee", "files"]) { words.push(JsonValue.string(word)); }
+                    params.insert("command", words);
+                    this.line.ask("block.split", params);
+                }
+            }
             "float-new" => {
                 if (this.shownWindow() is Some(at)) {
                     this.line.ask("window.float", windowParams(this.state.sessions[at.session].windows[at.window].id));

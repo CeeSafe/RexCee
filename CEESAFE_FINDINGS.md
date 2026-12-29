@@ -326,3 +326,19 @@ around the view cannot go on with the colour of a full-screen program there, and
 
 Wanted: a cell's colours by row and column, or a view that paints its own padding.
 Instead: nothing; the edge has the theme's colour.
+
+## 38. The terminal shows no pictures
+
+`code_terminal` knows none of the ways in which programs send pictures: Kitty's, iTerm2's or sixel. `rexcee view` draws one with half blocks in 24-bit
+colours, two pixels to a cell.
+
+Wanted: one of them, Kitty's best, with the picture's pixels drawn over the cells.
+Instead: half blocks.
+
+## 39. No word of the terminal's size
+
+`ProcessSignals` leaves out SIGWINCH, and `Console` neither gives keys one by one nor the terminal's size. A program that fills the terminal has to
+declare `tcsetattr`, `ioctl` and `signal`, and on Windows the console's functions.
+
+Wanted: a raw mode, the size, and its changes, in lib/std.
+Instead: `wire/src/screen.cee`, with its `unsafe` in system.cee and windows.cee.

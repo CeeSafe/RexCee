@@ -363,6 +363,16 @@ that led to it. A key that begins others does nothing by itself.
 `send-text` does not press Return: `send-key enter` does. After a command of your own come its values, which it has as `args.name`. `rexcee do 'scroll -5'` does
 the same from a shell.
 
+### Files
+
+`rexcee files` lists a folder and goes through it with the keys or the mouse; "Browse Files Beside" opens it beside a block. Enter on a file shows it in a
+block beside the list, and the next file in that same block. `/` filters by name, `r` renames, `y` copies the path, `g` goes to a folder, and `?` lists all keys.
+Files that are dropped on the list are copied into the folder once you say so. Nothing is ever replaced or deleted.
+
+`rexcee view FILE` shows text, JSON with a line for each value, CSV and TSV as tables, pictures (PNG, JPEG, GIF, BMP), any file's bytes, and what is in a folder, or in a
+zip, tar or tar.gz file. Tab goes through the ways to see it, `/` finds, and a file that changes is read again. Pictures are drawn with coloured cells, so that they
+are coarse. Both are programs of the terminal: they work in any other one too, and on another computer over ssh. After a restart of the server their command stands at the prompt.
+
 ### Floating blocks
 
 The "–" on a floating block puts it away: its program runs on, and its name waits at the window's lower right, where a click brings it back. "Put Floating

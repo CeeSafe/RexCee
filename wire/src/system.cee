@@ -10,6 +10,7 @@ extern "C" {
     struct sockaddr;
     struct pollfd;
     struct timespec;
+    struct termios;
 }
 
 const EINTR: i32 = 4;
@@ -74,6 +75,10 @@ extern "C" {
     fn unlockpt(fd: i32) -> i32;
     fn ptsname(fd: i32) -> *mut CChar;
     fn tcgetpgrp(fd: i32) -> i32;
+    fn isatty(fd: i32) -> i32;
+    fn tcgetattr(fd: i32, settings: *mut termios) -> i32;
+    fn tcsetattr(fd: i32, when: i32, settings: *termios) -> i32;
+    fn cfmakeraw(settings: *mut termios);
     // glibc's and macOS's; musl's takes an `int` for the request.
     fn ioctl(fd: i32, request: usize, ...) -> i32;
 }
@@ -695,3 +700,68 @@ fn startOver() {
     let given = Texts.of(words[..]);
     if (cfg("!target.windows")) { unsafe { execv(path.view().ptr as *CChar, given.ptr()); } }
 }
+
+// ---- the terminal that this program itself runs in ----------------------------------------------------------------------
+
+/// Has our terminal give each key at once, unprinted; how it was, to be put back. Null when there is none.
+/// Safety: `struct termios` has 72 bytes on macOS and 60 on Linux, and the room is larger. 1 is TCSADRAIN on Linux and macOS.
+fn unixRaw() -> [u64; 32]? {
+    var was = [0u64; 32];
+    if (cfg("!target.windows")) {
+        unsafe {
+            if (isatty(0) != 1 || isatty(1) != 1) { return null; }
+            if (tcgetattr(0, borrow mut was[0] as *mut u64 as *mut termios) != 0) { return null; }
+            var raw = was;
+            cfmakeraw(borrow mut raw[0] as *mut u64 as *mut termios);
+            if (tcsetattr(0, 1, borrow raw[0] as *u64 as *termios) != 0) { return null; }
+        }
+        return Some(was);
+    }
+    return null;
+}
+
+/// Safety: the settings are those that `unixRaw` got.
+fn unixUsual(was: [u64; 32]) {
+    if (cfg("!target.windows")) { unsafe { tcsetattr(0, 1, borrow was[0] as *u64 as *termios); } }
+}
+
+/// The columns and rows of our terminal; null when it does not tell.
+/// Safety: `WindowSize` has `struct winsize`'s layout, which TIOCGWINSZ writes.
+fn unixScreen() -> [usize; 2]? {
+    var size = WindowSize { rows: 0, columns: 0, width: 0, height: 0 };
+    let request: usize = if (onMac()) 0x40087468 else 0x5413;
+    if (cfg("!target.windows")) {
+        unsafe { if (ioctl(1, request, borrow mut size as *mut WindowSize as *mut void) != 0) { return null; } }
+    }
+    return if (size.rows == 0 || size.columns == 0) null else Some([size.columns as usize, size.rows as usize]);
+}
+
+/// What was typed within so many milliseconds; none when nothing was, null when the terminal is gone.
+/// Safety: at most the room's length is read into it. Descriptor 0 stays open: nobody here owns it.
+fn unixTyped(timeout: i32) -> Vector<u8>? {
+    var entries = Vector<Waited>.create();
+    entries.push(Waited { n: 0, reads: true, writes: false });
+    unixWait(mut entries, timeout);
+    var out = Vector<u8>.create();
+    if (!entries[0].reads) { return Some(out); }
+    var room = [0u8; 4096];
+    var got: isize = 0;
+    if (cfg("!target.windows")) { unsafe { got = read(0, borrow mut room[0] as *mut u8 as *mut void, room.length); } }
+    if (got <= 0) { return null; }
+    out.extend(room[..truncate<usize>(got)]);
+    return Some(out);
+}
+
+/// The terminal was given a size, also the same one, which is how it asks for everything anew.
+static RESIZED: AtomicBool = AtomicBool.constant(false);
+
+/// Safety: it is called as a signal's handler, in which a store to an atomic is allowed.
+@callback
+fn noteSize(number: i32) { RESIZED.store(true); }
+
+/// Has `isSizeNew` tell of sizes, and a wait for keys end with one.
+/// Safety: 28 is SIGWINCH on macOS and Linux, and the handler has the type that it takes.
+fn watchSize() { if (cfg("!target.windows")) { unsafe { signal(28, noteSize); } } }
+
+/// Whether there was one since this was asked last.
+fn isSizeNew() -> bool => RESIZED.swap(false);

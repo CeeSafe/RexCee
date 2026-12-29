@@ -1131,3 +1131,84 @@ public fn setWindowsOpacity(window: u64, share: f64) {
         }
     }
 }
+
+// ---- the console that this program itself runs in -------------------------------------------------------------------------
+
+/// Has our console give keys as a Unix terminal does, and heed what is written as one does; how both were. Null when it is none.
+/// Safety: the types are those of GetConsoleMode and SetConsoleMode. The numbers are STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+/// ENABLE_VIRTUAL_TERMINAL_INPUT, and ENABLE_PROCESSED_OUTPUT with ENABLE_VIRTUAL_TERMINAL_PROCESSING and DISABLE_NEWLINE_AUTO_RETURN.
+fn windowsRaw() -> [u32; 2]? {
+    if (cfg("target.windows")) {
+        let get = kernel("GetConsoleMode");
+        let set = kernel("SetConsoleMode");
+        if (get == 0 || set == 0) { return null; }
+        var was = [0u32; 2];
+        unsafe {
+            let read = get as extern "C" fn(*mut void, *mut u32) -> i32;
+            let write = set as extern "C" fn(*mut void, u32) -> i32;
+            let keys = GetStdHandle(0xFFFFFFF6u32 as CULong);
+            let shown = GetStdHandle(0xFFFFFFF5u32 as CULong);
+            if (read(keys, borrow mut was[0] as *mut u32) == 0 || read(shown, borrow mut was[1] as *mut u32) == 0) {
+                return null;
+            }
+            if (write(keys, 0x200) == 0) { return null; }
+            if (write(shown, 0x1 | 0x4 | 0x8) == 0) {
+                write(keys, was[0]);
+                return null;
+            }
+        }
+        return Some(was);
+    }
+    return null;
+}
+
+/// Safety: the modes are those that `windowsRaw` got.
+fn windowsUsual(was: [u32; 2]) {
+    if (cfg("target.windows")) {
+        let set = kernel("SetConsoleMode");
+        if (set == 0) { return; }
+        unsafe {
+            let write = set as extern "C" fn(*mut void, u32) -> i32;
+            write(GetStdHandle(0xFFFFFFF6u32 as CULong), was[0]);
+            write(GetStdHandle(0xFFFFFFF5u32 as CULong), was[1]);
+        }
+    }
+}
+
+/// Safety: CONSOLE_SCREEN_BUFFER_INFO is eleven 16-bit numbers, the sixth to ninth being the window's left, top, right and bottom.
+fn windowsScreen() -> [usize; 2]? {
+    if (cfg("target.windows")) {
+        let ask = kernel("GetConsoleScreenBufferInfo");
+        if (ask == 0) { return null; }
+        var info = [0u16; 16];
+        unsafe {
+            let tell = ask as extern "C" fn(*mut void, *mut u16) -> i32;
+            if (tell(GetStdHandle(0xFFFFFFF5u32 as CULong), borrow mut info[0] as *mut u16) == 0) { return null; }
+        }
+        if (info[7] < info[5] || info[8] < info[6]) { return null; }
+        return Some([(info[7] - info[5]) as usize + 1, (info[8] - info[6]) as usize + 1]);
+    }
+    return null;
+}
+
+/// Waits for what is typed, as UTF-16; null when the console is gone.
+/// Safety: at most the room's length is read into it.
+fn windowsTyped() -> Vector<u16>? {
+    var out = Vector<u16>.create();
+    if (cfg("target.windows")) {
+        let ask = kernel("ReadConsoleW");
+        if (ask == 0) { return null; }
+        var room = [0u16; 1024];
+        var got: u32 = 0;
+        unsafe {
+            let read = ask as extern "C" fn(*mut void, *mut u16, u32, *mut u32, *mut void) -> i32;
+            let keys = GetStdHandle(0xFFFFFFF6u32 as CULong);
+            if (read(keys, borrow mut room[0] as *mut u16, 1024, borrow mut got as *mut u32, 0 as *mut void) == 0) {
+                return null;
+            }
+        }
+        out.extend(room[..got as usize]);
+        return Some(out);
+    }
+    return null;
+}

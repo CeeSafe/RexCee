@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 126;
+public const COMMANDS: usize = 127;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -72,6 +72,7 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("find-next", "Find Next", "cmd-shift-g", ""),
     command("prompt-before", "Previous Prompt", "cmd-shift-up", "ctrl-shift-up"),
     command("prompt-next", "Next Prompt", "cmd-shift-down", "ctrl-shift-down"),
+    command("files-browse", "Browse Files Beside", "", ""),
     command("float-new", "New Floating Block", "cmd-shift-n", "ctrl-shift-j"),
     command("block-float", "Float Block or Put It Back", "cmd-shift-j", "ctrl-shift-k"),
     command("float-away", "Put Floating Block Away", "", ""),

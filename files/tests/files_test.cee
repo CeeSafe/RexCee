@@ -1,0 +1,281 @@
+import rex_wire;
+
+// A file `docs/read me.txt` in archives, and a picture of two by two.
+const ZIP: StringView<static> = "UEsDBBQAAAAAAAA5pliGphA2BQAAAAUAAAAQAAAAZG9jcy9yZWFkIG1lLnR4dGhlbGxvUEsBAhQDFAAAAAAAADmmWIamEDYFAAAABQAAABAAAAAAAAAAAAAAAIABAAAAAGRvY3MvcmVhZCBtZS50eHRQSwUGAAAAAAEAAQA+AAAAMwAAAAAA";
+const TARGZ: StringView<static> = "H4sIAAAAAAAC/+3OMQqAMBBE0T2KJ9CNxHieYAIWiqARPL6Lpb2C+F/zYapJy7A1a46pmnNdjiIPUBO8v2ruNZ04H1xwqn1ru9M+tFKpvGDfSlztivzTmKdpEQAAAAAAAAAAAAAAAADA15zwUaP5ACgAAA==";
+const PNG: StringView<static> = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP4z8AARGDw/z+Q+R8ALeQF+57tmMkAAAAASUVORK5CYII=";
+
+fn testFolder(name: StringView) -> String {
+    let base = Environment.variable(if (onWindows()) "TEMP" else "TMPDIR") ?? "/tmp";
+    let process = Process.id();
+    let folder = joinedPath(fullPath(base, "/").view(), String.format($"rexcee-files-{process}-{name}").view());
+    let _ = Directory.create(folder.view());
+    return folder;
+}
+
+fn put(folder: StringView, name: StringView, bytes: Slice<u8>) -> String {
+    let path = joinedPath(folder, name);
+    if (File.create(path.view()) is Ok(var file)) { let _ = file.write(bytes); }
+    return path;
+}
+
+fn clear(folder: StringView) {
+    if (Directory.list(folder) is Ok(names)) {
+        for (name in names) {
+            let path = joinedPath(folder, name.view());
+            if (isFolderAt(path.view())) { clear(path.view()); } else { let _ = File.remove(path.view()); }
+        }
+    }
+    let _ = Directory.remove(folder);
+}
+
+/// Rows without their colours and the spaces at their end.
+fn plain(rows: Vector<String>) -> String {
+    var out = String.create();
+    for (row in rows) {
+        var line = String.create();
+        var inside = false;
+        for (c in row.view().chars()) {
+            if (c.value == 0x1B) { inside = true; } else if (inside) { if (c.value == 'm' as u32) { inside = false; } } else {
+                line.appendChar(c.value);
+            }
+        }
+        out.append(line.view().trimEnd());
+        out.append("\n");
+    }
+    return out;
+}
+
+fn pressed(text: StringView) -> String {
+    var keys = Keys.create();
+    var all = Vector<Press>.create();
+    // One byte after another, as they may come.
+    for (i in 0..text.length) { keys.take(text.bytes()[i..i + 1], false, mut all); }
+    keys.take(text.bytes()[..0], true, mut all);
+    var out = String.create();
+    for (one in all) {
+        match (one) {
+            Press.Letter(c) => { out.appendChar(c); }
+            Press.Control(k) => { out.append(String.format($"^{k}").view()); }
+            Press.Enter => { out.append("<enter>"); }
+            Press.Escape => { out.append("<esc>"); }
+            Press.Up => { out.append("<up>"); }
+            Press.PageDown => { out.append("<pgdn>"); }
+            Press.Home => { out.append("<home>"); }
+            Press.Click(x, y) => { out.append(String.format($"<{x},{y}>").view()); }
+            Press.Wheel(down) => { out.append(if (down) "<wheel down>" else "<wheel up>"); }
+            Press.Pasted(some) => { out.append(String.format($"<{some}>").view()); }
+            _ => { out.append("<other>"); }
+        }
+    }
+    return out;
+}
+
+@test
+fn keysAreTakenApart() -> Result<void, TestFailure> {
+    Check.equalText("aé<up><up><pgdn><home>^99<enter>", pressed("aé\u{1B}[A\u{1B}OA\u{1B}[6~\u{1B}[1~\u{3}\r").view())?;
+    Check.equalText("<4,2><wheel down><wheel up>", pressed("\u{1B}[<0;5;3M\u{1B}[<0;5;3m\u{1B}[<65;1;1M\u{1B}[<64;1;1M").view())?;
+    Check.equalText("<esc><a b>x<esc>", pressed("\u{1B}\u{1B}[200~a b\u{1B}[201~x\u{1B}").view())?;
+    return Check.equalText("<a·b>", pressed("\u{1B}[200~a\u{7}b\u{1B}[201~").view());
+}
+
+@test
+fn droppedPathsAreTakenApart() -> Result<void, TestFailure> {
+    var out = String.create();
+    for (one in pathsIn("'/a b/c' /d\\ e \"/f g\" '/it'\\''s'", false)[..]) { out.append(String.format($"{one}|").view()); }
+    Check.equalText("/a b/c|/d e|/f g|/it's|", out.view())?;
+    out.clear();
+    for (one in pathsIn("\"C:\\a b\\c.txt\" D:\\e", true)[..]) { out.append(String.format($"{one}|").view()); }
+    return Check.equalText("C:\\a b\\c.txt|D:\\e|", out.view());
+}
+
+@test
+fn namesDoNothingToTheTerminal() -> Result<void, TestFailure> {
+    Check.equalText("a·[31mb·c", cleaned("a\u{1B}[31mb\u{9B}c".bytes()).view())?;
+    Check.equalText("ab…", fitted("abcdef", 3, false).view())?;
+    Check.equalText("日… ", fitted("日本語", 4, false).view())?;
+    Check.equalText("  ab", fitted("ab", 4, true).view())?;
+    return Check.equalText("1.5 MB", sizeText(1500000).view());
+}
+
+@test
+fn namesComeAsPeopleCount() -> Result<void, TestFailure> {
+    Check.isTrue(comesBefore("a2", "a10") < 0, "2 before 10")?;
+    Check.isTrue(comesBefore("B", "a") > 0, "no matter the case")?;
+    return Check.isTrue(comesBefore("a", "a1") < 0, "short ones first");
+}
+
+@test
+fn aFolderIsGoneThrough() -> Result<void, TestFailure> {
+    let folder = testFolder("browse");
+    let _ = Directory.create(joinedPath(folder.view(), "sub").view());
+    put(folder.view(), "b10.txt", "ten".bytes());
+    put(folder.view(), "b2.txt", "two".bytes());
+    put(folder.view(), ".hidden", "".bytes());
+    var browser = Browser.open(folder.view()) ?? { return Check.fail("unread"); };
+    browser.resize(50, 8);
+    let first = plain(browser.draw());
+    Check.isTrue(first.view().contains("  sub/\n  b2.txt                                       3 B\n  b10.txt"), first.view())?;
+    Check.isFalse(first.view().contains("hidden"), "hidden names are left out")?;
+    let _ = wishText(browser.takeWishes());
+    // A file is shown, and another one is found by a part of its name.
+    browser.press(Press.Down);
+    browser.press(Press.Enter);
+    Check.equalText("show b2.txt|", wishText(browser.takeWishes()).view())?;
+    strike(mut browser, "/10\r\r");
+    Check.equalText("show b10.txt|", wishText(browser.takeWishes()).view())?;
+    // Renamed, but over nothing.
+    strike(mut browser, "r\u{15}b2.txt\r");
+    Check.isTrue(plain(browser.draw()).view().contains("b2.txt is there already"), "nothing is replaced")?;
+    strike(mut browser, "r\u{15}c.txt\r");
+    Check.isTrue(File.status(joinedPath(folder.view(), "c.txt").view()).isOk(), "it has the new name")?;
+    strike(mut browser, "\u{1B}");
+    // Into the folder and up again, with the line on it.
+    strike(mut browser, "\u{1B}[H\r");
+    Check.equalText("went sub|", wishText(browser.takeWishes()).view())?;
+    // What is dropped there is copied, once the user says so.
+    let from = joinedPath(folder.view(), "c.txt");
+    browser.press(Press.Pasted(String.format($"\"{from}\"")));
+    strike(mut browser, "n");
+    let copied = joinedPath(joinedPath(folder.view(), "sub").view(), "c.txt");
+    Check.isFalse(File.status(copied.view()).isOk(), "without a yes nothing is copied")?;
+    browser.press(Press.Pasted(String.format($"\"{from}\"")));
+    strike(mut browser, "y");
+    Check.isTrue(File.status(copied.view()).isOk(), "it was copied")?;
+    strike(mut browser, "h\r");
+    Check.isTrue(browser.place().endsWith("sub"), browser.place())?;
+    clear(folder.view());
+    return Ok();
+}
+
+/// Keys as a terminal sends them.
+fn strike(browser: borrow mut Browser, text: StringView) {
+    var keys = Keys.create();
+    var all = Vector<Press>.create();
+    keys.take(text.bytes(), true, mut all);
+    for (one in all) { browser.press(one); }
+}
+
+fn wishText(wishes: Vector<Wish>) -> String {
+    var out = String.create();
+    for (one in wishes) {
+        match (one) {
+            Wish.Show(p) => { out.append(String.format("show {}|", nameIn(p.view())).view()); }
+            Wish.Went(p) => { out.append(String.format("went {}|", nameIn(p.view())).view()); }
+            Wish.Outside(p) => { out.append(String.format("outside {}|", nameIn(p.view())).view()); }
+            Wish.Copy(p) => { out.append(String.format("copy {}|", nameIn(p.view())).view()); }
+            Wish.Quit => { out.append("quit|"); }
+        }
+    }
+    return out;
+}
+
+/// A file as the viewer shows it in 60 cells and 8 rows, after some keys.
+fn viewed(name: StringView, bytes: Slice<u8>, keys: StringView) -> String {
+    let folder = testFolder(name);
+    let path = put(folder.view(), name, bytes);
+    var out = String.from("unread");
+    if (Viewer.open(path.view()) is Some(var viewer)) {
+        viewer.resize(60, 8);
+        var all = Vector<Press>.create();
+        var own = Keys.create();
+        own.take(keys.bytes(), true, mut all);
+        for (one in all) { viewer.press(one); }
+        out = plain(viewer.draw());
+    }
+    clear(folder.view());
+    return out;
+}
+
+@test
+fn textIsShownInLines() -> Result<void, TestFailure> {
+    let long = "0123456789 0123456789 0123456789 0123456789 0123456789 0123456789\nnext\tone \u{1B}[31m";
+    Check.equalText(
+        """
+        a.txt                                             text, 80 B
+        0123456789 0123456789 0123456789 0123456789 0123456789 01234
+        56789
+        next    one ·[31m
+
+
+
+        100 %   Tab: as bytes   / finds   ? all keys   q ends
+
+        """,
+        viewed("a.txt", long.bytes(), "").view(),
+    )?;
+    let sideways = viewed("b.txt", long.bytes(), "w#\u{1B}[C");
+    Check.isTrue(sideways.view().contains("\n1  89 0123"), sideways.view())?;
+    var many = String.create();
+    for (i in 1..101) { many.append(String.format($"line {i}\n").view()); }
+    let end = viewed("c.txt", many.view().bytes(), "\u{1B}[F");
+    Check.isTrue(end.view().contains("\nline 95\n") && end.view().contains("\nline 100\n100 %"), end.view())?;
+    let found = viewed("d.txt", many.view().bytes(), "/LINE 77\r");
+    return Check.isTrue(found.view().contains("\nline 77\n"), found.view());
+}
+
+@test
+fn jsonIsLaidOut() -> Result<void, TestFailure> {
+    let made = laidOut("{\"a\":[1,-2.50,\"x\\\\\\\"}\"],\"b\":{ },\"c\":[]}".bytes()) ?? { return Check.fail("no JSON"); };
+    Check.equalText(
+        """
+        {
+          "a": [
+            1,
+            -2.50,
+            "x\\\"}"
+          ],
+          "b": {},
+          "c": []
+        }
+        """,
+        StringView.fromUtf8(made[..]) ?? "",
+    )?;
+    for (bad in ["{", "{\"a\"}", "[1,]", "[1 2]", "{]", "nul", "", "{,}", "[,1]"]) { Check.isTrue(laidOut(bad.bytes()).isNull(), bad)?; }
+    return Check.isTrue(laidOut("{\"a\":1}\n{\"a\":2}\n".bytes()).isSome(), "one in each line");
+}
+
+@test
+fn tablesHaveColumns() -> Result<void, TestFailure> => Check.equalText(
+    """
+    a.csv                                    table, 2 rows, 45 B
+    Name        Count
+    Nut, "hex"     12
+    Bolt·long     500
+
+
+
+    100 %   Tab: as text   / finds   ? all keys   q ends
+
+    """,
+    viewed("a.csv", "Name;Count\n\"Nut, \"\"hex\"\"\";12\n\"Bolt\nlong\";500\n".bytes(), "").view(),
+);
+
+@test
+fn archivesTellWhatTheyHave() -> Result<void, TestFailure> {
+    for (name in ["a.zip", "a.tar.gz"]) {
+        let coded: StringView = if (name == "a.zip") ZIP else TARGZ;
+        let bytes = fromBase64(coded) ?? { return Check.fail("no base64"); };
+        let shown = viewed(name, bytes[..], "");
+        Check.isTrue(shown.view().contains("docs/read me.txt   5 B  2024-05-06 07:08"), shown.view())?;
+    }
+    // What is cut off, or is none, is shown as bytes.
+    let zip = fromBase64(ZIP) ?? { return Check.fail("no base64"); };
+    let cut = viewed("b.zip", zip[..40], "");
+    return Check.isTrue(cut.view().contains("00000000  50 4b 03 04"), cut.view());
+}
+
+@test
+fn picturesAreInCells() -> Result<void, TestFailure> {
+    let bytes = fromBase64(PNG) ?? { return Check.fail("no base64"); };
+    let folder = testFolder("picture");
+    let path = put(folder.view(), "a.png", bytes[..]);
+    var viewer = Viewer.open(path.view()) ?? { return Check.fail("unread"); };
+    viewer.resize(20, 5);
+    let rows = viewer.draw();
+    clear(folder.view());
+    // Red above blue; and beside it nothing above green.
+    return Check.isTrue(
+        rows[2].view().contains("\u{1B}[38;2;255;0;0m\u{1B}[48;2;0;0;255m▀\u{1B}[0m\u{1B}[38;2;0;255;0m▄"), rows[2].view(),
+    );
+}

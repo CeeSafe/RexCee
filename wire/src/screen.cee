@@ -1,0 +1,98 @@
+// The terminal that this program itself runs in, for programs that fill it: `rexcee files` and `rexcee view`.
+
+/// Our terminal while a program fills it. As it was before when this is gone.
+public struct OwnScreen {
+    unix: [u64; 32]?;
+    windows: [u32; 2]?;
+    /// On Windows a thread waits for keys, since a wait there cannot be ended.
+    typed: Channel<Vector<u16>>?;
+    /// The first half of a character beyond the 16-bit ones.
+    half: u16?;
+
+    /// Null when we run in no terminal. Another screen than the shell's, no cursor, the mouse's buttons and wheel, and marks around
+    /// what is pasted.
+    public fn open() -> OwnScreen? {
+        var out = OwnScreen { unix: null, windows: null, typed: null, half: null };
+        if (onWindows()) {
+            out.windows = windowsRaw();
+            if (out.windows.isNull()) { return null; }
+            let typed = Channel<Vector<u16>>.create(64);
+            let to = typed.clone();
+            let _ = Thread.service("keys", move () => {
+                while (windowsTyped() is Some(some)) { if (to.send(some).isErr()) { return; } }
+                to.close();
+            });
+            out.typed = Some(typed);
+        } else {
+            out.unix = unixRaw();
+            if (out.unix.isNull()) { return null; }
+            watchSize();
+        }
+        Console.write("\u{1B}[?1049h\u{1B}[?25l\u{1B}[?1000h\u{1B}[?1006h\u{1B}[?2004h");
+        return Some(out);
+    }
+
+    /// Columns and rows.
+    public fn size(borrow this) -> [usize; 2] =>
+        (if (onWindows()) windowsScreen() else unixScreen()) ?? [80, 24];
+
+    /// Whether everything is to be written anew, since the terminal may have lost it. True once.
+    public fn isStale(borrow this) -> bool => isSizeNew();
+
+    /// What was typed within so many milliseconds; none when nothing was, null when the terminal is gone.
+    public fn read(borrow mut this, timeout: i32) -> Vector<u8>? {
+        // What was written is seen before anything is waited for.
+        Console.flush();
+        if (!onWindows()) { return unixTyped(timeout); }
+        var out = Vector<u8>.create();
+        let from = borrow this.typed ?? { return null; };
+        let some = match (from.recvTimeout(saturatingTruncate<u64>(timeout))) {
+            Ok(got) => got ?? { return null; },
+            Err(_) => { return Some(out); }
+        };
+        var units = Vector<u16>.create();
+        if (this.half.take() is Some(first)) { units.push(first); }
+        units.extend(some[..]);
+        // A half at the end waits for its other half.
+        if (units.length > 0 && units[units.length - 1] & 0xFC00 == 0xD800) { this.half = units.pop(); }
+        for (i in 0..units.length) {
+            var c = units[i] as u32;
+            if (c & 0xFC00 == 0xDC00) { continue; }
+            if (c & 0xFC00 == 0xD800) {
+                if (i + 1 >= units.length || units[i + 1] & 0xFC00 != 0xDC00) { continue; }
+                c = 0x10000 + ((c & 0x3FF) << 10) + (units[i + 1] as u32 & 0x3FF);
+            }
+            putCharacter(mut out, c);
+        }
+        return Some(out);
+    }
+
+    drop {
+        // One that was never opened leaves nothing to put back.
+        if (this.unix.isNull() && this.windows.isNull()) { return; }
+        Console.write("\u{1B}[?2004l\u{1B}[?1006l\u{1B}[?1000l\u{1B}[0m\u{1B}[?25h\u{1B}[?1049l");
+        Console.flush();
+        if (this.unix is Some(was)) { unixUsual(was); }
+        if (this.windows is Some(was)) { windowsUsual(was); }
+    }
+}
+
+/// A character as UTF-8.
+fn putCharacter(out: borrow mut Vector<u8>, c: u32) {
+    if (c < 0x80) {
+        out.push(truncate<u8>(c));
+        return;
+    }
+    if (c < 0x800) {
+        out.push(truncate<u8>(0xC0 | c >> 6));
+    } else {
+        if (c < 0x10000) {
+            out.push(truncate<u8>(0xE0 | c >> 12));
+        } else {
+            out.push(truncate<u8>(0xF0 | c >> 18));
+            out.push(truncate<u8>(0x80 | (c >> 12 & 0x3F)));
+        }
+        out.push(truncate<u8>(0x80 | (c >> 6 & 0x3F)));
+    }
+    out.push(truncate<u8>(0x80 | (c & 0x3F)));
+}

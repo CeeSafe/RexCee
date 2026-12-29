@@ -148,9 +148,18 @@ fn environmentFor(block: u64, socket: StringView, folder: StringView, rules: bor
     return out;
 }
 
+/// The command line that belongs to this server, which need not be in PATH; null when it is not beside it.
+fn ownCommand() -> String? {
+    let program = Process.executable().ok() ?? { return null; };
+    let at = program.view().lastIndexOf(if (onWindows()) "\\" else "/") ?? { return null; };
+    let path = String.format("{}{}", program.view()[..at + 1], if (onWindows()) "rexcee.exe" else "rexcee");
+    return if ((File.kind(path.view()).ok() ?? null) == Some(PathKind.File)) Some(path) else null;
+}
+
 /// The file of a program: a path as it is, seen from `folder`, or a name that is looked for in PATH. On Windows the system
 /// finds it.
 fn programAt(name: StringView, folder: StringView) -> String? {
+    if (name == "rexcee") { if (ownCommand() is Some(own)) { return Some(own); } }
     if (onWindows()) { return Some(String.from(name)); }
     if (name.contains("/")) {
         let path = if (name.startsWith("/")) String.from(name) else String.format($"{folder}/{name}");

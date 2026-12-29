@@ -1,0 +1,212 @@
+// `rexcee files` and `rexcee view`: programs that fill the terminal they run in, so that they work in every block, also in those of
+// another computer. In a block of RexCee a file is shown in a block beside the list; elsewhere it takes the list's place.
+
+import args;
+import json;
+import rex_files;
+import rex_model;
+import rex_server;
+import rex_wire;
+
+/// How often the folder or the file is looked at, in milliseconds.
+const LOOK_MS: i32 = 500;
+/// The rest of a key comes within this.
+const REST_MS: i32 = 40;
+
+/// The block that this runs in; null when it is none.
+fn ownBlock() -> u64? => (Environment.variable("REXCEE_BLOCK") ?? "").parseInt<u64>();
+
+/// What a program that fills the terminal needs.
+struct Stage {
+    screen: OwnScreen;
+    keys: Keys;
+    painting: Painting;
+    size: [usize; 2];
+    /// The block beside the list that shows files.
+    beside: u64?;
+
+    fn open() -> Result<Stage, String> {
+        let screen = OwnScreen.open() ?? { return Err(text("this fills a terminal, and there is none")); };
+        return Ok(
+            Stage { screen: screen, keys: Keys.create(), painting: Painting.create(), size: [0, 0], beside: null },
+        );
+    }
+
+    /// Whether the terminal has another size than before.
+    fn isResized(borrow mut this) -> bool {
+        var now = this.screen.size();
+        // A full row would run on into the next one there.
+        if (onWindows() && now[0] > 1) { now[0] -= 1; }
+        let isStale = this.screen.isStale();
+        if (isStale) { this.painting = Painting.create(); }
+        if (now == this.size && !isStale) { return false; }
+        this.size = now;
+        return true;
+    }
+
+    fn paint(borrow mut this, rows: Vector<String>) { Console.write(this.painting.put(rows, this.size[0]).view()); }
+
+    /// What the user did, or nothing after a while. Null when the terminal is gone.
+    fn wait(borrow mut this) -> Vector<Press>? {
+        let some = this.screen.read(LOOK_MS) ?? { return null; };
+        var out = Vector<Press>.create();
+        this.keys.take(some[..], false, mut out);
+        while (this.keys.isHalf()) {
+            let rest = this.screen.read(REST_MS) ?? { return null; };
+            this.keys.take(rest[..], rest.length == 0, mut out);
+            // The end of a paste may be long in coming, but not for ever.
+            if (rest.length == 0) { break; }
+        }
+        return Some(out);
+    }
+}
+
+/// How a shell finds this program: by its name, or else by its place.
+fn commandName() -> String {
+    let name = String.from("rexcee");
+    let own = Process.executable().ok() ?? { return name; };
+    for (place in (Environment.variable("PATH") ?? "").split(":")) {
+        if ((File.kind(String.format($"{place}/rexcee").view()).ok() ?? null) == Some(PathKind.File)) { return name; }
+    }
+    return own;
+}
+
+/// Tells the terminal the title, and the server how this comes back after a restart.
+fn tellPlace(what: StringView, path: StringView) {
+    let name = cleaned(nameIn(path).bytes());
+    Console.write(String.format($"\u{1B}]2;{name}\u{1B}\\").view());
+    let block = ownBlock() ?? { return; };
+    // On Windows the server does not learn when a program ends.
+    if (onWindows()) { return; }
+    let Ok(var server) = Caller.open(false) else { return; };
+    var words = JsonValue.array();
+    let own = commandName();
+    for (word in [own.view(), what, path]) { words.push(JsonValue.string(word)); }
+    var params = blockParams(block);
+    params.insert("command", words);
+    let _ = server.call("block.resume", params);
+}
+
+/// OSC 52: the terminal puts it on the clipboard of the computer that the user is at.
+fn copyOut(what: StringView) {
+    let coded = toBase64(what.bytes());
+    Console.write(String.format($"\u{1B}]52;c;{coded}\u{1B}\\").view());
+}
+
+/// Has the system open a file. What there is to say about it.
+fn openWithSystem(path: StringView) -> StringView<static> {
+    if (mayRun(path)) { return "this may be a program: open it yourself"; }
+    let block = ownBlock();
+    // In a block, the browser script leads to where the window is, but a file is on this computer.
+    return if (openOutside(
+        path,
+    )) (if (block.isSome()) "opened on the computer that has the file" else "opened") else "it could not be opened";
+}
+
+/// Shows a file in the block beside; in a new one when there is none yet. False when that cannot be.
+fn showBeside(stage: borrow mut Stage, path: StringView) -> bool {
+    let block = ownBlock() ?? { return false; };
+    // A name with such a character would be keys for the viewer.
+    for (b in path.bytes()) { if (b < 0x20 || b == 0x7F) { return false; } }
+    let Ok(var server) = Caller.open(false) else { return false; };
+    if (stage.beside is Some(there)) {
+        // It takes a path as it takes a file that is dropped on it.
+        var params = blockParams(there);
+        let word = if (onWindows()) String.format($"\"{path}\"") else quoted(path);
+        params.insert("text", JsonValue.string(String.format($"\u{1B}\u{1B}[200~{word}\u{1B}[201~").view()));
+        if (server.call("block.write", params).isOk()) { return true; }
+        stage.beside = null;
+    }
+    let own = Process.executable().ok() ?? { return false; };
+    var words = JsonValue.array();
+    for (word in [own.view(), "view", path]) { words.push(JsonValue.string(word)); }
+    var params = blockParams(block);
+    params.insert("way", JsonValue.string("right"));
+    params.insert("command", words);
+    params.insert("shell", JsonValue.string("none"));
+    params.insert("focus", JsonValue.fromBool(false));
+    let made = server.call("block.split", params).ok() ?? { return false; };
+    stage.beside = numberAt(made, "block");
+    return stage.beside.isSome();
+}
+
+fn hereFolder() -> Result<String, String> => match (Directory.current()) {
+    Ok(folder) => Ok(folder),
+    Err(_) => Err(text("the folder that this runs in is gone")),
+};
+
+fn browseFiles(m: borrow Matches) -> Result<i32, String> {
+    let here = hereFolder()?;
+    let folder = fullPath(m.value("folder") ?? ".", here.view());
+    var browser = Browser.open(folder.view()) ?? { return Err(String.format($"{folder} cannot be read")); };
+    if (m.flag("all")) { browser.press(Press.Letter('.')); }
+    let inside = m.flag("here");
+    var stage = Stage.open()?;
+    var draws = true;
+    loop {
+        let wishes = browser.takeWishes();
+        for (wish in wishes) {
+            match (wish) {
+                Wish.Quit => { return Ok(0); }
+                Wish.Went(to) => { tellPlace("files", to.view()); }
+                Wish.Copy(what) => { copyOut(what.view()); }
+                Wish.Outside(path) => { browser.say(openWithSystem(path.view())); }
+                Wish.Show(path) => {
+                    if (!inside && showBeside(mut stage, path.view())) { continue; }
+                    match (Viewer.open(path.view())) {
+                        Some(var viewer) => {
+                            if (!runViewer(mut stage, mut viewer)) { return Ok(0); }
+                            tellPlace("files", browser.place());
+                        }
+                        null => { browser.say("it cannot be read"); }
+                    }
+                }
+            }
+            draws = true;
+        }
+        if (stage.isResized()) {
+            browser.resize(stage.size[0], stage.size[1]);
+            draws = true;
+        }
+        if (draws) { stage.paint(browser.draw()); }
+        let done = stage.wait() ?? { return Ok(0); };
+        draws = done.length > 0 || browser.tick();
+        for (one in done) { browser.press(one); }
+    }
+}
+
+/// Until the user ends it. False when the terminal is gone.
+fn runViewer(stage: borrow mut Stage, viewer: borrow mut Viewer) -> bool {
+    viewer.resize(stage.size[0], stage.size[1]);
+    var draws = true;
+    loop {
+        let wishes = viewer.takeWishes();
+        for (wish in wishes) {
+            match (wish) {
+                Wish.Quit => { return true; }
+                Wish.Went(to) => { tellPlace("view", to.view()); }
+                Wish.Copy(what) => { copyOut(what.view()); }
+                Wish.Outside(path) => { viewer.say(openWithSystem(path.view())); }
+                Wish.Show(_) => {}
+            }
+            draws = true;
+        }
+        if (stage.isResized()) {
+            viewer.resize(stage.size[0], stage.size[1]);
+            draws = true;
+        }
+        if (draws) { stage.paint(viewer.draw()); }
+        let done = stage.wait() ?? { return false; };
+        draws = done.length > 0 || viewer.tick();
+        for (one in done) { viewer.press(one); }
+    }
+}
+
+fn viewFile(m: borrow Matches) -> Result<i32, String> {
+    let path = fullPath(m.value("file") ?? "", hereFolder()?.view());
+    var viewer = Viewer.open(path.view()) ?? { return Err(String.format($"{path} cannot be read")); };
+    var stage = Stage.open()?;
+    let _ = stage.isResized();
+    let _ = runViewer(mut stage, mut viewer);
+    return Ok(0);
+}

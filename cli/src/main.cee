@@ -373,6 +373,16 @@ fn commandLine() -> Result<Command, ArgError> {
     taking.option(named("theme", "NAME", "Make a theme of this name of its colours, and take over nothing else"))?;
     all.subcommand(taking)?;
 
+    var files = Command.create("files", "Go through folders, and see files beside them")?;
+    files.argument(Arg.named("folder").help("Where to begin, if not here"))?;
+    files.option(flagOf("all", "Also names that begin with a dot"))?;
+    files.option(flagOf("here", "Show a file in the list's place, not in a block beside it"))?;
+    all.subcommand(files)?;
+
+    var view = Command.create("view", "Show a file: text, a table, JSON, a picture, bytes, or what is in an archive")?;
+    view.argument(Arg.named("file").required().help("A file or a folder"))?;
+    all.subcommand(view)?;
+
     var desktop = Command.create(
         "desktop",
         "On Linux: RexCee in the desktop's list of programs, and for rexcee:// addresses",
@@ -797,6 +807,8 @@ fn isLocal(name: StringView) -> bool {
         "forwards",
         "pair",
         "import",
+        "files",
+        "view",
         "desktop", "updates",
         "terminfo",
         "diagnose",
@@ -865,6 +877,8 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
     }
     match (name) {
         "import" => { return importFrom(m); }
+        "files" => { return browseFiles(m); }
+        "view" => { return viewFile(m); }
         "updates" => {
             let previews = m.flag("preview") || Config.load().takesPreviews;
             if (m.flag("install")) { return installUpdate(m.value("from") ?? "", previews); }

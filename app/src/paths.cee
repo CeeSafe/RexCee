@@ -1,6 +1,7 @@
 // Folders and files by their names: to go to a folder in a new window, to write a path into a block, and to hand a program on another
 // computer a file of this one. The server of the computer that shows lists its folders; those of this computer are read here.
 
+import code_terminal;
 import ceeui;
 import json;
 import rex_config;
@@ -283,7 +284,15 @@ impl App {
             this.say("That name has a character that a shell may take for something else");
             return;
         };
-        this.line.typeInto(block, String.format($"{word} ").view().bytes());
+        let typed = String.format($"{word} ");
+        var out = Vector<u8>.create();
+        // As a paste for programs that tell one from keys: a path has letters that may be commands there.
+        if (this.tileOf(block) is Some(i)) {
+            sendPaste(this.tiles[i].terminal, typed.view().bytes(), mut out);
+        } else {
+            out.extend(typed.view().bytes());
+        }
+        this.line.typeInto(block, out[..]);
     }
 
     fn beginFile(borrow mut this, path: StringView) {

@@ -1,0 +1,740 @@
+// `rexcee files`: a folder's list to go through with keys or the mouse.
+
+import rex_wire;
+
+/// What the browser wants done outside of its screen.
+public enum Wish {
+    /// To see this file.
+    Show(String),
+    /// It is in this folder now.
+    Went(String),
+    /// The system's own program for this file.
+    Outside(String),
+    /// This text on the clipboard.
+    Copy(String),
+    Quit,
+}
+
+struct Listed {
+    name: String;
+    /// As it is shown.
+    shown: String;
+    isFolder: bool;
+    isLink: bool;
+    canRun: bool;
+    size: u64;
+    /// In milliseconds since 1970.
+    changed: i64;
+    time: String;
+}
+
+@derive(Equal)
+enum Order {
+    Name,
+    Size,
+    Time,
+}
+
+/// Rows above the list, and below it.
+const ABOVE: usize = 2;
+const BELOW: usize = 1;
+/// A second click within so many milliseconds opens.
+const TWICE_MS: u64 = 400;
+/// A longer list helps nobody.
+const MOST_LISTED: usize = 20000;
+const PART: usize = 1048576;
+
+const BROWSER_HELP: [StringView<static>; 18] = [
+    "Up, Down, j, k        another line",
+    "PgUp, PgDn, Home, End further",
+    "Enter, Right, l       open the folder, or show the file",
+    "Left, Backspace, h    the folder above",
+    "~                     your own folder",
+    "g                     go to a folder by its path",
+    "/                     only names with a text; Esc shows all again",
+    ".                     names that begin with a dot, too",
+    "s                     by name, by size, by time",
+    "r                     rename",
+    "y                     copy the path",
+    "o                     open with the system's own program",
+    "q                     end",
+    "",
+    "A click chooses a line, a second one opens it.",
+    "Files that are dropped here are copied into the folder.",
+    "",
+    "Any key goes back.",
+];
+
+public struct Browser {
+    folder: String;
+    all: Vector<Listed>;
+    /// Which of all are shown.
+    seen: Vector<usize>;
+    at: usize;
+    top: usize;
+    columns: usize;
+    rows: usize;
+    dots: bool;
+    order: Order;
+    filter: String;
+    prompt: Prompt?;
+    /// Files that are to be copied here, once the user said so.
+    coming: Vector<String>;
+    says: String;
+    help: bool;
+    /// When the folder's list was last changed.
+    stamp: i64;
+    clicked: usize;
+    clickedAt: u64;
+    wishes: Vector<Wish>;
+}
+
+fn changedAt(path: StringView) -> i64 => match (File.modified(path)) { Ok(t) => t.millis(), Err(_) => 0 };
+
+fn isFolderAt(path: StringView) -> bool => (File.kind(path).ok() ?? null) == Some(PathKind.Directory);
+
+/// Names as people order them: without their case, and by the numbers in them.
+fn comesBefore(a: StringView, b: StringView) -> i32 {
+    let (x, y) = (a.bytes(), b.bytes());
+    var i: usize = 0;
+    var j: usize = 0;
+    while (i < x.length && j < y.length) {
+        if (isDigit(x[i]) && isDigit(y[j])) {
+            while (i < x.length && x[i] == '0') { i += 1; }
+            while (j < y.length && y[j] == '0') { j += 1; }
+            let (p, q) = (i, j);
+            while (i < x.length && isDigit(x[i])) { i += 1; }
+            while (j < y.length && isDigit(y[j])) { j += 1; }
+            if (i - p != j - q) { return if (i - p < j - q) -1 else 1; }
+            for (k in 0..i - p) { if (x[p + k] != y[q + k]) { return if (x[p + k] < y[q + k]) -1 else 1; } }
+            continue;
+        }
+        let (m, n) = (lowered(x[i]), lowered(y[j]));
+        if (m != n) { return if (m < n) -1 else 1; }
+        i += 1;
+        j += 1;
+    }
+    let (left, right) = (x.length - i, y.length - j);
+    return if (left != right) (if (left < right) -1 else 1) else a.compare(b);
+}
+
+fn isDigit(b: u8) -> bool => b >= '0' && b <= '9';
+fn lowered(b: u8) -> u8 => if (b >= 'A' && b <= 'Z') b + 32 else b;
+
+/// Whether a text has another in it, small and large letters of ASCII being the same.
+fn hasIn(text: Slice<u8>, what: Slice<u8>) -> bool => placeIn(text, what, 0).isSome();
+
+fn placeIn(text: Slice<u8>, what: Slice<u8>, from: usize) -> usize? {
+    if (what.length == 0 || text.length < what.length) { return null; }
+    let first = lowered(what[0]);
+    for (i in from..text.length - what.length + 1) {
+        if (lowered(text[i]) != first) { continue; }
+        var same = true;
+        for (k in 1..what.length) {
+            if (lowered(text[i + k]) != lowered(what[k])) {
+                same = false;
+                break;
+            }
+        }
+        if (same) { return Some(i); }
+    }
+    return null;
+}
+
+struct About {
+    isFolder: bool;
+    isFile: bool;
+    canRun: bool;
+    size: u64;
+    changed: UnixTime;
+}
+
+/// What there is to know of a file; null when it is not there. Windows has no `File.status`, and tells it in parts.
+fn aboutFile(path: StringView) -> About? {
+    if (!onWindows()) {
+        let status = File.status(path).ok() ?? { return null; };
+        let isFolder = status.kind == FileKind.Directory;
+        return Some(About {
+            isFolder: isFolder, isFile: status.kind == FileKind.File, canRun: !isFolder &&
+                status.permissions & 0o111 != 0,
+            size: status.size, changed: status.modified,
+        });
+    }
+    let kind = (File.kind(path).ok() ?? null) ?? { return null; };
+    let changed = File.modified(path).ok() ?? { return null; };
+    var size: u64 = 0;
+    if (kind == PathKind.File) { if (File.openRegular(path) is Ok(file)) { size = file.length().ok() ?? 0; } }
+    return Some(
+        About {
+            isFolder: kind == PathKind.Directory,
+            isFile: kind == PathKind.File,
+            canRun: false,
+            size: size,
+            changed: changed,
+        },
+    );
+}
+
+/// Whether something has this name, be it a link that leads nowhere.
+fn isTaken(path: StringView) -> bool =>
+    if (onWindows()) (File.kind(path).ok() ?? null).isSome() else File.linkStatus(path).isOk();
+
+fn listedOf(folder: StringView, name: OsStringView) -> Listed? {
+    // One that is no text cannot be opened by what is here.
+    let plain = name.toUtf8() ?? { return null; };
+    let path = joinedPath(folder, plain);
+    let isLink = match (File.linkStatus(path.view())) {
+        Ok(own) => own.kind == FileKind.SymbolicLink,
+        Err(_) => false,
+    };
+    var one = Listed {
+        name: String.from(plain), shown: cleaned(
+            plain.bytes(),
+        ), isFolder: false, isLink: isLink, canRun: false, size: 0, changed: 0,
+        time: String.create(),
+    };
+    if (aboutFile(path.view()) is Some(about)) {
+        one.isFolder = about.isFolder;
+        one.canRun = about.canRun;
+        one.size = about.size;
+        one.changed = about.changed.millis();
+        if (about.changed.local() is Some(when)) {
+            if (when.formatted("%Y-%m-%d %H:%M") is Ok(text)) { one.time = text; }
+        }
+    }
+    return Some(one);
+}
+
+impl Browser {
+    /// Null when the folder cannot be read.
+    public fn open(folder: StringView) -> Browser? {
+        var out = Browser {
+            folder: String.from(
+                folder,
+            ), all: Vector<Listed>.create(), seen: Vector<usize>.create(), at: 0, top: 0, columns: 80, rows: 24,
+            dots: false, order: Order.Name, filter: String.create(), prompt: null, coming: Vector<String>.create(), says: String.create(),
+            help: false, stamp: 0, clicked: 0, clickedAt: 0, wishes: Vector<Wish>.create(),
+        };
+        return if (out.go(folder)) Some(out) else null;
+    }
+
+    public fn place(borrow this) -> StringView => this.folder.view();
+
+    /// What it wants, once.
+    public fn takeWishes(borrow mut this) -> Vector<Wish> => replace(mut this.wishes, Vector<Wish>.create());
+
+    public fn say(borrow mut this, what: StringView) { this.says = cleaned(what.bytes()); }
+
+    public fn resize(borrow mut this, columns: usize, rows: usize) {
+        this.columns = columns;
+        this.rows = rows;
+        this.keepSeen();
+    }
+
+    /// Reads a folder's list. False, and nothing is changed, when it cannot be.
+    fn go(borrow mut this, folder: StringView) -> bool {
+        let names = Directory.listOs(folder).ok() ?? {
+            this.says = String.format("{} cannot be read", cleaned(folder.bytes()));
+            return false;
+        };
+        let isOther = this.folder.view() != folder;
+        this.stamp = changedAt(folder);
+        this.all.clear();
+        for (i in 0..names.length) {
+            if (i >= MOST_LISTED) {
+                this.says = String.format($"only the first {MOST_LISTED} are shown");
+                break;
+            }
+            this.all.push(listedOf(folder, names[i].view()) ?? { continue; });
+        }
+        if (isOther || this.wishes.length == 0) { this.wishes.push(Wish.Went(String.from(folder))); }
+        this.folder = String.from(folder);
+        if (isOther) {
+            this.filter.clear();
+            this.at = 0;
+            this.top = 0;
+        }
+        this.arrange();
+        return true;
+    }
+
+    /// Puts them in order and leaves out what is not to be seen.
+    fn arrange(borrow mut this) {
+        let order = this.order;
+        this.all.sortBy((a, b) => {
+            if (a.isFolder != b.isFolder) { return if (a.isFolder) -1 else 1; }
+            if (order == Order.Size && a.size != b.size) { return if (a.size > b.size) -1 else 1; }
+            if (order == Order.Time && a.changed != b.changed) { return if (a.changed > b.changed) -1 else 1; }
+            return comesBefore(a.name.view(), b.name.view());
+        });
+        this.seen.clear();
+        for (i in 0..this.all.length) {
+            if (!this.dots && this.all[i].name.view().startsWith(".")) { continue; }
+            if (this.filter.length > 0 && !hasIn(
+                this.all[i].name.view().bytes(),
+                this.filter.view().bytes(),
+            )) { continue; }
+            this.seen.push(i);
+        }
+        this.keepSeen();
+    }
+
+    /// The same list again, with the line on the same name.
+    fn again(borrow mut this, name: StringView) {
+        let folder = this.folder.clone();
+        let was = this.wishes.length;
+        if (!this.go(folder.view())) { return; }
+        while (this.wishes.length > was) { let _ = this.wishes.pop(); }
+        this.choose(name);
+    }
+
+    fn choose(borrow mut this, name: StringView) {
+        for (i in 0..this.seen.length) { if (this.all[this.seen[i]].name.view() == name) { this.at = i; } }
+        this.keepSeen();
+    }
+
+    /// Looks whether another program changed the folder, and reads it again then.
+    public fn tick(borrow mut this) -> bool {
+        if (changedAt(this.folder.view()) == this.stamp) { return false; }
+        let name = this.nameHere();
+        this.again(name.view());
+        return true;
+    }
+
+    fn nameHere(borrow this) -> String =>
+        if (this.at < this.seen.length) this.all[this.seen[this.at]].name.clone() else String.create();
+
+    fn pathHere(borrow this) -> String? {
+        if (this.at >= this.seen.length) { return null; }
+        return Some(joinedPath(this.folder.view(), this.all[this.seen[this.at]].name.view()));
+    }
+
+    fn listRows(borrow this) -> usize => saturatingSubtract(this.rows, ABOVE + BELOW).max(1);
+
+    fn keepSeen(borrow mut this) {
+        let rows = this.listRows();
+        this.at = this.at.min(saturatingSubtract(this.seen.length, 1));
+        this.top = this.top.min(this.at).max(saturatingSubtract(this.at + 1, rows));
+        this.top = this.top.min(saturatingSubtract(this.seen.length, rows));
+    }
+
+    fn step(borrow mut this, by: usize, down: bool) {
+        this.at = if (down) this.at + by else saturatingSubtract(this.at, by);
+        this.keepSeen();
+    }
+
+    fn openHere(borrow mut this) {
+        let path = this.pathHere() ?? { return; };
+        if (this.all[this.seen[this.at]].isFolder) {
+            let _ = this.go(path.view());
+        } else {
+            this.wishes.push(Wish.Show(path));
+        }
+    }
+
+    fn goUp(borrow mut this) {
+        let above = folderOf(this.folder.view()) ?? { return; };
+        let from = String.from(nameIn(this.folder.view()));
+        if (this.go(above.view())) { this.choose(from.view()); }
+    }
+
+    public fn press(borrow mut this, one: borrow Press) {
+        if (this.help) {
+            this.help = false;
+            return;
+        }
+        if (this.coming.length > 0) {
+            // Several that are dropped at once come one after another.
+            if (one is Press.Pasted(more)) {
+                var files = replace(mut this.coming, Vector<String>.create());
+                this.dropped(more.view());
+                for (file in this.coming[..]) { files.push(file.clone()); }
+                this.coming = files;
+                return;
+            }
+            var yes = false;
+            if (one is Press.Letter(c)) { yes = c == 'y' as u32 || c == 'Y' as u32; }
+            let files = replace(mut this.coming, Vector<String>.create());
+            if (yes) { this.bring(files[..]); } else { this.says = String.from("nothing was copied"); }
+            return;
+        }
+        if (this.prompt.isSome()) {
+            this.write(one);
+            return;
+        }
+        this.says.clear();
+        match (one) {
+            Press.Up => { this.step(1, false); }
+            Press.Down => { this.step(1, true); }
+            Press.PageUp => { this.step(this.listRows(), false); }
+            Press.PageDown => { this.step(this.listRows(), true); }
+            Press.Home => { this.step(this.at, false); }
+            Press.End => { this.step(this.seen.length, true); }
+            Press.Enter | Press.Right => { this.openHere(); }
+            Press.Left | Press.Backspace => { this.goUp(); }
+            Press.Escape => {
+                if (this.filter.length > 0) {
+                    let name = this.nameHere();
+                    this.filter.clear();
+                    this.arrange();
+                    this.choose(name.view());
+                }
+            }
+            Press.Control(k) => {
+                if (k == 'c') { this.wishes.push(Wish.Quit); }
+                if (k == 'f') { this.ask(Ask.Filter, ""); }
+            }
+            Press.Wheel(down) => {
+                // The list moves, and the line only where it would be left behind.
+                let rows = this.listRows();
+                let most = saturatingSubtract(this.seen.length, rows);
+                this.top = if (down) (this.top + 3).min(most) else saturatingSubtract(this.top, 3);
+                this.at = this.at.max(this.top).min(this.top + rows - 1);
+                this.keepSeen();
+            }
+            Press.Click(_, row) => {
+                if (row < ABOVE || row - ABOVE >= this.listRows() || this.top + row - ABOVE >= this.seen.length) {
+                    return;
+                }
+                let line = this.top + row - ABOVE;
+                let now = Timer.now();
+                let twice = line == this.at && line == this.clicked && now < this.clickedAt + TWICE_MS;
+                this.at = line;
+                this.clicked = line;
+                this.clickedAt = if (twice) 0 else now;
+                if (twice) { this.openHere(); }
+            }
+            Press.Pasted(text) => { this.dropped(text.view()); }
+            Press.Letter(c) => { this.letter(if (c < 128) truncate<u8>(c) else 0); }
+            Press.Tab => {}
+        }
+    }
+
+    fn letter(borrow mut this, key: u8) {
+        match (key) {
+            'q' => { this.wishes.push(Wish.Quit); }
+            'j' => { this.step(1, true); }
+            'k' => { this.step(1, false); }
+            'l' => { this.openHere(); }
+            'h' => { this.goUp(); }
+            '?' => { this.help = true; }
+            '/' => {
+                let now = this.filter.clone();
+                this.ask(Ask.Filter, now.view());
+            }
+            'g' => { this.ask(Ask.GoTo, ""); }
+            '~' => {
+                let home = homeFolder();
+                let _ = this.go(home.view());
+            }
+            '.' => {
+                let name = this.nameHere();
+                this.dots = !this.dots;
+                this.arrange();
+                this.choose(name.view());
+            }
+            's' => {
+                let name = this.nameHere();
+                this.order = match (this.order) {
+                    Order.Name => Order.Size,
+                    Order.Size => Order.Time,
+                    Order.Time => Order.Name,
+                };
+                this.arrange();
+                this.choose(name.view());
+            }
+            'r' => {
+                let name = this.nameHere();
+                if (name.length > 0) { this.ask(Ask.Rename, name.view()); }
+            }
+            'y' => {
+                let path = this.pathHere() ?? { return; };
+                this.says = String.format("copied: {}", cleaned(path.view().bytes()));
+                this.wishes.push(Wish.Copy(path));
+            }
+            'o' => { this.wishes.push(Wish.Outside(this.pathHere() ?? { return; })); }
+            _ => {}
+        }
+    }
+
+    fn ask(borrow mut this, what: Ask, text: StringView) {
+        this.prompt = Some(Prompt { ask: what, text: String.from(text) });
+    }
+
+    /// A key while a line is written.
+    fn write(borrow mut this, one: borrow Press) {
+        var prompt = this.prompt.take() ?? { return; };
+        var ends = false;
+        match (one) {
+            Press.Escape => {
+                if (prompt.ask == Ask.Filter) {
+                    this.filter.clear();
+                    this.arrange();
+                }
+                return;
+            }
+            Press.Control(k) => { if (k == 'c') { return; } }
+            Press.Enter => { ends = true; }
+            Press.Up | Press.Down => { if (prompt.ask == Ask.Filter) { this.step(1, one is Press.Down); } }
+            _ => {}
+        }
+        if (!ends) {
+            if (prompt.takes(one) && prompt.ask == Ask.Filter) {
+                this.filter = prompt.text.clone();
+                this.at = 0;
+                this.arrange();
+            }
+            this.prompt = Some(prompt);
+            return;
+        }
+        match (prompt.ask) {
+            Ask.Rename => { this.rename(prompt.text.view()); }
+            Ask.GoTo => { this.goTo(prompt.text.view().trim()); }
+            _ => {}
+        }
+    }
+
+    fn goTo(borrow mut this, given: StringView) {
+        if (given.length == 0) { return; }
+        var path = fullPath(given, this.folder.view());
+        if (isFolderAt(path.view())) {
+            let _ = this.go(path.view());
+            return;
+        }
+        // A file: its folder, with the line on it.
+        if (aboutFile(path.view()).isNull()) {
+            this.says = String.format("{} is not there", cleaned(given.bytes()));
+            return;
+        }
+        let name = String.from(nameIn(path.view()));
+        let folder = folderOf(path.view()) ?? { return; };
+        if (this.go(folder.view())) {
+            if (name.view().startsWith(".")) { this.dots = true; }
+            this.arrange();
+            this.choose(name.view());
+        }
+    }
+
+    fn rename(borrow mut this, name: StringView) {
+        let from = this.pathHere() ?? { return; };
+        if (name.length == 0 || name == nameIn(from.view())) { return; }
+        for (b in name.bytes()) {
+            if (b == '/' || b < 0x20 || (b == '\\' && onWindows())) {
+                this.says = String.from("a name has no slash and no control character");
+                return;
+            }
+        }
+        if (name == "." || name == "..") {
+            this.says = String.from("that is no name");
+            return;
+        }
+        let to = joinedPath(this.folder.view(), name);
+        // It takes the place of nothing. The same file under another name is one whose letters change their case.
+        if (isTaken(to.view()) && !isSameFile(from.view(), to.view())) {
+            this.says = String.format("{} is there already", cleaned(name.bytes()));
+            return;
+        }
+        if (File.rename(from.view(), to.view()).isErr()) {
+            this.says = String.from("it could not be renamed");
+            return;
+        }
+        this.again(name);
+    }
+
+    /// Paths came, as when files are dropped on the terminal.
+    fn dropped(borrow mut this, text: StringView) {
+        var files = Vector<String>.create();
+        let paths = pathsIn(text, onWindows());
+        for (path in paths) {
+            if ((File.kind(path.view()).ok() ?? null) == Some(PathKind.File)) { files.push(path.clone()); }
+        }
+        if (files.length == 0) {
+            this.says = String.from("only files can be copied here");
+        } else {
+            this.coming = files;
+        }
+    }
+
+    fn bring(borrow mut this, files: Slice<String>) {
+        var last = String.create();
+        for (file in files) {
+            let name = nameIn(file.view());
+            let to = joinedPath(this.folder.view(), name);
+            if (isTaken(to.view())) {
+                this.says = String.format("{} is there already", cleaned(name.bytes()));
+                break;
+            }
+            if (!copyFile(file.view(), to.view())) {
+                this.says = String.format("{} could not be copied", cleaned(name.bytes()));
+                break;
+            }
+            last = String.from(name);
+        }
+        if (last.length > 0) { this.again(last.view()); }
+    }
+
+    /// The rows of the screen.
+    public fn draw(borrow this) -> Vector<String> {
+        var out = Vector<String>.create();
+        if (this.help) { return helpRows(BROWSER_HELP[..], "Files", this.rows); }
+        let place = shortPath(this.folder.view());
+        out.push(String.format("{}{}{}", BOLD, fitted(place.view(), this.columns, false), PLAIN));
+        let wide = this.columns >= 60;
+        let names = if (wide) this.columns - 32 else saturatingSubtract(this.columns, 10).max(1);
+        var head = String.from(DIM);
+        head.append(fitted(if (this.order == Order.Name) "  Name ▾" else "  Name", names, false).view());
+        head.append(fitted(if (this.order == Order.Size) "Size ▾" else "Size", 10, true).view());
+        if (wide) {
+            head.append(fitted(if (this.order == Order.Time) "    Changed ▾" else "    Changed", 22, false).view());
+        }
+        out.push(head);
+        let rows = this.listRows();
+        for (row in 0..rows) {
+            let i = this.top + row;
+            if (i >= this.seen.length) {
+                out.push(String.from(if (row == 0) "  nothing here" else ""));
+                continue;
+            }
+            let one = borrow this.all[this.seen[i]];
+            var line = String.create();
+            if (i == this.at) { line.append(TURNED); }
+            if (one.isFolder) {
+                line.append(BLUE);
+            } else if (one.isLink) {
+                line.append(CYAN);
+            } else if (one.canRun) {
+                line.append(GREEN);
+            }
+            let mark: StringView = if (one.isFolder) "/" else if (one.isLink) "@" else "";
+            line.append(fitted(String.format("  {}{}", one.shown, mark).view(), names, false).view());
+            line.append(fitted(if (one.isFolder) "" else sizeText(one.size).view(), 10, true).view());
+            if (wide) { line.append(fitted(String.format("    {}", one.time).view(), 22, false).view()); }
+            out.push(line);
+        }
+        out.push(this.bottom());
+        return out;
+    }
+
+    fn bottom(borrow this) -> String {
+        if (this.coming.length > 0) {
+            let name = cleaned(nameIn(this.coming[0].view()).bytes());
+            let more = this.coming.length - 1;
+            let what = if (more == 0) name else String.format($"{name} and {more} more");
+            return fitted(String.format($"Copy {what} into this folder? y or n").view(), this.columns, false);
+        }
+        if (borrow this.prompt is Some(prompt)) { return prompt.shown(this.columns); }
+        if (this.says.length > 0) {
+            return String.format("{}{}", YELLOW, fitted(this.says.view(), this.columns, false));
+        }
+        let here = if (this.seen.length == 0) 0 else this.at + 1;
+        let count = this.seen.length;
+        var text = String.format($"{here} of {count}");
+        if (this.filter.length > 0) {
+            text.append(String.format(", only with “{}”", cleaned(this.filter.view().bytes())).view());
+        }
+        text.append("   Enter opens   / filters   ? all keys   q ends");
+        return String.format("{}{}", DIM, fitted(text.view(), this.columns, false));
+    }
+}
+
+fn helpRows(lines: Slice<StringView>, title: StringView, rows: usize) -> Vector<String> {
+    var out = Vector<String>.create();
+    out.push(String.format("{}{}", BOLD, title));
+    out.push(String.create());
+    for (line in lines) { if (out.length < rows) { out.push(String.from(line)); } }
+    while (out.length < rows) { out.push(String.create()); }
+    return out;
+}
+
+public fn homeFolder() -> String =>
+    String.from(Environment.variable(if (onWindows()) "USERPROFILE" else "HOME") ?? (if (onWindows()) "C:\\" else "/"));
+
+/// A path as the user gave it, whole: `~` is their folder, and others begin at `folder`. `.` and `..` are taken out.
+public fn fullPath(given: StringView, folder: StringView) -> String {
+    var whole = String.create();
+    let hasDisk = onWindows() && given.length > 1 && given.bytes()[1] == ':';
+    if (given == "~" || given.startsWith("~/") || (onWindows() && given.startsWith("~\\"))) {
+        whole = homeFolder();
+        whole.append(given[1..]);
+    } else if (given.startsWith("/") || hasDisk || (onWindows() && given.startsWith("\\"))) {
+        whole = String.from(given);
+    } else {
+        whole = joinedPath(folder, given);
+    }
+    // A share of Windows stays as it is.
+    if (whole.view().startsWith("\\\\")) { return whole; }
+    var parts = Vector<String>.create();
+    var part = String.create();
+    for (c in whole.view().chars()) {
+        if (c.value == '/' as u32 || (onWindows() && c.value == '\\' as u32)) {
+            keepPart(mut parts, replace(mut part, String.create()));
+        } else {
+            part.appendChar(c.value);
+        }
+    }
+    keepPart(mut parts, part);
+    var out = String.create();
+    for (i in 0..parts.length) {
+        if (i > 0 || !onWindows()) { out.append(if (onWindows()) "\\" else "/"); }
+        out.append(parts[i].view());
+    }
+    if (parts.length == 0) { out.append("/"); }
+    if (onWindows() && parts.length == 1) { out.append("\\"); }
+    return out;
+}
+
+fn keepPart(parts: borrow mut Vector<String>, part: String) {
+    if (part.length == 0 || part.view() == ".") { return; }
+    if (part.view() == "..") {
+        if (parts.length > (if (onWindows()) 1 else 0)) { let _ = parts.pop(); }
+        return;
+    }
+    parts.push(part);
+}
+
+/// With `~` for the user's own folder, and clean.
+fn shortPath(path: StringView) -> String {
+    let home = homeFolder();
+    if (home.length > 1 && path.startsWith(home.view())) {
+        let rest = path[home.length..];
+        if (rest.length == 0 || rest.startsWith("/") || rest.startsWith("\\")) {
+            return String.format("~{}", cleaned(rest.bytes()));
+        }
+    }
+    return cleaned(path.bytes());
+}
+
+/// A copy with the same permissions. What there is of one that fails is taken away.
+fn copyFile(from: StringView, to: StringView) -> bool {
+    var source = File.openRegular(from).ok() ?? { return false; };
+    var target = File.createNew(to).ok() ?? { return false; };
+    var room = Vector<u8>.create();
+    room.resize(PART, 0);
+    var well = true;
+    loop {
+        let got = source.read(mut room[..]).ok() ?? {
+            well = false;
+            break;
+        };
+        if (got == 0) { break; }
+        if (target.write(room[..got]).isErr()) {
+            well = false;
+            break;
+        }
+    }
+    if (well && !onWindows()) {
+        if (File.status(from) is Ok(status)) { let _ = File.setPermissions(to, status.permissions & 0o777); }
+    }
+    if (!well) { let _ = File.remove(to); }
+    return well;
+}
+
+/// Two names of the same file whose letters have another case only.
+fn isSameFile(a: StringView, b: StringView) -> bool {
+    if (!a.equalsIgnoreAsciiCase(b)) { return false; }
+    // Windows' folders do not tell the cases apart.
+    if (onWindows()) { return true; }
+    let one = File.linkStatus(a).ok() ?? { return false; };
+    let other = File.linkStatus(b).ok() ?? { return false; };
+    return one.inode == other.inode && one.device == other.device;
+}

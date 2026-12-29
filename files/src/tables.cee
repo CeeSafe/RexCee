@@ -1,0 +1,382 @@
+// What is shown in rows and columns: files with commas or tabs, and what is in folders and archives.
+
+import rex_wire;
+
+/// More rows help nobody.
+const MOST_ROWS: usize = 100000;
+const MOST_CELLS: usize = 200;
+const WIDEST: usize = 60;
+/// What is unpacked of an archive to list it, at most, in bytes and in time.
+const MOST_UNPACKED: u64 = 2000000000;
+const MOST_LISTING_MS: u64 = 5000;
+const MOST_DIRECTORY: u64 = 64000000;
+const BLOCK: usize = 512;
+
+struct Row {
+    cells: Vector<String>;
+}
+
+struct Table {
+    /// The first is the head.
+    rows: Vector<Row>;
+    widths: Vector<usize>;
+    /// Columns of numbers.
+    right: Vector<bool>;
+    /// There is more than is shown.
+    isCut: bool;
+
+    fn create() -> Table =>
+        Table {
+            rows: Vector<Row>.create(),
+            widths: Vector<usize>.create(),
+            right: Vector<bool>.create(),
+            isCut: false,
+        };
+
+    /// Null and false once there are too many.
+    fn add(borrow mut this, cells: Vector<String>) -> bool {
+        if (this.rows.length > MOST_ROWS) {
+            this.isCut = true;
+            return false;
+        }
+        for (i in 0..cells.length) {
+            if (i >= this.widths.length) {
+                this.widths.push(1);
+                this.right.push(true);
+            }
+            let text = cells[i].view();
+            this.widths[i] = this.widths[i].max(cellsIn(text).min(WIDEST));
+            if (this.rows.length > 0 && text.length > 0 && !isNumber(text)) { this.right[i] = false; }
+        }
+        this.rows.push(Row { cells: cells });
+        return true;
+    }
+
+    fn addThree(borrow mut this, a: StringView, b: StringView, c: StringView) -> bool {
+        var cells = Vector<String>.create();
+        for (one in [a, b, c]) { cells.push(String.from(one)); }
+        return this.add(cells);
+    }
+
+    /// For a list of files, whose sizes stand on the right.
+    fn asFiles(borrow mut this) { for (i in 0..this.right.length) { this.right[i] = i == 1; } }
+
+    /// A row in one line, without its colours.
+    fn line(borrow this, row: usize) -> String {
+        var out = String.create();
+        let cells = borrow this.rows[row].cells;
+        for (i in 0..this.widths.length) {
+            if (i > 0) { out.append("  "); }
+            let text: StringView = if (i < cells.length) cells[i].view() else "";
+            out.append(fitted(text, this.widths[i], this.right[i]).view());
+        }
+        return out;
+    }
+}
+
+fn isNumber(text: StringView) -> bool {
+    for (b in text.bytes()) {
+        if (!isDigit(b) && b != '.' && b != ',' && b != '-' && b != '+' && b != '%' && b != ' ') { return false; }
+    }
+    return true;
+}
+
+/// Between the cells of a file: a tab, or what the first line has most of.
+fn sign(bytes: Slice<u8>, name: StringView) -> u8 {
+    if (name.endsWith(".tsv") || name.endsWith(".tab")) { return 9; }
+    var counts = [0usize; 3];
+    for (b in bytes) {
+        if (b == 10) { break; }
+        if (b == ',') { counts[0] += 1; }
+        if (b == ';') { counts[1] += 1; }
+        if (b == 9) { counts[2] += 1; }
+    }
+    if (counts[1] > counts[0] && counts[1] >= counts[2]) { return ';'; }
+    return if (counts[2] > counts[0]) 9 else ',';
+}
+
+/// The rows of a file with commas (RFC 4180), or another sign between its cells.
+fn tableOf(bytes: Slice<u8>, between: u8) -> Table {
+    var out = Table.create();
+    var cells = Vector<String>.create();
+    var cell = Vector<u8>.create();
+    var quoted = false;
+    var at: usize = if (holdsAt(bytes, 0, [0xEFu8, 0xBB, 0xBF][..])) 3 else 0;
+    while (at < bytes.length) {
+        let b = bytes[at];
+        at += 1;
+        if (quoted) {
+            if (b != '"') {
+                cell.push(b);
+            } else if (at < bytes.length && bytes[at] == '"') {
+                cell.push(b);
+                at += 1;
+            } else {
+                quoted = false;
+            }
+            continue;
+        }
+        if (b == '"' && cell.length == 0) {
+            quoted = true;
+        } else if (b == between) {
+            if (cells.length < MOST_CELLS) { cells.push(cleaned(cell[..])); } else { out.isCut = true; }
+            cell.clear();
+        } else if (b == 10) {
+            if (cells.length < MOST_CELLS) { cells.push(cleaned(cell[..])); }
+            cell.clear();
+            if (!out.add(replace(mut cells, Vector<String>.create()))) { return out; }
+        } else if (b != 13) {
+            cell.push(b);
+        }
+    }
+    if (cell.length > 0 || cells.length > 0) {
+        cells.push(cleaned(cell[..]));
+        out.add(cells);
+    }
+    return out;
+}
+
+fn folderTable(folder: StringView) -> Table? {
+    let names = Directory.listOs(folder).ok() ?? { return null; };
+    var all = Vector<Listed>.create();
+    for (i in 0..names.length) {
+        if (i < MOST_LISTED) { all.push(listedOf(folder, names[i].view()) ?? { continue; }); }
+    }
+    all.sortBy(
+        (a, b) => if (a.isFolder != b.isFolder) (if (a.isFolder) -1 else 1) else comesBefore(
+            a.name.view(),
+            b.name.view(),
+        ),
+    );
+    var out = Table.create();
+    out.addThree("Name", "Size", "Changed");
+    for (one in all) {
+        let name = String.format("{}{}", one.shown, if (one.isFolder) "/" else "");
+        out.addThree(name.view(), if (one.isFolder) "" else sizeText(one.size).view(), one.time.view());
+    }
+    out.asFiles();
+    out.isCut = names.length > MOST_LISTED;
+    return Some(out);
+}
+
+fn low16(b: Slice<u8>, at: usize) -> u32 => if (at + 2 <= b.length) b[at] as u32 | (b[at + 1] as u32) << 8 else 0;
+fn low32(b: Slice<u8>, at: usize) -> u32 => low16(b, at) | low16(b, at + 2) << 16;
+
+/// So many bytes at a place of a file, or as many as there are.
+fn partOf(file: borrow File, from: u64, count: usize) -> Vector<u8> {
+    let all = file.length().ok() ?? 0;
+    var out = Vector<u8>.create();
+    if (from >= all) { return out; }
+    out.resize(truncate<usize>((all - from).min(count as u64)), 0);
+    if (file.readAt(mut out[..], from).isErr()) { out.clear(); }
+    return out;
+}
+
+/// What a zip file has, by the directory at its end. Null when it is none.
+fn zipTable(file: borrow File) -> Table? {
+    let all = file.length().ok() ?? { return null; };
+    let room: u64 = 65557;
+    let from = if (all > room) all - room else 0;
+    let tail = partOf(file, from, room as usize);
+    var at = tail.length;
+    var end: usize? = null;
+    while (at >= 22) {
+        at -= 1;
+        if (low32(tail[..], at) == 0x06054B50 && at + 22 <= tail.length) {
+            end = Some(at);
+            break;
+        }
+    }
+    let place = end ?? { return null; };
+    let size = low32(tail[..], place + 12) as u64;
+    let start = low32(tail[..], place + 16) as u64;
+    if (size > MOST_DIRECTORY || start + size > all) { return null; }
+    let directory = partOf(file, start, truncate<usize>(size));
+    var out = Table.create();
+    out.addThree("Name", "Size", "Changed");
+    at = 0;
+    while (at + 46 <= directory.length && low32(directory[..], at) == 0x02014B50) {
+        let long = low16(directory[..], at + 28) as usize;
+        if (at + 46 + long > directory.length) { break; }
+        let name = cleaned(directory[at + 46..at + 46 + long]);
+        let bytes = low32(directory[..], at + 24);
+        let (time, day) = (low16(directory[..], at + 12), low16(directory[..], at + 14));
+        let (year, month, date, hour, minute) = (
+            1980 + (day >> 9),
+            day >> 5 & 15,
+            day & 31,
+            time >> 11,
+            time >> 5 & 63,
+        );
+        let when = if (day == 0) String.create() else String.format(
+            $"{year}-{month:02}-{date:02} {hour:02}:{minute:02}",
+        );
+        let own = if (name.view().endsWith(
+            "/",
+        )) String.create() else if (bytes == 0xFFFFFFFF) String.from("over 4 GB") else sizeText(
+            bytes as u64,
+        );
+        if (!out.addThree(name.view(), own.view(), when.view())) { break; }
+        at += 46 + long + low16(directory[..], at + 30) as usize + low16(directory[..], at + 32) as usize;
+    }
+    out.asFiles();
+    return Some(out);
+}
+
+/// The bytes of a file one after another, unpacked if it is packed with gzip.
+struct Flow {
+    file: File;
+    inflater: Inflater?;
+    packed: Vector<u8>;
+    used: usize;
+    from: u64;
+    until: u64;
+
+    fn over(file: File, isPacked: bool) -> Flow? => Some(
+        Flow {
+            file: file,
+            inflater: if (isPacked) Some(Inflater.create(DeflateFormat.Gzip, MOST_UNPACKED)) else null,
+            packed: Vector<u8>.create(), used: 0, from: 0, until: Timer.now() + MOST_LISTING_MS,
+        },
+    );
+
+    /// Fills the room as far as there is something. How much.
+    fn read(borrow mut this, room: SliceMut<u8>) -> usize {
+        var done: usize = 0;
+        if (borrow mut this.inflater is Some(inflater)) {
+            while (done < room.length) {
+                if (this.used >= this.packed.length) {
+                    this.packed = partOf(this.file, this.from, 65536);
+                    this.from += this.packed.length as u64;
+                    this.used = 0;
+                    if (this.packed.length == 0) { return done; }
+                }
+                let step = inflater.step(this.packed[this.used..], mut room[done..]).ok() ?? { return done; };
+                this.used += step.read;
+                done += step.written;
+                if (step.read == 0 && step.written == 0) { return done; }
+            }
+            return done;
+        }
+        let some = partOf(this.file, this.from, room.length);
+        for (i in 0..some.length) { room[i] = some[i]; }
+        this.from += some.length as u64;
+        return some.length;
+    }
+
+    /// Passes over so many bytes. False when there are not as many, or it takes too long.
+    fn skip(borrow mut this, count: u64) -> bool {
+        if (this.inflater.isNull()) {
+            this.from = this.from.saturatingAdd(count);
+            return true;
+        }
+        var left = count;
+        var room = Vector<u8>.create();
+        room.resize(65536, 0);
+        while (left > 0) {
+            if (Timer.now() > this.until) { return false; }
+            let part = truncate<usize>(left.min(65536));
+            if (this.read(mut room[..part]) < part) { return false; }
+            left -= part as u64;
+        }
+        return true;
+    }
+}
+
+/// A number of a tar file: octal digits, or, for large ones, bytes after a first one of 0x80.
+fn tarNumber(bytes: Slice<u8>) -> u64 {
+    var out: u64 = 0;
+    if (bytes[0] & 0x80 != 0) {
+        for (b in bytes[bytes.length - 8..]) { out = out << 8 | b as u64; }
+        return out;
+    }
+    for (b in bytes) { if (b >= '0' && b <= '7') { out = out << 3 | (b - '0') as u64; } else if (out > 0) { break; } }
+    return out;
+}
+
+fn untilZero(bytes: Slice<u8>) -> Slice<u8> {
+    for (i in 0..bytes.length) { if (bytes[i] == 0) { return bytes[..i]; } }
+    return bytes;
+}
+
+fn isTar(head: Slice<u8>) -> bool => holdsAt(head, 257, "ustar".bytes());
+
+/// What a tar file has. Null when it is none.
+fn tarTable(file: File, isPacked: bool) -> Table? {
+    var flow = Flow.over(file, isPacked) ?? { return null; };
+    var out = Table.create();
+    out.addThree("Name", "Size", "Changed");
+    var longName: String? = null;
+    var head = [0u8; BLOCK];
+    var isFirst = true;
+    loop {
+        if (flow.read(mut head[..]) < BLOCK) {
+            if (isFirst) { return null; }
+            // Two empty blocks are the end; without them something is missing.
+            out.isCut = true;
+            break;
+        }
+        if (isFirst && !isTar(head[..])) { return null; }
+        isFirst = false;
+        if (head[0] == 0) { break; }
+        let size = tarNumber(head[124..136]);
+        let padded = size.saturatingAdd(511) / 512 * 512;
+        let kind = head[156];
+        if ((kind == 'L' || kind == 'x') && size <= 65536) {
+            // The next one's name, when it is long.
+            var more = Vector<u8>.create();
+            more.resize(truncate<usize>(padded), 0);
+            if (flow.read(mut more[..]) < more.length) {
+                out.isCut = true;
+                break;
+            }
+            let own = more[..truncate<usize>(size)];
+            if (kind == 'L') {
+                longName = Some(cleaned(untilZero(own)));
+            } else if (paxPath(own) is Some(name)) {
+                longName = Some(name);
+            }
+            continue;
+        }
+        if (kind == 'g' || kind == 'x' || kind == 'L' || kind == 'K') {
+            if (!flow.skip(padded)) { break; }
+            continue;
+        }
+        var name = cleaned(untilZero(head[..100]));
+        if (head[345] != 0 && holdsAt(head[..], 257, "ustar\0".bytes())) {
+            name = String.format("{}/{}", cleaned(untilZero(head[345..500])), name);
+        }
+        if (longName.take() is Some(long)) { name = long; }
+        var when = String.create();
+        if (DateTime.fromSecondsSinceEpochAsUtc(truncate<i64>(tarNumber(head[136..148])), 0) is Some(time)) {
+            if (time.formatted("%Y-%m-%d %H:%M") is Ok(text)) { when = text; }
+        }
+        let isFile = kind == '0' || kind == 0 || kind == '7';
+        if (!out.addThree(name.view(), if (isFile) sizeText(size).view() else "", when.view())) { break; }
+        // Links and folders have a size of nothing in the file.
+        if (isFile && !flow.skip(padded)) {
+            out.isCut = true;
+            break;
+        }
+    }
+    out.asFiles();
+    return Some(out);
+}
+
+/// The path among the records `LENGTH KEY=VALUE` of a pax header.
+fn paxPath(bytes: Slice<u8>) -> String? {
+    var at: usize = 0;
+    while (at < bytes.length) {
+        var long: usize = 0;
+        var i = at;
+        while (i < bytes.length && isDigit(bytes[i]) && long < 65536) {
+            long = long * 10 + (bytes[i] - '0') as usize;
+            i += 1;
+        }
+        if (long == 0 || at + long > bytes.length || i + 1 >= at + long) { return null; }
+        let record = bytes[i + 1..at + long - 1];
+        if (holdsAt(record, 0, "path=".bytes())) { return Some(cleaned(record[5..])); }
+        at += long;
+    }
+    return null;
+}

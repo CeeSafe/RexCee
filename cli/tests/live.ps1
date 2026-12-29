@@ -139,6 +139,23 @@ Until 'after a restart it stands at the prompt' { (& $bin capture -b $back --tri
 Is 'and did not run' 0 @((& $bin capture -b $back --trim) -match '^it-is-back').Count
 & $bin send-key -b $back enter | Out-Null
 Until 'Enter runs it' { (& $bin capture -b $back --trim) -match '^two words' }
+$things = Join-Path $env:TEMP ("rexcee-things-" + $PID); mkdir "$things\deep" | Out-Null
+[IO.File]::WriteAllText("$things\a.txt", "hello there`n"); [IO.File]::WriteAllText("$things\b.csv", "n,m`nx,1`n")
+$null = & $bin new -n files; $list = & $bin run -s files -- $bin files $things
+Until 'the list of files' { (& $bin capture -b $list --trim) -match 'deep/' }
+$before = @((& $bin api state.get | ConvertFrom-Json).blocks).Count
+& $bin send-key -b $list down enter | Out-Null
+Until 'a file is shown beside it' { @((& $bin api state.get | ConvertFrom-Json).blocks).Count -eq $before + 1 }
+$view = (@((& $bin api state.get | ConvertFrom-Json).blocks).id | Measure-Object -Maximum).Maximum
+Until 'with its text' { (& $bin capture -b $view --trim) -match '^hello there' }
+& $bin send-key -b $list down enter | Out-Null
+Until 'and the next one there, as a table' { (& $bin capture -b $view --trim) -match '1 row' }
+& $bin send -b $view q | Out-Null
+Until 'q ends it' { @((& $bin api state.get | ConvertFrom-Json).blocks).Count -eq $before }
+& $bin send -b $list ('r' + [char]0xE9) --enter | Out-Null
+Until 'a file is renamed, with a letter beyond ASCII' { Test-Path ("$things\b.csv" + [char]0xE9) }
+& $bin send -b $list q | Out-Null; Start-Sleep 1
+cmd /c "rmdir /s /q `"$things`""
 & $bin server stop | Out-Null
 Until 'the server ended' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }
 Remove-Item $env:REXCEE_CONFIG -ErrorAction SilentlyContinue

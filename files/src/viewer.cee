@@ -1,0 +1,766 @@
+// `rexcee view`: a file as text, bytes, a table, JSON or a picture, and the list of what is in a folder or an archive.
+
+import rex_wire;
+
+/// Of a longer text the beginning is shown. The bytes can be seen of all.
+const MOST_READ: usize = 67108864;
+/// A longer line is broken here, so that none takes long to draw.
+const LONGEST: usize = 4096;
+const TAB_CELLS: usize = 8;
+/// Rows above the file, and below it.
+const VIEW_ABOVE: usize = 1;
+
+@derive(Equal)
+enum Look {
+    Text,
+    Json,
+    Table,
+    Picture,
+    Bytes,
+}
+
+fn lookName(look: Look) -> StringView<static> => match (look) {
+    Look.Text => "text",
+    Look.Json => "JSON",
+    Look.Table => "table",
+    Look.Picture => "picture",
+    Look.Bytes => "bytes",
+};
+
+/// Where a line begins, and its number; 0 for the rest of one that was broken.
+struct Line {
+    from: usize;
+    number: usize;
+}
+
+/// Text with its lines.
+struct Text {
+    bytes: Vector<u8>;
+    lines: Vector<Line>;
+
+    fn of(bytes: Vector<u8>) -> Text {
+        var lines = Vector<Line>.create();
+        var from: usize = 0;
+        var number: usize = 1;
+        var at: usize = 0;
+        lines.push(Line { from: 0, number: 1 });
+        while (at < bytes.length) {
+            let b = bytes[at];
+            at += 1;
+            if (b == 10) {
+                if (at == bytes.length) { break; }
+                number += 1;
+                from = at;
+                lines.push(Line { from: at, number: number });
+            } else if (at - from >= LONGEST && (at >= bytes.length || bytes[at] & 0xC0 != 0x80)) {
+                if (at == bytes.length || bytes[at] == 10) { continue; }
+                from = at;
+                lines.push(Line { from: at, number: 0 });
+            }
+        }
+        return Text { bytes: bytes, lines: lines };
+    }
+
+    /// A line without its end.
+    fn line(borrow this, i: usize) -> Slice<u8> {
+        let from = this.lines[i].from;
+        var end = if (i + 1 < this.lines.length) this.lines[i + 1].from else this.bytes.length;
+        if (end > from && this.bytes[end - 1] == 10) { end -= 1; }
+        if (end > from && this.bytes[end - 1] == 13) { end -= 1; }
+        return this.bytes[from..end];
+    }
+}
+
+/// Where the rows of a line begin that is broken into so many cells.
+fn breaks(line: Slice<u8>, cells: usize) -> Vector<usize> {
+    var out = Vector<usize>.create();
+    out.push(0);
+    var at: usize = 0;
+    var used: usize = 0;
+    while (at < line.length) {
+        let one = letterAt(line, at);
+        let wide = if (one.code == 9) TAB_CELLS - used % TAB_CELLS else cellsOf(one.code);
+        if (used + wide > cells && used > 0) {
+            out.push(at);
+            used = if (one.code == 9) TAB_CELLS else wide;
+        } else {
+            used += wide;
+        }
+        at += one.long;
+    }
+    return out;
+}
+
+/// A part of a line in so many cells, the first `skip` cells left out. `colors` has one for each byte, or is empty; what is
+/// `found` stands out.
+fn rowOf(line: Slice<u8>, colors: Slice<u8>, found: Slice<u8>, skip: usize, cells: usize) -> String {
+    var out = String.create();
+    var at: usize = 0;
+    var used: usize = 0;
+    var now: u8 = 0;
+    var hit = placeIn(line, found, 0);
+    while (at < line.length) {
+        if (hit is Some(place)) { if (at >= place + found.length) { hit = placeIn(line, found, at); } }
+        let one = letterAt(line, at);
+        let isHit = match (hit) { Some(place) => at >= place && at < place + found.length, null => false };
+        let color: u8 = if (isHit) 9 else if (at < colors.length) colors[at] else 0;
+        let wide = if (one.code == 9) TAB_CELLS - used % TAB_CELLS else cellsOf(one.code);
+        at += one.long;
+        used += wide;
+        if (used <= skip) { continue; }
+        if (used > skip + cells) { break; }
+        if (color != now) {
+            out.append(PLAIN);
+            out.append(match (color) { 1 => BLUE, 2 => GREEN, 3 => YELLOW, 4 => MAGENTA, 9 => FOUND, _ => "" });
+            now = color;
+        }
+        if (one.code == 9 || used - wide < skip) {
+            for (_ in 0..wide.min(used - skip)) { out.append(" "); }
+        } else {
+            out.appendChar(if (isControl(one.code)) 0xB7 else one.code);
+        }
+    }
+    return out;
+}
+
+const VIEWER_HELP: [StringView<static>; 18] = [
+    "Up, Down, j, k        another line",
+    "PgUp, PgDn, Space, b  another page",
+    "Home, End             the beginning, the end",
+    "Left, Right           sideways, when lines are not broken",
+    "Tab, v                as text, as a table, as bytes: what the file allows",
+    "/                     find; n and N the next and the one before",
+    "w                     break long lines, or not",
+    "#                     numbers of the lines",
+    "], [                  the next file of the folder, the one before",
+    "y                     copy the path",
+    "o                     open with the system's own program",
+    "q                     end",
+    "",
+    "A file that is dropped here is shown.",
+    "One that changes is read again.",
+    "",
+    "",
+    "Any key goes back.",
+];
+
+public struct Viewer {
+    path: String;
+    size: u64;
+    stamp: i64;
+    looks: Vector<Look>;
+    look: usize;
+    text: Text;
+    json: Text;
+    table: Table;
+    picture: Picture?;
+    /// The picture's rows, for the size that they were made for.
+    drawn: Vector<String>;
+    drawnFor: [usize; 2];
+    /// Why there is less than all.
+    cut: String;
+    top: usize;
+    /// The row of the top line, when lines are broken.
+    under: usize;
+    left: usize;
+    breaksLines: bool;
+    numbers: bool;
+    found: String;
+    foundAt: usize?;
+    prompt: Prompt?;
+    says: String;
+    help: bool;
+    columns: usize;
+    rows: usize;
+    wishes: Vector<Wish>;
+}
+
+/// Whether bytes are text: valid but for some, and none that text has not.
+fn isText(bytes: Slice<u8>) -> bool {
+    var bad: usize = 0;
+    var at: usize = 0;
+    // The last ones may be the half of a character.
+    while (at + 4 < bytes.length || (at < bytes.length && bytes.length < 4096)) {
+        if (bytes[at] == 0) { return false; }
+        let one = letterAt(bytes, at);
+        if (!one.isWhole ||
+            (one.code < 32 && one.code != 9 && one.code != 10 && one.code != 13 && one.code != 27 && one.code != 12)) {
+            bad += 1;
+        }
+        at += one.long;
+    }
+    return bad * 20 <= bytes.length;
+}
+
+/// The bytes of a file packed with gzip, as far as they are shown.
+fn unpackedOf(path: StringView, out: borrow mut Vector<u8>) -> bool {
+    let file = File.openRegular(path).ok() ?? { return false; };
+    var flow = Flow.over(file, true) ?? { return false; };
+    var room = Vector<u8>.create();
+    room.resize(65536, 0);
+    while (out.length < MOST_READ) {
+        let got = flow.read(mut room[..]);
+        out.extend(room[..got]);
+        if (got < room.length) { return out.length > 0; }
+    }
+    return true;
+}
+
+impl Viewer {
+    fn empty() -> Viewer => Viewer {
+        path: String.create(), size: 0, stamp: 0, looks: Vector<Look>.create(), look: 0, text: Text.of(
+            Vector<u8>.create(),
+        ),
+        json: Text.of(
+            Vector<u8>.create(),
+        ), table: Table.create(), picture: null, drawn: Vector<String>.create(), drawnFor: [0, 0],
+        cut: String.create(), top: 0, under: 0, left: 0, breaksLines: true, numbers: false, found: String.create(), foundAt: null,
+        prompt: null, says: String.create(), help: false, columns: 80, rows: 24, wishes: Vector<Wish>.create(),
+    };
+
+    /// Null when it cannot be read.
+    public fn open(path: StringView) -> Viewer? {
+        var out = Viewer.empty();
+        return if (out.show(path)) Some(out) else null;
+    }
+
+    public fn file(borrow this) -> StringView => this.path.view();
+    public fn takeWishes(borrow mut this) -> Vector<Wish> => replace(mut this.wishes, Vector<Wish>.create());
+    public fn say(borrow mut this, what: StringView) { this.says = cleaned(what.bytes()); }
+
+    public fn resize(borrow mut this, columns: usize, rows: usize) {
+        if (columns != this.columns) { this.under = 0; }
+        this.columns = columns;
+        this.rows = rows;
+        this.keepIn();
+    }
+
+    /// Shows another file, or says why not and stays.
+    public fn show(borrow mut this, path: StringView) -> bool {
+        let about = aboutFile(path) ?? {
+            this.says = String.format("{} is not there", cleaned(nameIn(path).bytes()));
+            return false;
+        };
+        var next = Viewer.empty();
+        next.size = about.size;
+        next.stamp = about.changed.millis();
+        if (about.isFolder) {
+            next.table = folderTable(path) ?? {
+                this.says = String.format("{} cannot be read", cleaned(nameIn(path).bytes()));
+                return false;
+            };
+            next.looks.push(Look.Table);
+        } else if (!next.read(path)) {
+            this.says = String.format("{} cannot be read", cleaned(nameIn(path).bytes()));
+            return false;
+        }
+        next.path = String.from(path);
+        next.columns = this.columns;
+        next.rows = this.rows;
+        next.breaksLines = this.breaksLines;
+        next.numbers = this.numbers;
+        next.found = this.found.clone();
+        next.wishes = replace(mut this.wishes, Vector<Wish>.create());
+        next.wishes.push(Wish.Went(String.from(path)));
+        let _ = replace(mut this, next);
+        return true;
+    }
+
+    /// Finds out what the file is.
+    fn read(borrow mut this, path: StringView) -> bool {
+        let file = File.openRegular(path).ok() ?? { return false; };
+        let head = partOf(file, 0, 4096);
+        if (head.length == 0 && this.size > 0) { return false; }
+        this.looks.push(Look.Bytes);
+        if (holdsAt(head[..], 0, "PK".bytes())) {
+            if (zipTable(file) is Some(table)) {
+                this.table = table;
+                this.looks.insert(0, Look.Table);
+                return true;
+            }
+        }
+        let isPacked = holdsAt(head[..], 0, [0x1Fu8, 0x8B][..]);
+        if (isPacked || isTar(head[..])) {
+            if (File.openRegular(path) is Ok(again)) {
+                if (tarTable(again, isPacked) is Some(table)) {
+                    this.table = table;
+                    this.looks.insert(0, Look.Table);
+                    return true;
+                }
+            }
+        }
+        if (isPictureFile(head[..]) || isPictureStart(head[..])) {
+            let whole = partOf(file, 0, MOST_READ);
+            if (pictureOf(whole[..]) is Some(picture)) {
+                this.picture = Some(picture);
+                this.looks.insert(0, Look.Picture);
+                return true;
+            }
+        }
+        var all = Vector<u8>.create();
+        if (isPacked) {
+            if (!unpackedOf(path, mut all)) { return true; }
+            if (all.length >= MOST_READ) { this.cut = String.from("only its beginning is shown"); }
+        } else {
+            if (!isText(head[..])) { return true; }
+            all = partOf(file, 0, MOST_READ);
+            if (this.size > MOST_READ as u64) { this.cut = String.from("only its beginning is shown"); }
+        }
+        if (!isText(all[..all.length.min(65536)])) { return true; }
+        this.looks.insert(0, Look.Text);
+        let name = lowerName(nameIn(path));
+        let plain = if (name.view().endsWith(".gz")) name.view()[..name.length - 3] else name.view();
+        if (plain.endsWith(".csv") || plain.endsWith(".tsv") || plain.endsWith(".tab")) {
+            this.table = tableOf(all[..], sign(all[..], plain));
+            if (this.table.rows.length > 0) { this.looks.insert(0, Look.Table); }
+        }
+        let first = firstSign(all[..]);
+        let calledJson = plain.endsWith(".json") || plain.endsWith(".jsonl") || plain.endsWith(".ndjson");
+        if (calledJson || first == '{' || first == '[') {
+            if (laidOut(all[..]) is Some(made)) {
+                this.json = Text.of(made);
+                this.looks.insert(0, Look.Json);
+            }
+        }
+        this.text = Text.of(all);
+        return true;
+    }
+
+    /// Reads the file again when it changed. Whether it did.
+    public fn tick(borrow mut this) -> bool {
+        let about = aboutFile(this.path.view()) ?? { return false; };
+        if (about.changed.millis() == this.stamp && about.size == this.size) { return false; }
+        let (look, top, left, atEnd) = (this.looks[this.look], this.top, this.left, this.isAtEnd());
+        let path = this.path.clone();
+        let prompt = this.prompt.take();
+        let was = this.wishes.length;
+        if (!this.show(path.view())) { return true; }
+        while (this.wishes.length > was) { let _ = this.wishes.pop(); }
+        this.prompt = prompt;
+        for (i in 0..this.looks.length) { if (this.looks[i] == look) { this.look = i; } }
+        this.top = top;
+        this.left = left;
+        this.keepIn();
+        // Who looks at the end, as of a log, goes on doing so.
+        if (atEnd) { this.toEnd(); }
+        return true;
+    }
+
+    fn now(borrow this) -> Look => this.looks[this.look];
+
+    fn bodyRows(borrow this) -> usize => saturatingSubtract(this.rows, VIEW_ABOVE + 1).max(1);
+
+    fn isLines(borrow this) -> bool => this.now() == Look.Text || this.now() == Look.Json;
+
+    fn lineCount(borrow this) -> usize =>
+        if (this.now() == Look.Json) this.json.lines.length else this.text.lines.length;
+
+    fn lineAt(borrow this, i: usize) -> Slice<u8> =>
+        if (this.now() == Look.Json) this.json.line(i) else this.text.line(i);
+
+    fn numberAt(borrow this, i: usize) -> usize =>
+        if (this.now() == Look.Json) this.json.lines[i].number else this.text.lines[i].number;
+
+    /// The cells before a line, for its number.
+    fn margin(borrow this) -> usize {
+        if (!this.numbers) { return 0; }
+        var last: usize = 0;
+        var i = this.lineCount();
+        while (last == 0 && i > 0) {
+            i -= 1;
+            last = this.numberAt(i);
+        }
+        let digits = String.format($"{last}");
+        return digits.length + 2;
+    }
+
+    fn textCells(borrow this) -> usize => saturatingSubtract(this.columns, this.margin()).max(1);
+
+    fn rowsOfLine(borrow this, i: usize) -> usize =>
+        if (this.breaksLines) breaks(this.lineAt(i), this.textCells()).length else 1;
+
+    /// Rows of a table, or of bytes.
+    fn rowCount(borrow this) -> usize => match (this.now()) {
+        Look.Table => saturatingSubtract(this.table.rows.length, 1),
+        Look.Bytes => saturatingTruncate<usize>((this.size + 15) / 16),
+        Look.Picture => 0,
+        _ => this.lineCount(),
+    };
+
+    /// The rows for them: a table's head stays.
+    fn listRows(borrow this) -> usize =>
+        if (this.now() == Look.Table) saturatingSubtract(this.bodyRows(), 1).max(1) else this.bodyRows();
+
+    /// Whether nothing is below what is seen.
+    fn isAtEnd(borrow this) -> bool {
+        let rows = this.listRows();
+        if (!this.isLines()) { return this.top + rows >= this.rowCount(); }
+        var left = this.under + rows;
+        for (i in this.top..this.lineCount()) {
+            let own = this.rowsOfLine(i);
+            if (own > left) { return false; }
+            left -= own;
+            if (left == 0) { return i + 1 == this.lineCount(); }
+        }
+        return true;
+    }
+
+    fn stepDown(borrow mut this) {
+        if (this.isAtEnd()) { return; }
+        if (this.isLines() && this.under + 1 < this.rowsOfLine(this.top)) {
+            this.under += 1;
+        } else {
+            this.top += 1;
+            this.under = 0;
+        }
+    }
+
+    fn stepUp(borrow mut this) {
+        if (this.under > 0) {
+            this.under -= 1;
+        } else if (this.top > 0) {
+            this.top -= 1;
+            if (this.isLines()) { this.under = this.rowsOfLine(this.top) - 1; }
+        }
+    }
+
+    fn toEnd(borrow mut this) {
+        this.under = 0;
+        this.top = this.rowCount();
+        if (!this.isLines()) {
+            this.keepIn();
+            return;
+        }
+        // One line after the end; as many rows up as there are.
+        for (_ in 0..this.listRows()) { this.stepUp(); }
+    }
+
+    /// Nothing is above the end but what must be.
+    fn keepIn(borrow mut this) {
+        if (this.isLines()) {
+            let last = saturatingSubtract(this.lineCount(), 1);
+            if (this.top > last) {
+                this.top = last;
+                this.under = 0;
+            }
+            this.under = this.under.min(this.rowsOfLine(this.top) - 1);
+        } else {
+            this.under = 0;
+            this.top = this.top.min(saturatingSubtract(this.rowCount(), this.listRows()));
+        }
+    }
+
+    public fn press(borrow mut this, one: borrow Press) {
+        if (this.help) {
+            this.help = false;
+            return;
+        }
+        if (this.prompt.isSome()) {
+            this.write(one);
+            return;
+        }
+        this.says.clear();
+        let page = saturatingSubtract(this.listRows(), 1).max(1);
+        match (one) {
+            Press.Down | Press.Enter => { this.stepDown(); }
+            Press.Up => { this.stepUp(); }
+            Press.PageDown => { for (_ in 0..page) { this.stepDown(); } }
+            Press.PageUp => { for (_ in 0..page) { this.stepUp(); } }
+            Press.Home => {
+                this.top = 0;
+                this.under = 0;
+            }
+            Press.End => { this.toEnd(); }
+            Press.Left => { this.left = saturatingSubtract(this.left, TAB_CELLS); }
+            Press.Right => { if (!this.isLines() || !this.breaksLines) { this.left += TAB_CELLS; } }
+            Press.Tab => { this.nextLook(); }
+            Press.Wheel(down) => { for (_ in 0..3) { if (down) { this.stepDown(); } else { this.stepUp(); } } }
+            Press.Pasted(text) => {
+                let paths = pathsIn(text.view(), onWindows());
+                if (paths.length > 0) {
+                    let to = fullPath(paths[0].view(), (folderOf(this.path.view()) ?? homeFolder()).view());
+                    let _ = this.show(to.view());
+                }
+            }
+            Press.Control(k) => {
+                if (k == 'c') { this.wishes.push(Wish.Quit); }
+                if (k == 'f') { this.prompt = Some(Prompt { ask: Ask.Find, text: String.create() }); }
+            }
+            Press.Letter(c) => { this.letter(if (c < 128) truncate<u8>(c) else 0); }
+            _ => {}
+        }
+    }
+
+    fn nextLook(borrow mut this) {
+        this.look = (this.look + 1) % this.looks.length;
+        this.top = 0;
+        this.under = 0;
+        this.left = 0;
+        this.foundAt = null;
+        if (this.looks.length == 1) { this.says = String.format("this is seen as {} only", lookName(this.now())); }
+    }
+
+    fn letter(borrow mut this, key: u8) {
+        match (key) {
+            'q' => { this.wishes.push(Wish.Quit); }
+            'j' => { this.stepDown(); }
+            'k' => { this.stepUp(); }
+            ' ' => { this.press(Press.PageDown); }
+            'b' => { this.press(Press.PageUp); }
+            '?' => { this.help = true; }
+            'v' => { this.nextLook(); }
+            'w' => {
+                this.breaksLines = !this.breaksLines;
+                this.under = 0;
+                this.left = 0;
+            }
+            '#' => {
+                this.numbers = !this.numbers;
+                this.under = 0;
+            }
+            '/' => { this.prompt = Some(Prompt { ask: Ask.Find, text: String.create() }); }
+            'n' => { this.find(true); }
+            'N' => { this.find(false); }
+            ']' => { this.beside(true); }
+            '[' => { this.beside(false); }
+            'y' => {
+                this.says = String.format("copied: {}", cleaned(this.path.view().bytes()));
+                this.wishes.push(Wish.Copy(this.path.clone()));
+            }
+            'o' => { this.wishes.push(Wish.Outside(this.path.clone())); }
+            _ => {}
+        }
+    }
+
+    fn write(borrow mut this, one: borrow Press) {
+        var prompt = this.prompt.take() ?? { return; };
+        match (one) {
+            Press.Escape => { return; }
+            Press.Enter => {
+                if (prompt.text.length > 0) { this.found = prompt.text; }
+                this.foundAt = null;
+                this.find(true);
+                return;
+            }
+            Press.Control(k) => { if (k == 'c') { return; } }
+            _ => {}
+        }
+        let _ = prompt.takes(one);
+        this.prompt = Some(prompt);
+    }
+
+    fn holdsFound(borrow this, i: usize) -> bool {
+        if (this.isLines()) { return hasIn(this.lineAt(i), this.found.view().bytes()); }
+        let row = borrow this.table.rows[i + 1];
+        for (cell in row.cells[..]) { if (hasIn(cell.view().bytes(), this.found.view().bytes())) { return true; } }
+        return false;
+    }
+
+    /// Goes to the next line with what was looked for, or the one before, and from the end to the beginning.
+    fn find(borrow mut this, down: bool) {
+        if (this.found.length == 0) { return; }
+        if (!this.isLines() && this.now() != Look.Table) {
+            this.says = String.format("nothing can be found in {} yet", lookName(this.now()));
+            return;
+        }
+        let count = this.rowCount();
+        if (count == 0) { return; }
+        var at = this.foundAt ?? (if (down) this.top + count - 1 else this.top);
+        for (_ in 0..count) {
+            at = if (down) (at + 1) % count else (at + count - 1) % count;
+            if (!this.holdsFound(at)) { continue; }
+            this.foundAt = Some(at);
+            if (at < this.top || at >= this.top + this.listRows() / 2) {
+                this.top = saturatingSubtract(at, this.listRows() / 4);
+                this.under = 0;
+                this.keepIn();
+            }
+            return;
+        }
+        this.says = String.format("“{}” is not in it", cleaned(this.found.view().bytes()));
+    }
+
+    /// Another file of the same folder.
+    fn beside(borrow mut this, next: bool) {
+        let folder = folderOf(this.path.view()) ?? { return; };
+        let names = Directory.listOs(folder.view()).ok() ?? { return; };
+        var all = Vector<String>.create();
+        let own = String.from(nameIn(this.path.view()));
+        for (i in 0..names.length) {
+            let name = names[i].view().toUtf8() ?? { continue; };
+            if (name != own.view() && (name.startsWith(".") || isFolderAt(
+                joinedPath(folder.view(), name).view(),
+            ))) { continue; }
+            all.push(String.from(name));
+        }
+        all.sortBy((a, b) => comesBefore(a.view(), b.view()));
+        for (i in 0..all.length) {
+            if (all[i].view() != own.view()) { continue; }
+            if (if (next) i + 1 >= all.length else i == 0) {
+                this.says = String.from(
+                    if (next) "this is the last file of the folder" else "this is the first file of the folder",
+                );
+                return;
+            }
+            let to = joinedPath(folder.view(), all[if (next) i + 1 else i - 1].view());
+            let _ = this.show(to.view());
+            return;
+        }
+    }
+
+    /// The rows of the screen.
+    public fn draw(borrow mut this) -> Vector<String> {
+        if (this.help) { return helpRows(VIEWER_HELP[..], "View", this.rows); }
+        var out = Vector<String>.create();
+        out.push(this.headRow());
+        match (this.now()) {
+            Look.Table => { this.drawTable(mut out); }
+            Look.Bytes => { this.drawBytes(mut out); }
+            Look.Picture => { this.drawPicture(mut out); }
+            _ => { this.drawLines(mut out); }
+        }
+        while (out.length < VIEW_ABOVE + this.bodyRows()) { out.push(String.create()); }
+        out.push(this.bottom());
+        return out;
+    }
+
+    fn headRow(borrow this) -> String {
+        var about = String.from(lookName(this.now()));
+        if (borrow this.picture is Some(picture)) {
+            if (this.now() == Look.Picture) {
+                about.append(String.format(", {} × {}", picture.full[0], picture.full[1]).view());
+            }
+        }
+        if (this.now() == Look.Table) {
+            let rows = this.rowCount();
+            about.append(if (rows == 1) ", 1 row" else String.format($", {rows} rows").view());
+        }
+        if (!isFolderAt(this.path.view())) { about.append(String.format(", {}", sizeText(this.size)).view()); }
+        let wide = cellsIn(about.view()).min(this.columns);
+        let name = fitted(
+            cleaned(nameIn(this.path.view()).bytes()).view(),
+            saturatingSubtract(this.columns, wide + 2),
+            false,
+        );
+        return String.format("{}{}{}  {}{}", BOLD, name, PLAIN, DIM, fitted(about.view(), wide, false));
+    }
+
+    fn drawLines(borrow this, out: borrow mut Vector<String>) {
+        let until = VIEW_ABOVE + this.bodyRows();
+        let margin = this.margin();
+        let cells = this.textCells();
+        let found = this.found.view().bytes();
+        var skip = this.under;
+        for (i in this.top..this.lineCount()) {
+            let line = this.lineAt(i);
+            let colors = if (this.now() == Look.Json) jsonColors(line) else Vector<u8>.create();
+            var starts = Vector<usize>.create();
+            if (this.breaksLines) { starts = breaks(line, cells); } else { starts.push(0); }
+            for (k in skip..starts.length) {
+                if (out.length >= until) { return; }
+                let end = if (k + 1 < starts.length) starts[k + 1] else line.length;
+                var row = String.create();
+                if (margin > 0) {
+                    let number = this.numberAt(i);
+                    let shown = if (k > 0 || number == 0) String.create() else String.format($"{number}");
+                    row.append(String.format("{}{}  {}", DIM, fitted(shown.view(), margin - 2, true), PLAIN).view());
+                }
+                let some = if (colors.length > 0) colors[starts[k]..end] else colors[..];
+                row.append(
+                    rowOf(line[starts[k]..end], some, found, if (this.breaksLines) 0 else this.left, cells).view(),
+                );
+                out.push(row);
+            }
+            skip = 0;
+        }
+    }
+
+    fn drawTable(borrow this, out: borrow mut Vector<String>) {
+        if (this.table.rows.length == 0) { return; }
+        let none = Vector<u8>.create();
+        let head = this.table.line(0);
+        out.push(String.format("{}{}", BOLD, rowOf(head.view().bytes(), none[..], none[..], this.left, this.columns)));
+        for (row in 0..this.listRows()) {
+            let i = this.top + row + 1;
+            if (i >= this.table.rows.length) { return; }
+            let line = this.table.line(i);
+            out.push(rowOf(line.view().bytes(), none[..], this.found.view().bytes(), this.left, this.columns));
+        }
+    }
+
+    fn drawBytes(borrow this, out: borrow mut Vector<String>) {
+        let file = File.openRegular(this.path.view()).ok() ?? { return; };
+        let some = partOf(file, this.top as u64 * 16, this.bodyRows() * 16);
+        var at: usize = 0;
+        while (at < some.length) {
+            let row = some[at..(at + 16).min(some.length)];
+            var line = String.create();
+            let place = this.top as u64 * 16 + at as u64;
+            line.append(String.format($"{place:08x}  ").view());
+            for (k in 0..16usize) {
+                if (k < row.length) {
+                    let b = row[k];
+                    line.append(String.format($"{b:02x} ").view());
+                } else {
+                    line.append("   ");
+                }
+                if (k == 7) { line.append(" "); }
+            }
+            line.append(" ");
+            for (b in row) { line.appendChar(if (b >= 0x20 && b < 0x7F) b as u32 else 0xB7); }
+            out.push(rowOf(line.view().bytes(), "".bytes(), "".bytes(), this.left, this.columns));
+            at += 16;
+        }
+    }
+
+    fn drawPicture(borrow mut this, out: borrow mut Vector<String>) {
+        let room = [this.columns, this.bodyRows()];
+        if (this.drawnFor != room) {
+            if (borrow this.picture is Some(picture)) { this.drawn = picture.rows(room[0], room[1]); }
+            this.drawnFor = room;
+        }
+        for (row in this.drawn[..]) { out.push(row.clone()); }
+    }
+
+    fn bottom(borrow this) -> String {
+        if (borrow this.prompt is Some(prompt)) { return prompt.shown(this.columns); }
+        if (this.says.length > 0) {
+            return String.format("{}{}", YELLOW, fitted(this.says.view(), this.columns, false));
+        }
+        var text = String.create();
+        if (this.now() != Look.Picture) {
+            let count = this.rowCount();
+            let share = if (this.isAtEnd()) 100 else this.top * 100 / count.max(1);
+            text.append(String.format($"{share} %   ").view());
+        }
+        if (this.cut.length > 0 && this.now() != Look.Bytes) { text.append(String.format("{}   ", this.cut).view()); }
+        if (this.table.isCut && this.now() == Look.Table) { text.append("the list is not whole   "); }
+        if (this.looks.length > 1) {
+            let next = lookName(this.looks[(this.look + 1) % this.looks.length]);
+            text.append(String.format($"Tab: as {next}   ").view());
+        }
+        if (this.isLines() || this.now() == Look.Table) { text.append("/ finds   "); }
+        text.append("? all keys   q ends");
+        return String.format("{}{}", DIM, fitted(text.view(), this.columns, false));
+    }
+}
+
+fn lowerName(name: StringView) -> String {
+    var out = String.create();
+    for (c in name.chars()) { out.appendChar(if (c.value >= 'A' && c.value <= 'Z') c.value + 32 else c.value); }
+    return out;
+}
+
+/// The first byte that is no space.
+fn firstSign(bytes: Slice<u8>) -> u8 {
+    for (b in bytes) { if (b != ' ' && b != 9 && b != 10 && b != 13) { return b; } }
+    return 0;
+}
+
+/// How a picture's file begins, whose size may come later than its first bytes.
+fn isPictureStart(head: Slice<u8>) -> bool =>
+    holdsAt(
+        head,
+        0,
+        [0xFFu8, 0xD8, 0xFF][..],
+    ) || holdsAt(head, 0, "GIF8".bytes()) || holdsAt(head, 1, "PNG\r\n".bytes());

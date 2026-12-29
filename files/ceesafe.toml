@@ -1,0 +1,11 @@
+[package]
+name = "rex_files"
+version = "1.4.0"
+kind = "library"
+out-of-memory = "panic"
+ceesafec = ">=0.95.127"
+tests = ["tests"]
+
+[dependencies]
+ceeui = { path = "../../ceesafe-editor/CeeUI/ceeui" }
+rex_wire = { path = "../wire" }

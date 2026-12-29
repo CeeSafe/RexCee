@@ -1,0 +1,218 @@
+// Rows of text for a terminal. What comes from files and their names is cleaned here: a control character in it could have
+// the terminal do something.
+
+import rex_wire;
+
+public const PLAIN: StringView<static> = "\u{1B}[0m";
+const BOLD: StringView<static> = "\u{1B}[1m";
+const DIM: StringView<static> = "\u{1B}[2m";
+const TURNED: StringView<static> = "\u{1B}[7m";
+const BLUE: StringView<static> = "\u{1B}[34m";
+const GREEN: StringView<static> = "\u{1B}[32m";
+const YELLOW: StringView<static> = "\u{1B}[33m";
+const MAGENTA: StringView<static> = "\u{1B}[35m";
+const CYAN: StringView<static> = "\u{1B}[36m";
+/// What was looked for.
+const FOUND: StringView<static> = "\u{1B}[30;43m";
+
+/// A character of bytes that may be no text.
+struct Letter {
+    code: u32;
+    long: usize;
+    isWhole: bool;
+}
+
+/// The character at a place. A byte that begins none is one of its own, U+FFFD.
+fn letterAt(bytes: Slice<u8>, at: usize) -> Letter {
+    let b = bytes[at] as u32;
+    let bad = Letter { code: 0xFFFD, long: 1, isWhole: false };
+    if (b < 0x80) { return Letter { code: b, long: 1, isWhole: true }; }
+    let long: usize =
+        if (b >= 0xC2 && b < 0xE0) 2 else if (b >= 0xE0 && b < 0xF0) 3 else if (b >= 0xF0 && b < 0xF5) 4 else 0;
+    if (long == 0 || at + long > bytes.length) { return bad; }
+    var code = if (long == 2) b & 0x1F else if (long == 3) b & 0x0F else b & 0x07;
+    for (k in 1..long) {
+        let next = bytes[at + k] as u32;
+        if (next & 0xC0 != 0x80) { return bad; }
+        code = code << 6 | next & 0x3F;
+    }
+    let least: u32 = if (long == 2) 0x80 else if (long == 3) 0x800 else 0x10000;
+    if (code < least || code > 0x10FFFF || (code >= 0xD800 && code < 0xE000)) { return bad; }
+    return Letter { code: code, long: long, isWhole: true };
+}
+
+/// One that a terminal does something for, or that turns the direction of the text around it.
+fn isControl(c: u32) -> bool =>
+    c < 0x20 || (c >= 0x7F && c < 0xA0) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069);
+
+/// How many cells a character has.
+fn cellsOf(c: u32) -> usize {
+    if (c < 0x300) { return 1; }
+    if (c <= 0x36F || (c >= 0x200B && c <= 0x200F) || (c >= 0x20D0 && c <= 0x20FF) || (c >= 0xFE00 && c <= 0xFE0F)) {
+        return 0;
+    }
+    for (one in [
+        [
+            0x1100u32,
+            0x115F,
+        ], [0x2E80, 0xA4CF], [0xAC00, 0xD7A3], [0xF900, 0xFAFF], [0xFE30, 0xFE6F], [0xFF00, 0xFF60], [0xFFE0, 0xFFE6],
+        [0x1F300, 0x1F64F], [0x1F680, 0x1F6FF], [0x1F900, 0x1FAFF], [0x20000, 0x3FFFD],
+    ]) { if (c >= one[0] && c <= one[1]) { return 2; } }
+    return 1;
+}
+
+/// The text of bytes without what a terminal would act on.
+public fn cleaned(bytes: Slice<u8>) -> String {
+    var out = String.create();
+    var at: usize = 0;
+    while (at < bytes.length) {
+        let one = letterAt(bytes, at);
+        at += one.long;
+        out.appendChar(if (isControl(one.code)) 0xB7 else one.code);
+    }
+    return out;
+}
+
+/// The cells of a text without control characters.
+public fn cellsIn(text: StringView) -> usize {
+    var out: usize = 0;
+    for (c in text.chars()) { out += cellsOf(c.value); }
+    return out;
+}
+
+/// A text in exactly so many cells: with spaces after it, or before it, or cut with `…`.
+public fn fitted(text: StringView, cells: usize, right: bool) -> String {
+    var out = String.create();
+    let own = cellsIn(text);
+    if (own > cells) {
+        var used: usize = 0;
+        for (c in text.chars()) {
+            let wide = cellsOf(c.value);
+            if (used + wide + 1 > cells) { break; }
+            out.appendChar(c.value);
+            used += wide;
+        }
+        if (cells > 0) {
+            out.append("…");
+            used += 1;
+        }
+        for (_ in used..cells) { out.append(" "); }
+        return out;
+    }
+    if (right) { for (_ in own..cells) { out.append(" "); } }
+    out.append(text);
+    if (!right) { for (_ in own..cells) { out.append(" "); } }
+    return out;
+}
+
+/// What is on the screen, so that only rows that changed are written.
+public struct Painting {
+    shown: Vector<String>;
+    columns: usize;
+
+    public fn create() -> Painting => Painting { shown: Vector<String>.create(), columns: 0 };
+
+    /// What to write for these rows to be there.
+    public fn put(borrow mut this, rows: Vector<String>, columns: usize) -> String {
+        var out = String.create();
+        if (columns != this.columns || rows.length != this.shown.length) {
+            out.append("\u{1B}[0m\u{1B}[2J");
+            this.shown.clear();
+            this.columns = columns;
+        }
+        for (i in 0..rows.length) {
+            if (i < this.shown.length && this.shown[i].view() == rows[i].view()) { continue; }
+            let line = i + 1;
+            out.append(String.format($"\u{1B}[{line};1H\u{1B}[0m\u{1B}[2K").view());
+            out.append(rows[i].view());
+            out.append(PLAIN);
+        }
+        this.shown = rows;
+        return out;
+    }
+}
+
+/// `1.4 MB`.
+public fn sizeText(bytes: u64) -> String {
+    if (bytes < 1000) { return String.format($"{bytes} B"); }
+    var n = round<f64>(bytes) / 1000.0;
+    var unit: usize = 0;
+    while (n >= 999.95 && unit < 4) {
+        n /= 1000.0;
+        unit += 1;
+    }
+    let name = ["kB", "MB", "GB", "TB", "PB"][unit];
+    let tenths = (n * 10.0 + 0.5).floor() / 10.0;
+    return if (tenths < 100.0) String.format($"{tenths:.1} {name}") else String.format($"{tenths:.0} {name}");
+}
+
+/// What a line at the bottom is for.
+@derive(Equal)
+enum Ask {
+    Filter,
+    Rename,
+    GoTo,
+    Find,
+}
+
+/// A line that the user writes at the bottom.
+struct Prompt {
+    ask: Ask;
+    text: String;
+
+    fn label(borrow this) -> StringView<static> => match (this.ask) {
+        Ask.Filter => "Only with:",
+        Ask.Rename => "New name:",
+        Ask.GoTo => "Go to:",
+        Ask.Find => "Find:",
+    };
+
+    /// Whether the key was for the text.
+    fn takes(borrow mut this, press: borrow Press) -> bool {
+        match (press) {
+            Press.Letter(c) => { this.text.appendChar(c); }
+            Press.Backspace => { let _ = this.text.popChar(); }
+            Press.Control(k) => { if (k == 'u') { this.text.clear(); } }
+            Press.Pasted(some) => { this.text.append(some.view()); }
+            _ => { return false; }
+        }
+        return true;
+    }
+
+    /// The end of a long text is what is seen.
+    fn shown(borrow this, columns: usize) -> String {
+        let room = saturatingSubtract(columns, this.label().length + 2);
+        var from: usize = 0;
+        while (cellsIn(this.text.view()[from..]) > room) { from += letterAt(this.text.view().bytes(), from).long; }
+        return String.format("{}{}{} {}{} {}", BOLD, this.label(), PLAIN, this.text.view()[from..], TURNED, PLAIN);
+    }
+}
+
+fn saturatingSubtract(a: usize, b: usize) -> usize => if (a > b) a - b else 0;
+
+/// `folder/name`, as the system writes it.
+public fn joinedPath(folder: StringView, name: StringView) -> String {
+    if (folder.endsWith("/") || (onWindows() && folder.endsWith("\\"))) { return String.format($"{folder}{name}"); }
+    return if (onWindows()) String.format($"{folder}\\{name}") else String.format($"{folder}/{name}");
+}
+
+fn cutAt(path: StringView) -> usize? {
+    var at = path.lastIndexOf("/");
+    if (onWindows()) { if (path.lastIndexOf("\\") is Some(b)) { if (at.isNull() || b > (at ?? 0)) { at = Some(b); } } }
+    return at;
+}
+
+/// The last name of a path.
+public fn nameIn(path: StringView) -> StringView {
+    if (cutAt(path) is Some(at)) { if (at + 1 < path.length) { return path[at + 1..]; } }
+    return path;
+}
+
+/// The folder that has it; null for one that nothing has.
+public fn folderOf(path: StringView) -> String? {
+    let at = cutAt(path) ?? { return null; };
+    if (at + 1 == path.length) { return null; }
+    // The root keeps its line, and so does a disk of Windows.
+    if (at == 0 || path[..at].endsWith(":")) { return Some(String.from(path[..at + 1])); }
+    return Some(String.from(path[..at]));
+}

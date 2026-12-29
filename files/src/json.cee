@@ -1,0 +1,125 @@
+// JSON with a line for each value, and the colours of its parts. Numbers and texts stay as the file has them.
+
+/// Deeper is no file for people.
+const DEEPEST: usize = 200;
+
+/// Null when it is no JSON. Several values one after another are fine, as in files with one in each line.
+fn laidOut(bytes: Slice<u8>) -> Vector<u8>? {
+    var out = Vector<u8>.create();
+    // What is open: `{` or `[`.
+    var open = Vector<u8>.create();
+    // What may come: 0 a value, 1 a name or the end, 2 a comma or the end, 3 a name.
+    var next: u8 = 0;
+    var isEmpty = false;
+    var at: usize = if (holdsAt(bytes, 0, [0xEFu8, 0xBB, 0xBF][..])) 3 else 0;
+    while (at < bytes.length) {
+        let b = bytes[at];
+        if (b == ' ' || b == 9 || b == 10 || b == 13) {
+            at += 1;
+            continue;
+        }
+        if (b == '}' || b == ']') {
+            let last = open.pop() ?? { return null; };
+            if (last != (if (b == '}') '{' else '[') || !(next == 2 || isEmpty)) { return null; }
+            if (!isEmpty) { breakLine(mut out, open.length); }
+            out.push(b);
+            isEmpty = false;
+            next = 2;
+            at += 1;
+            continue;
+        }
+        if (open.length > 0 && next == 2) {
+            if (b != ',') { return null; }
+            out.push(b);
+            next = if (open[open.length - 1] == '{') 3 else 0;
+            breakLine(mut out, open.length);
+            at += 1;
+            continue;
+        }
+        if (open.length == 0 && out.length > 0) { out.push(10); }
+        if (isEmpty) {
+            breakLine(mut out, open.length);
+            isEmpty = false;
+        }
+        if (next == 1 || next == 3) {
+            if (b != '"') { return null; }
+            let end = textEnd(bytes, at) ?? { return null; };
+            out.extend(bytes[at..end]);
+            at = end;
+            while (at < bytes.length && (bytes[at] == ' ' || bytes[at] == 9 || bytes[at] == 10 || bytes[at] == 13)) {
+                at += 1;
+            }
+            if (at >= bytes.length || bytes[at] != ':') { return null; }
+            out.extend(": ".bytes());
+            at += 1;
+            next = 0;
+            continue;
+        }
+        if (b == '{' || b == '[') {
+            if (open.length >= DEEPEST) { return null; }
+            open.push(b);
+            out.push(b);
+            isEmpty = true;
+            next = if (b == '{') 1 else 0;
+            at += 1;
+            continue;
+        }
+        var end = at;
+        if (b == '"') {
+            end = textEnd(bytes, at) ?? { return null; };
+        } else {
+            while (end < bytes.length && isWordByte(bytes[end])) { end += 1; }
+            let word = StringView.fromUtf8(bytes[at..end]) ?? { return null; };
+            if (word != "true" && word != "false" && word != "null" && !isPlainNumber(word)) { return null; }
+        }
+        out.extend(bytes[at..end]);
+        at = end;
+        next = 2;
+    }
+    return if (open.length > 0 || out.length == 0) null else Some(out);
+}
+
+fn isWordByte(b: u8) -> bool => isDigit(b) || (b >= 'a' && b <= 'z') || b == 'E' || b == '-' || b == '+' || b == '.';
+
+fn isPlainNumber(word: StringView) -> bool {
+    let first = if (word.length > 0) word.bytes()[0] else 0;
+    return (isDigit(first) || first == '-') && word.parseFloat<f64>().isSome();
+}
+
+/// After the text that begins at a place.
+fn textEnd(bytes: Slice<u8>, from: usize) -> usize? {
+    var at = from + 1;
+    while (at < bytes.length) {
+        if (bytes[at] == '"') { return Some(at + 1); }
+        if (bytes[at] < 0x20) { return null; }
+        at += if (bytes[at] == '\\') 2 else 1;
+    }
+    return null;
+}
+
+fn breakLine(out: borrow mut Vector<u8>, deep: usize) {
+    out.push(10);
+    for (_ in 0..deep) { out.extend("  ".bytes()); }
+}
+
+/// The colour of each byte of a line: 0 none, 1 a name, 2 a text, 3 a number, 4 true, false and null.
+fn jsonColors(line: Slice<u8>) -> Vector<u8> {
+    var out = Vector<u8>.create();
+    var at: usize = 0;
+    while (at < line.length) {
+        let b = line[at];
+        var end = at + 1;
+        var color: u8 = 0;
+        if (b == '"') {
+            // One that is cut goes on to the line's end.
+            end = (textEnd(line, at) ?? line.length).min(line.length);
+            color = if (end < line.length && line[end] == ':') 1 else 2;
+        } else if (isWordByte(b)) {
+            while (end < line.length && isWordByte(line[end])) { end += 1; }
+            color = if (isDigit(b) || b == '-') 3 else 4;
+        }
+        for (_ in at..end) { out.push(color); }
+        at = end;
+    }
+    return out;
+}
