@@ -1,6 +1,7 @@
 // Other computers: those of the configuration, files to and from them, and their ports here. Files and ports are the work of
 // `scp` and `ssh`, each in a block of its own, where it can be seen, asked for a password and ended.
 
+import args;
 import json;
 import rex_config;
 import rex_model;
@@ -131,4 +132,129 @@ fn runBlock(
     let at = state.spotOf(blockFor(state, null)?) ?? { return Err(String.from("no such session")); };
     params.insert("session", JsonValue.fromU64(state.sessions[at.session].id));
     return server.call("window.create", params);
+}
+
+/// What came of trying to reach a computer.
+struct Reached {
+    status: i32;
+    said: String;
+    wrong: String;
+}
+
+/// Asks the RexCee there for its version. ssh asks for nothing: there may be several at once.
+fn tryHost(address: StringView, program: StringView, seconds: u64) -> Reached {
+    var words = Vector<StringView>.create();
+    let within = String.format($"ConnectTimeout={seconds}");
+    for (word in [
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        within.view(),
+        "-o",
+        "ServerAliveInterval=5",
+        "-o",
+        "ServerAliveCountMax=2",
+        "--",
+        address,
+    ]) {
+        words.push(word);
+    }
+    let asks = String.format($"{program} --version");
+    words.push(asks.view());
+    let Ok(out) = Process.capture(sshProgram(), words, Some("".bytes())) else {
+        return Reached { status: 255, said: String.create(), wrong: String.from("ssh cannot be started") };
+    };
+    return Reached {
+        status: out.status,
+        said: String.from(StringView.fromUtf8(out.stdout[..]) ?? ""),
+        wrong: lastLine(out.stderr[..]),
+    };
+}
+
+/// Whether RexCee answered there, and what there is to say of it.
+fn verdictOn(one: borrow Reached) -> (StringView<static>, String) {
+    for (line in one.said.view().split("\n")) {
+        let bare = line.trim();
+        if (bare.startsWith("rexcee ") && one.status == 0) {
+            return ("reachable", String.format("version {}", bare["rexcee ".length..]));
+        }
+        // A key that `rexcee pair` let in opens RexCee whatever is asked.
+        if (bare.startsWith("RexCee pipe")) { return ("reachable", String.from("by a paired key")); }
+    }
+    if (one.status == 255) { return ("unreachable", one.wrong.clone()); }
+    return ("no rexcee", if (one.wrong.length > 0) one.wrong.clone() else String.from("it answered otherwise"));
+}
+
+/// Tries computers, all at once. 0 when RexCee answered at each, else 1.
+fn checkHosts(config: borrow Config, only: StringView, seconds: u64, asJson: bool) -> Result<i32, String> {
+    var hosts = Vector<Host>.create();
+    if (only.length > 0) {
+        hosts.push(hostNamed(config, only)?);
+    } else {
+        for (i in 0..config.hosts.length) { hosts.push(hostNamed(config, config.hosts[i].name.view())?); }
+    }
+    var tries = Vector<Thread<Reached>>.create();
+    for (i in 0..hosts.length) {
+        let (address, program) = (hosts[i].address.clone(), hosts[i].program.clone());
+        tries.push(Thread.spawn(move () => tryHost(address.view(), program.view(), seconds))!);
+    }
+    var all = JsonValue.array();
+    var well = true;
+    for (i in 0..hosts.length) {
+        let reached = tries.remove(0).join();
+        let (state, about) = verdictOn(reached);
+        if (state != "reachable") { well = false; }
+        if (!asJson) {
+            let one = borrow hosts[i];
+            Console.writeLine($"{one.name}  {state}  {about}");
+            continue;
+        }
+        var out = JsonValue.object();
+        out.insert("name", JsonValue.string(hosts[i].name.view()));
+        out.insert("address", JsonValue.string(hosts[i].address.view()));
+        out.insert("state", JsonValue.string(state));
+        out.insert("about", JsonValue.string(about.view()));
+        all.push(out);
+    }
+    if (asJson) { printJson(all); }
+    return Ok(if (well) 0 else 1);
+}
+
+/// `rexcee hosts` with something to do.
+fn performHosts(m: borrow Matches) -> Result<i32, String> {
+    let what = m.value("what") ?? "list";
+    let name = m.value("name") ?? "";
+    let address = m.value("address");
+    let program = m.value("program");
+    if (what == "list") {
+        printHosts(Config.load(), m.flag("json"));
+        return Ok(0);
+    }
+    if (what == "check") {
+        let time = m.value("timeout") ?? "10s";
+        let most = timeOf(time) ?? { return Err(String.format($"no time: {time}")); };
+        return checkHosts(Config.load(), name, ((most + 999) / 1000).max(1), m.flag("json"));
+    }
+    if (name.length == 0) { return Err(String.from("which computer?")); }
+    var wrong: String? = null;
+    match (what) {
+        "add" => {
+            let place = address ?? { return Err(String.from("its address too, such as me@laptop.local")); };
+            wrong = keepHost(name, String.format("{} {}", place, program ?? "").view().trim());
+        }
+        "change" => {
+            if (address.isNull() && program.isNull() && m.value("rename").isNull()) {
+                return Err(String.from("what is to change? Give an address, --rename or --program"));
+            }
+            wrong = changeHost(name, m.value("rename"), address, program);
+        }
+        _ => {
+            if (Config.load().hostOf(name).isNull()) { return Err(String.format($"no host is called {name}")); }
+            wrong = dropHost(name);
+        }
+    }
+    if (wrong is Some(why)) { return Err(why); }
+    // Windows see the changed file by themselves.
+    return Ok(0);
 }

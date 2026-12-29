@@ -4,6 +4,7 @@
 import args;
 import rex_config;
 import rex_model;
+import rex_server;
 
 /// Something that can be typed, and what it means.
 struct Offer {
@@ -166,7 +167,8 @@ fn offersFor(before: Slice<StringView>, current: StringView, state: borrow State
     match (argument.name.view()) {
         "what" => { if (argument.values.length == 0) { addTargets(state, "swb", mut all); } }
         "beside" => { addTargets(state, "b", mut all); }
-        "name" => { if (command == "forward") { addHosts(mut all); } }
+        "name" => { if (command == "forward" || command == "hosts") { addHosts(mut all); } }
+        "method" => { for (one in allMethods()) { all.push(offer(one.name, one.about)); } }
         "with" => { addTargets(state, "b", mut all); }
         _ => {}
     }
@@ -272,6 +274,27 @@ fn completionOf(shell: StringView) -> StringView<static>? => match (shell) {
             $parts = $_ -split "`t", 2
             $about = if ($parts[1]) { $parts[1] } else { $parts[0] }
             [System.Management.Automation.CompletionResult]::new($parts[0], $parts[0], 'ParameterValue', $about)
+          }
+        }
+        """,
+    ),
+    "nushell" => Some(
+        """
+        # What completed other commands before goes on doing so.
+        let rexcee_before = ($env.config.completions?.external?.completer? | default null)
+        $env.config.completions.external.enable = true
+        $env.config.completions.external.completer = {|place|
+          # Nushell hands over a record; older versions the list of words itself.
+          let words = (if ($place | describe | str starts-with "record") { $place.command } else { $place })
+          if (($words | first) in ["rexcee", "rexcee.exe"]) {
+            let offers = (^rexcee complete-words $"=($words | last)" ...($words | skip 1 | drop 1)
+              | complete | get stdout | lines | each {|line|
+                let parts = ($line | split row "\t")
+                { value: ($parts | first), description: ($parts | get 1? | default "") }
+              })
+            if ($offers | is-empty) { null } else { $offers }
+          } else if $rexcee_before != null {
+            do $rexcee_before $place
           }
         }
         """,

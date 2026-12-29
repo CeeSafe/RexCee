@@ -565,11 +565,10 @@ impl App {
             if (removes && !asked) {
                 this.form.sure = gone;
             } else if (removes) {
-                var done: Result<String, String> = Ok(String.create());
-                if (lends) {
-                    done = keepSetting("ssh-agent-for", withPlainWord(agents.view(), name.view(), false).view());
-                }
-                if (done.isOk()) { if (dropHost(name.view()) is Some(wrong)) { done = Err(wrong); } }
+                let done: Result<String, String> = match (dropHost(name.view())) {
+                    Some(wrong) => Err(wrong),
+                    null => Ok(String.create()),
+                };
                 this.formChanged(place.view(), before, done);
             } else if (turned) {
                 let words = withPlainWord(agents.view(), name.view(), lends);

@@ -73,6 +73,7 @@ impl Server {
                 out.insert("clients", JsonValue.fromU64(this.clients.length as u64));
                 return Answer.Now(out);
             }
+            "server.methods" => { return Answer.Now(methodsTold()); }
             "port.list" => {
                 var roots = Vector<u32>.create();
                 for (r in 0..this.runners.length) { roots.push(this.runners[r].pty.process()); }

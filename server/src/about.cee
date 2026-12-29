@@ -1,0 +1,219 @@
+// What can be asked of the server, with what each takes and gives: for `rexcee methods`, and whoever writes a client. docs/PROTOCOL.md
+// says more. A test holds it against what `perform` knows.
+
+import json;
+
+/// `takes` and `gives` are words such as `block:number`, with `?` for what may be left out. `gives` is a single word where the answer
+/// is no object.
+public struct Method<region r> {
+    public name: StringView<r>;
+    public takes: StringView<r>;
+    public gives: StringView<r>;
+    public about: StringView<r>;
+}
+
+fn method<region r>(
+    name: StringView<r>,
+    takes: StringView<r>,
+    gives: StringView<r>,
+    about: StringView<r>,
+) -> Method<r> =>
+    Method { name: name, takes: takes, gives: gives, about: about };
+
+public const METHODS: usize = 69;
+
+public fn allMethods() -> [Method<static>; METHODS] => [
+    method(
+        "server.status",
+        "",
+        "version:text process:number socket:text seconds:number sessions:number blocks:number clients:number",
+        "How the server is",
+    ),
+    method("server.methods", "", "list", "What can be asked: this list"),
+    method("server.stop", "forget:yes?", "", "Ends the server and all its programs; with forget nothing is kept"),
+    method("config.reload", "", "", "Reads the configuration again"),
+    method("state.get", "", "state", "All sessions, windows and blocks"),
+    method("state.watch", "", "", "The state as an event, now and with each change"),
+    method("state.undo", "", "block:number", "Brings back what was closed last with undo"),
+    method("event.watch", "", "", "An event for each thing that happens"),
+    method(
+        "script.run",
+        "text:text name:text? line:number? values:object? args:words? block:number?",
+        "said:words result:any",
+        "Runs steps, as a command of the configuration has them",
+    ),
+    method("port.list", "", "list", "The ports that programs in blocks listen on"),
+    method(
+        "agent.lend",
+        "path:text",
+        "",
+        "Has blocks that start use an ssh agent's socket while this connection holds",
+    ),
+    method("folder.list", "path:text", "path:text windows:yes folders:words files:words", "What is in a folder"),
+    method("folder.recent", "", "folders:words", "The folders that blocks were in lately, the last first"),
+    method("file.begin", "name:text", "path:text windows:yes", "Makes an empty file that file.add fills"),
+    method("file.add", "data:base64", "", "Adds to the file that was begun, up to 64 MiB in all"),
+    method("client.list", "all:yes?", "list", "The windows that are connected; with all every connection"),
+    method(
+        "client.show",
+        "session:number? commands:words? name:text?",
+        "",
+        "A window tells what its user has before them and what it can do",
+    ),
+    method("client.rename", "client:number name:text", "", "Names a connection"),
+    method(
+        "client.do",
+        "name:text client:number? args:words? block:number?",
+        "",
+        "Has a window, or a command of the configuration, do something",
+    ),
+    method("client.open", "address:text client:number?", "", "Has a window open an address or a file"),
+    method("client.visit", "address:text client:number?", "", "Has a window show what a rexcee:// address names"),
+    method("client.limit", "", "", "From now on this connection may only watch"),
+    method(
+        "session.create",
+        "name:text? window:text? command:words? folder:text? label:text? keep:yes? env:words? shell:text?",
+        "session:number window:number block:number",
+        "A new session with one window",
+    ),
+    method("session.rename", "session:number name:text", "", "Names a session"),
+    method("session.fold", "session:number on:yes? others:yes?", "", "Folds a session in the sidebar, or the others"),
+    method("session.move", "session:number place:number", "", "Puts a session at a place, from 0"),
+    method("session.wait", "session:number for:milliseconds?", "late:yes?", "Answers once the session is gone"),
+    method("session.close", "session:number undo:yes?", "", "Closes a session; with undo it can come back for a while"),
+    method(
+        "window.create",
+        "session:number name:text? focus:yes? command:words? folder:text? label:text? keep:yes? env:words? shell:text?",
+        "session:number window:number block:number",
+        "A new window in a session",
+    ),
+    method(
+        "window.float",
+        "window:number focus:yes? x:part? y:part? w:part? h:part? command:words? folder:text? label:text? keep:yes? env:words? shell:text?",
+        "session:number window:number block:number",
+        "A new block that floats over a window",
+    ),
+    method("window.rename", "window:number name:text", "", "Names a window"),
+    method("window.mute", "window:number on:yes?", "", "Has a window show no signs, or show them again"),
+    method("window.focus", "window:number", "", "Makes it its session's active window"),
+    method(
+        "window.move",
+        "window:number session:number? place:number?",
+        "",
+        "Puts a window at a place, or in another session",
+    ),
+    method("window.out", "window:number", "session:number", "Gives a window a session of its own"),
+    method("window.balance", "window:number", "", "Makes a window's blocks equal"),
+    method("window.away", "window:number on:yes?", "", "Puts all its floating blocks away, or shows them"),
+    method("window.ratio", "window:number split:number ratio:part", "", "Moves the edge of a split"),
+    method("window.wait", "window:number for:milliseconds?", "late:yes?", "Answers once the window is gone"),
+    method("window.close", "window:number undo:yes? others:yes?", "", "Closes a window, or the session's others"),
+    method(
+        "block.run",
+        "command:words? folder:text? label:text? keep:yes? env:words? shell:text?",
+        "block:number",
+        "Runs something in the background, in no window",
+    ),
+    method(
+        "block.split",
+        "block:number way:way? ratio:part? focus:yes? command:words? folder:text? label:text? keep:yes? env:words? shell:text?",
+        "session:number window:number block:number",
+        "A new block beside one",
+    ),
+    method(
+        "block.bring",
+        "block:number session:number? focus:yes?",
+        "session:number window:number block:number",
+        "Brings one from the background into a window",
+    ),
+    method(
+        "block.focus",
+        "block:number way:way?",
+        "block:number",
+        "Gives a block the keys, or its neighbour there; way may be next or before",
+    ),
+    method("block.zoom", "block:number on:yes?", "", "Has a block fill its window, or no longer"),
+    method("block.swap", "block:number with:number", "", "Two blocks change places"),
+    method("block.move", "block:number beside:number way:way? ratio:part?", "", "Puts a block beside another"),
+    method("block.widen", "block:number way:way amount:part?", "", "Moves a block's edge"),
+    method("block.rename", "block:number name:text", "", "Labels a block"),
+    method("block.apart", "block:number", "window:number", "Gives a block a window of its own"),
+    method("block.aside", "block:number", "", "Sends a block to the background"),
+    method(
+        "block.clear",
+        "block:number whole:yes?",
+        "",
+        "Takes away what it has written; with whole its terminal begins anew",
+    ),
+    method("block.close", "block:number undo:yes? others:yes?", "", "Closes a block, or the window's others"),
+    method("block.float", "block:number on:yes?", "", "Has a block float, or puts it back"),
+    method("block.away", "block:number on:yes?", "", "Puts a floating block away, or shows it"),
+    method("block.lower", "block:number", "", "Puts a floating block under the others"),
+    method("block.place", "block:number x:part y:part w:part h:part", "", "Places a floating block"),
+    method(
+        "block.report",
+        "block:number state:state title:text? message:text? app:text? kind:text? id:text? progress:number?",
+        "",
+        "Says what a block's program is doing",
+    ),
+    method(
+        "block.resume",
+        "block:number command:words? stays:yes?",
+        "command:words stays:yes",
+        "The command that brings a program back after a restart",
+    ),
+    method("block.mark", "block:number unread:yes?", "", "Marks a block as read or unread"),
+    method("block.notify", "block:number title:text? text:text?", "", "Tells the user something in a block's name"),
+    method("block.write", "block:number text:text", "", "Types into a block"),
+    method(
+        "block.capture",
+        "block:number format:text?",
+        "text:text",
+        "What a block shows, with its past; the format ansi has the colours",
+    ),
+    method(
+        "block.status",
+        "block:number",
+        "columns:number rows:number kept:number seconds:number fills:yes shown:number",
+        "A block's terminal",
+    ),
+    method("block.programs", "block:number", "programs:list", "What runs in a block, with the ports it listens on"),
+    method(
+        "block.wait",
+        "block:number text:text? quiet:milliseconds? state:state? for:milliseconds?",
+        "status:number? late:yes?",
+        "Answers once its program ended, or shows a text, is quiet or in a state",
+    ),
+    method("block.show", "block:number", "", "Sends what a block shows, then its output"),
+    method("block.hide", "block:number", "", "Sends its output no longer"),
+    method("block.size", "block:number columns:number rows:number", "", "Gives a block's terminal its size"),
+];
+
+fn partsTold(words: StringView) -> JsonValue {
+    var all = JsonValue.array();
+    for (word in words.split(" ")) {
+        let halves = word.splitOnce(":") ?? { continue; };
+        let optional = halves.right.endsWith("?");
+        var one = JsonValue.object();
+        one.insert("name", JsonValue.string(halves.left));
+        one.insert("kind", JsonValue.string(if (optional) halves.right[..halves.right.length - 1] else halves.right));
+        one.insert("needed", JsonValue.fromBool(!optional));
+        all.push(one);
+    }
+    return all;
+}
+
+fn methodsTold() -> JsonValue {
+    var all = JsonValue.array();
+    for (each in allMethods()) {
+        var one = JsonValue.object();
+        one.insert("method", JsonValue.string(each.name));
+        one.insert("about", JsonValue.string(each.about));
+        one.insert("takes", partsTold(each.takes));
+        one.insert("gives", if (each.gives.contains(":")) partsTold(each.gives) else JsonValue.string(each.gives));
+        one.insert("commands", JsonValue.fromBool(isForCommands(each.name)));
+        one.insert("watchers", JsonValue.fromBool(isForWatchers(each.name)));
+        all.push(one);
+    }
+    return all;
+}

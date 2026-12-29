@@ -1,0 +1,54 @@
+// What the server can be asked, as it tells it itself: one of another version may know others.
+
+import json;
+import rex_model;
+import rex_server;
+import rex_wire;
+
+/// `block:number text:text?` as people read it: `block, text?`; with kinds for one method alone.
+fn partsIn(method: borrow JsonValue, of: StringView, kinds: bool) -> String {
+    var out = String.create();
+    let given = method.get(of) ?? { return out; };
+    let all = given.asArray() ?? { return String.from(given.asStr() ?? ""); };
+    for (i in 0..all.length) {
+        if (out.length > 0) { out.append(", "); }
+        out.append(textAt(all[i], "name"));
+        if (kinds) { out.append(String.format(" ({})", textAt(all[i], "kind")).view()); }
+        if (!flagAt(all[i], "needed")) { out.append("?"); }
+    }
+    return out;
+}
+
+fn printMethods(server: borrow mut Caller, wanted: StringView, asJson: bool) -> Result<i32, String> {
+    let told = server.call("server.methods", JsonValue.object())?;
+    let all = told.asArray() ?? { return Err(String.from("the server's answer is no list")); };
+    var found = JsonValue.array();
+    var count: usize = 0;
+    let part = String.format($"{wanted}.");
+    for (i in 0..all.length) {
+        let name = textAt(all[i], "method");
+        if (wanted.length > 0 && name != wanted && !name.startsWith(part.view())) { continue; }
+        found.push(all[i].clone());
+        count += 1;
+    }
+    if (count == 0) { return Err(String.format($"no method is called {wanted}")); }
+    if (asJson) {
+        printJson(found);
+        return Ok(0);
+    }
+    let list = found.asArray()!;
+    for (i in 0..list.length) {
+        let name = textAt(list[i], "method");
+        let about = textAt(list[i], "about");
+        if (count == 1) {
+            let (takes, gives) = (partsIn(list[i], "takes", true), partsIn(list[i], "gives", true));
+            Console.writeLine($"{name}: {about}");
+            if (takes.length > 0) { Console.writeLine($"  takes  {takes}"); }
+            if (gives.length > 0) { Console.writeLine($"  gives  {gives}"); }
+            continue;
+        }
+        let takes = partsIn(list[i], "takes", false);
+        Console.writeLine($"{name}({takes})  {about}");
+    }
+    return Ok(0);
+}

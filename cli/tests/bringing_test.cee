@@ -1,0 +1,33 @@
+// What `forward --open` takes, and what a try of a computer comes to.
+
+fn told(text: StringView) -> String {
+    let one = wantedOf(text) ?? { return String.from("-"); };
+    return String.format($"{one.here} {one.there} {one.scheme} {one.rest}");
+}
+
+@test
+fn addressesThereAreRead() -> Result<void, TestFailure> {
+    Check.equalText("3000 localhost:3000 http:// /", told("3000").view())?;
+    Check.equalText("8080 localhost:80 http:// /", told("8080:80").view())?;
+    Check.equalText("8080 db:5432 http:// /", told("8080:db:5432").view())?;
+    Check.equalText("3000 localhost:3000 http:// /app?x=1", told("http://localhost:3000/app?x=1").view())?;
+    Check.equalText("443 wiki:443 https:// ", told("https://wiki").view())?;
+    Check.equalText("5432 db:5432 postgres://me@ /shop", told("postgres://me@db/shop").view())?;
+    for (bad in ["", "x", "0", "70000", "/tmp/a.sock", "ftp://there/x", "http://:80/"]) {
+        Check.equalText("-", told(bad).view())?;
+    }
+    return Ok();
+}
+
+fn verdict(status: i32, said: StringView, wrong: StringView) -> StringView<static> {
+    let (state, _) = verdictOn(Reached { status: status, said: String.from(said), wrong: String.from(wrong) });
+    return state;
+}
+
+@test
+fn answersOfComputersAreTold() -> Result<void, TestFailure> {
+    Check.equalText("reachable", verdict(0, "Welcome\nrexcee 1.4.0\r\n", ""))?;
+    Check.equalText("reachable", verdict(0, "RexCee pipe 1\n", ""))?;
+    Check.equalText("unreachable", verdict(255, "", "Permission denied"))?;
+    return Check.equalText("no rexcee", verdict(127, "", "not found"));
+}

@@ -180,7 +180,7 @@ fn passGreeting<R: Reader>(from: borrow mut R, to: borrow Fd) -> bool {
 }
 
 /// The last line of what ssh said is why it failed.
-fn lastLine(said: Slice<u8>) -> String {
+public fn lastLine(said: Slice<u8>) -> String {
     var last = String.create();
     for (line in (StringView.fromUtf8(said) ?? "").split("\n")) {
         if (line.trim().length > 0) { last = String.from(line.trim()); }

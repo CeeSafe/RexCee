@@ -708,21 +708,6 @@ public fn keepHost(name: StringView, address: StringView) -> String? {
     return writeWhole(path, withLine(text.view(), String.format($"host {name}").view(), address).view()).err();
 }
 
-/// Takes a computer out of the user's file.
-public fn dropHost(name: StringView) -> String? {
-    let path = configPath() ?? { return Some(String.from("there is no folder for it")); };
-    let text = textOf(path.view()) ?? { return Some(String.format($"{path} cannot be read as text")); };
-    let line = String.format($"host {name}");
-    var out = String.create();
-    var rest = text.view();
-    while (rest.length > 0) {
-        let end = match (rest.indexOf("\n")) { Some(n) => n + 1, null => rest.length };
-        if (!setsThis(rest[..end].trim(), line.view())) { out.append(rest[..end]); }
-        rest = rest[end..];
-    }
-    return writeWhole(path, out.view()).err();
-}
-
 fn setsThis(line: StringView, name: StringView) -> bool =>
     match (line.splitOnce("=")) { Some(halves) => halves.left.trim() == name, null => false };
 

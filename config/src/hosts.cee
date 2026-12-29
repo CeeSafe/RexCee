@@ -1,0 +1,70 @@
+// Changes to the other computers in the user's file. What names one goes along: a computer that is taken out must not leave its leave to
+// use the ssh agent to the next of that name.
+
+/// A line of words with one of them called otherwise, or without it.
+fn otherWord(words: StringView, word: StringView, now: StringView) -> String {
+    var out = String.create();
+    for (one in words.split(" ")) {
+        if (one.length == 0 || (one == word && now.length == 0)) { continue; }
+        if (out.length > 0) { out.append(" "); }
+        out.append(if (one == word) now else one);
+    }
+    return out;
+}
+
+/// The file's text with the lines of a host called otherwise, or without them; a new value where one is given.
+fn withHost(text: StringView, name: StringView, now: StringView, value: StringView) -> String {
+    let line = String.format($"host {name}");
+    let end: StringView = if (text.contains("\r\n")) "\r\n" else "\n";
+    var out = String.create();
+    var rest = text;
+    while (rest.length > 0) {
+        let to = match (rest.indexOf("\n")) { Some(n) => n + 1, null => rest.length };
+        let bare = rest[..to].trim();
+        if (setsThis(bare, line.view())) {
+            if (now.length > 0) { addLine(mut out, String.format($"host {now}").view(), value, end); }
+        } else if (setsThis(bare, "ssh-agent-for") || setsThis(bare, "quick-host")) {
+            let halves = bare.splitOnce("=")!;
+            let words = otherWord(halves.right.trim(), name, now);
+            if (words.view() == otherWord(halves.right.trim(), name, name).view()) {
+                out.append(rest[..to]);
+            } else if (words.length > 0) {
+                addLine(mut out, halves.left.trim(), words.view(), end);
+            }
+        } else {
+            out.append(rest[..to]);
+        }
+        rest = rest[to..];
+    }
+    return out;
+}
+
+/// Takes a computer out of the user's file. What is wrong, else null.
+public fn dropHost(name: StringView) -> String? {
+    let path = configPath() ?? { return Some(String.from("there is no folder for it")); };
+    let text = textOf(path.view()) ?? { return Some(String.format($"{path} cannot be read as text")); };
+    return writeWhole(path, withHost(text.view(), name, "", "").view()).err();
+}
+
+/// Changes a computer's name, address or program; what is null stays. What is wrong, else null.
+public fn changeHost(name: StringView, newName: StringView?, address: StringView?, program: StringView?) -> String? {
+    let path = configPath() ?? { return Some(String.from("there is no folder for it")); };
+    let text = textOf(path.view()) ?? { return Some(String.format($"{path} cannot be read as text")); };
+    let before = Config.read(text.view());
+    let at = before.hostOf(name) ?? { return Some(String.format($"no host is called {name}")); };
+    let called = newName ?? name;
+    let place = address ?? before.hosts[at].address.view();
+    let runs = program ?? before.hosts[at].program.view();
+    for (one in [called, place, runs]) {
+        if (one.contains("\n") || one.contains("\r")) { return Some(String.from("a value is one line")); }
+    }
+    if (called.contains("=")) { return Some(String.from("a host's name has no `=`")); }
+    if (place.contains(" ")) { return Some(String.format($"no address for ssh: {place}")); }
+    if (called != name && before.hostOf(called).isSome()) {
+        return Some(String.format($"the host {called} is there already"));
+    }
+    let value = if (runs.length == 0 || runs == "rexcee") String.from(place) else String.format($"{place} {runs}");
+    var trial = Config.usual();
+    if (trial.takeHost(String.format($"{called} = {value}").view()) is Some(wrong)) { return Some(wrong); }
+    return writeChecked(path, text.view(), withHost(text.view(), name, called, value.view()).view()).err();
+}

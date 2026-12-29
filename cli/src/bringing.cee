@@ -1,0 +1,94 @@
+// A page or a service of another computer, opened here for as long as this command runs.
+
+import rex_wire;
+
+/// What `forward --open` was given: where it leads there, and how the address is written here.
+struct Wanted {
+    /// The port here, or 0 for any.
+    here: u32;
+    /// `host:port` as the other computer reaches it.
+    there: String;
+    /// What comes before and after the port in the address.
+    scheme: String;
+    rest: String;
+}
+
+fn usualPort(scheme: StringView) -> u32 => match (scheme) {
+    "http" => 80,
+    "https" => 443,
+    "postgres" | "postgresql" => 5432,
+    "mysql" => 3306,
+    "redis" => 6379,
+    _ => 0,
+};
+
+/// Reads `3000`, `8080:3000`, `8080:db:5432` or an address such as `http://localhost:3000/app`; null for what is none of these.
+fn wantedOf(text: StringView) -> Wanted? {
+    if (text.splitOnce("://") is Some(halves)) {
+        let end = halves.right.indexOf("/") ?? halves.right.length;
+        let place = halves.right[..end];
+        // A name and password before the host go along to the address here.
+        let at = match (place.indexOf("@")) { Some(n) => n + 1, null => 0 };
+        let bare = place[at..];
+        var host = bare;
+        var port = usualPort(halves.left);
+        if (bare.splitOnce(":") is Some(parts)) {
+            host = parts.left;
+            port = parts.right.parseInt<u32>() ?? 0;
+        }
+        if (host.length == 0 || port == 0 || port > 65535) { return null; }
+        return Some(Wanted {
+            here: port,
+            there: String.format($"{host}:{port}"),
+            scheme: String.format("{}://{}", halves.left, place[..at]),
+            rest: String.from(halves.right[end..]),
+        });
+    }
+    if (text.contains("/")) { return null; }
+    let first = text[..text.indexOf(":") ?? text.length];
+    let port = first.parseInt<u32>() ?? { return null; };
+    if (port == 0 || port > 65535) { return null; }
+    let rest = if (first.length < text.length) text[first.length + 1..] else first;
+    return Some(Wanted {
+        here: port,
+        there: if (rest.contains(":")) String.from(rest) else String.format($"localhost:{rest}"),
+        scheme: String.from("http://"),
+        rest: String.from("/"),
+    });
+}
+
+/// That port if it is free here, else any that is. Ports below 1024 are not for everyone.
+fn freePort(wanted: u32) -> u32? {
+    for (one in [wanted, 0u32]) {
+        if (one != 0 && one < 1024) { continue; }
+        let Ok(listener) = TcpListener.bind("127.0.0.1", truncate<u16>(one)) else { continue; };
+        if (listener.port() is Ok(port)) { return Some(port as u32); }
+    }
+    return null;
+}
+
+/// How long ssh may take to listen: it may ask for a password first.
+const MOST_UNTIL_THERE_MS: u64 = 180000;
+
+/// Brings it here, says its address and opens it once it can be reached; ssh's status when that ended.
+fn bringAndOpen(address: StringView, given: StringView, opens: bool) -> Result<i32, String> {
+    let wanted = wantedOf(given) ?? {
+        return Err(String.from("--open takes a port or an address there, such as 3000 or http://localhost:3000/app"));
+    };
+    let port = freePort(wanted.here) ?? { return Err(String.from("no port is free here")); };
+    let passage = passageOf(String.format($"{port}:{wanted.there}").view(), false)?;
+    let url = String.format($"{wanted.scheme}localhost:{port}{wanted.rest}");
+    let _ = Thread.service("opens", move () => {
+        let until = Timer.now() + MOST_UNTIL_THERE_MS;
+        while (Timer.now() < until) {
+            if (TcpStream.connect("127.0.0.1", truncate<u16>(port)).isOk()) {
+                Console.writeLine(url.view());
+                let _ = Console.flush();
+                if (opens) { let _ = openOutside(url.view()); }
+                return;
+            }
+            Thread.sleep(200);
+        }
+    });
+    return Ok(runPassage(address, passage));
+}

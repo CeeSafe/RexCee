@@ -352,7 +352,7 @@ fn commandLine() -> Result<Command, ArgError> {
         "completion",
         "Print what has a shell complete rexcee's words, for its startup file",
     )?;
-    completion.argument(Arg.named("shell").required().choices(["zsh", "bash", "fish", "powershell"][..]))?;
+    completion.argument(Arg.named("shell").required().choices(["zsh", "bash", "fish", "powershell", "nushell"][..]))?;
     all.subcommand(completion)?;
 
     var server = Command.create("server", "Run, stop or restart the server, print its log, or have it start at login")?;
@@ -393,8 +393,22 @@ fn commandLine() -> Result<Command, ArgError> {
     updates.option(named("from", "FILE", "With --install: a disk image of RexCee that you have already"))?;
     all.subcommand(updates)?;
 
-    var hosts = Command.create("hosts", "List the other computers of the configuration")?;
+    var methods = Command.create("methods", "List what `api` can call, with what each method takes")?;
+    methods.option(jsonOption())?;
+    methods.argument(Arg.named("method").help("One of them, or the first part of several, such as window"))?;
+    all.subcommand(methods)?;
+
+    var hosts = Command.create(
+        "hosts",
+        "The other computers of the configuration: list, add, change, remove or try them",
+    )?;
     hosts.option(jsonOption())?;
+    hosts.option(named("program", "PATH", "How the command line is called there, if not rexcee"))?;
+    hosts.option(named("rename", "NAME", "With change: its new name"))?;
+    hosts.option(named("timeout", "TIME", "With check: how long to wait for each, such as 5s; else 10s"))?;
+    hosts.argument(Arg.named("what").choices(["list", "add", "change", "remove", "check"][..]))?;
+    hosts.argument(Arg.named("name").help("The computer; with check all if left out"))?;
+    hosts.argument(Arg.named("address").help("As ssh takes it, such as me@laptop.local"))?;
     all.subcommand(hosts)?;
 
     var copy = Command.create("cp", "Copy a file or folder to or from a host, in a window of its own")?;
@@ -410,6 +424,8 @@ fn commandLine() -> Result<Command, ArgError> {
     )?;
     forward.option(flagOf("back", "The other way: one of this computer to the host").short('R'))?;
     forward.option(flagOf("here", "Do it in this terminal, and not in a new window"))?;
+    forward.option(flagOf("open", "In this terminal, and open it in the browser; ports may be an address there"))?;
+    forward.option(flagOf("print", "With --open: only print the address"))?;
     forward.option(jsonOption())?;
     forward.argument(Arg.named("name").required().help("The host"))?;
     forward.argument(
@@ -901,11 +917,14 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             return Ok(0);
         }
         "hosts" => {
-            printHosts(Config.load(), m.flag("json"));
-            return Ok(0);
+            return performHosts(m);
         }
         "forward" => {
             let host = hostNamed(Config.load(), m.value("name") ?? "")?;
+            if (m.flag("open")) {
+                if (m.flag("back")) { return Err(text("--open is for what is there, and --back for what is here")); }
+                return bringAndOpen(host.address.view(), m.value("ports") ?? "", !m.flag("print"));
+            }
             let passage = passageOf(m.value("ports") ?? "", m.flag("back"))?;
             if (m.flag("here")) { return Ok(runPassage(host.address.view(), passage)); }
         }
@@ -1040,6 +1059,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             printJson(server.call(m.value("method") ?? "", params)?);
             return Ok(0);
         }
+        "methods" => { return printMethods(mut server, m.value("method") ?? "", m.flag("json")); }
         "config" => {
             tell(m, server.call("config.reload", JsonValue.object())?);
             let config = Config.load();

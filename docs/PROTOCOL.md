@@ -29,6 +29,7 @@ Those who show a block get `{"event": "clipboard", "block", "text"}` when its pr
 | Method | Parameters | Result |
 |---|---|---|
 | server.status | | version, process, socket, seconds, sessions, blocks, clients |
+| server.methods | | a list: method, about, takes and gives (each a list of name, kind and needed; `gives` a word where the answer is no object), commands (whether a command of the configuration may call it), watchers (whether a limited connection may). `rexcee methods` shows it |
 | server.stop | forget (nothing is kept, and what was is taken away) | |
 | config.reload | | the server reads the configuration again, and those who watch get `{"event": "config"}` |
 | state.undo | | block: the first of what was closed last with `undo` and is back |

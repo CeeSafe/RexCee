@@ -52,6 +52,15 @@ answers over-here 127.0.0.1 24933; two=$("$bin" forward --back there 24932:24933
 is "and a port of here is there" over-here "$(asks 127.0.0.1 24932)"
 is "all are listed" "$one 24930:24931 from there;$two 24932:24933 to there;" "$("$bin" forwards | grep ':2493' | sed 's/  */ /g' | tr '\n' ';')"
 "$bin" close "$one"; sleep 0.7; is "one that is closed listens no longer" "" "$(nc -w 1 127.0.0.1 24930 < /dev/null 2>/dev/null)"
+# For as long as a command runs, with the address it has here. A port that is taken here gives way to another.
+answers taken-here 127.0.0.1 24936; sleep 0.3
+"$bin" forward --open --print there http://localhost:24936/app > "$dir/opened" 2>/dev/null & opening=$!; listeners="$listeners $opening"
+i=0; while [ $i -lt 40 ] && ! grep -q '^http' "$dir/opened"; do i=$((i + 1)); sleep 0.2; done
+url=$(grep '^http' "$dir/opened"); is "a page there has an address here" "http://localhost:/app" "$(echo "$url" | sed 's/:[0-9][0-9]*\//:\//')"
+is "with a port that was free" 0 "$(echo "$url" | grep -c 24936)"
+kill "$(cat "$dir/last")" 2>/dev/null; wait "$opening" 2>/dev/null
+"$bin" forward --open --back there 3000 >/dev/null 2>&1; is "what is here needs no opening" 1 $?
+is "a computer that answers is told, with sshd too" "there  reachable" "$("$bin" hosts check there | sed 's/  version.*//')"
 echo taken > "$dir/file"; is "a file in the way stays" "1 taken" "$("$bin" forward --here there "$dir/file:$dir/theirs" >/dev/null 2>&1; echo "$? $(cat "$dir/file")")"
 "$bin" server stop >/dev/null; sleep 0.7
 is "a server that comes back brings no forwards" "" "$("$bin" forwards)"

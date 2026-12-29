@@ -124,6 +124,32 @@ is "much output comes whole" line19999 "$("$bin" -H far capture -b much --trim |
 "$bin" -H far keys >/dev/null 2>&1; is "and what is for this computer only" 1 $?
 "$bin" cp a b >/dev/null 2>&1; is "a copy needs a host" 1 $?
 "$bin" -H far server stop >/dev/null
+
+# What can be asked is told, all of it: the names here are those that the server's source answers to, but for the ones above its list.
+src=$(dirname "$0")/../../server/src/methods.cee
+known=$({ grep -oE '^ +"[a-z]+\.[a-z]+" =>' "$src"; echo '"block.bring" =>'; } | tr -d ' "=>' | sort -u | tr '\n' ' ')
+is "all methods are told" "$known" "$("$bin" methods --json | tr '{' '\n' | sed -n 's/.*"method":"\([a-z.]*\)".*/\1/p' | sort -u | tr '\n' ' ')"
+has "one with what it takes" "block (number), text (text)" "$("$bin" methods block.write)"
+is "and those of a kind" 0 "$("$bin" methods window | grep -vc '^window\.')"
+"$bin" methods nothing >/dev/null 2>&1; is "one that there is not is an error" 1 $?
+
+# The computers of the configuration are changed from here.
+cp "$dir/config" "$dir/config.was"
+printf 'ssh-agent-for = far none\nquick-host = far\n# mine\n' >> "$dir/config"
+"$bin" hosts add attic me@attic --program /opt/rexcee; is "a computer is added" "attic  me@attic  /opt/rexcee" "$("$bin" hosts | grep attic)"
+"$bin" hosts add attic me@other 2>/dev/null; is "not twice" 1 $?
+"$bin" hosts add cellar 2>/dev/null; is "nor without an address" 1 $?
+"$bin" hosts change attic me@roof --rename roof; is "it is changed" "roof  me@roof  /opt/rexcee" "$("$bin" hosts | grep roof)"
+"$bin" hosts change roof 2>/dev/null; is "not without a change" 1 $?
+"$bin" hosts change roof --rename far 2>/dev/null; is "nor to a name that is taken" 1 $?
+"$bin" hosts change far --rename away; is "what names it goes along" "ssh-agent-for = away none quick-host = away" "$(grep -E '^(ssh-agent-for|quick-host)' "$dir/config" | tr '\n' ' ' | sed 's/ $//')"
+is "one that answers is told" "away  reachable  version" "$("$bin" hosts check away | sed 's/ [0-9.]*$//')"
+is "and one without rexcee" "none  no rexcee  not found 1" "$("$bin" hosts check none) $("$bin" hosts check >/dev/null; echo $?)"
+"$bin" hosts remove away; is "one that is removed leaves no leave behind" "ssh-agent-for = none" "$(grep -E '^(ssh-agent-for|quick-host|host away)' "$dir/config")"
+"$bin" hosts remove away 2>/dev/null; is "nor is it removed twice" 1 $?
+is "the user's own lines stay" 1 "$(grep -c '^# mine' "$dir/config")"
+mv "$dir/config.was" "$dir/config"
+has "completion for nushell" external.completer "$("$bin" completion nushell)"
 "$bin" close daily
 pid=$("$bin" server status | sed 's/.*"process":\([0-9]*\).*/\1/')
 sleep 1; echo "     processor time after a second of rest: $(ps -o time= -p "$pid"), memory $(ps -o rss= -p "$pid") KB"

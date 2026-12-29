@@ -27,6 +27,7 @@ Either starts a server when none runs. The command line in short:
     rexcee clients                # the windows that are connected
     rexcee open https://example.com       # on the computer where the window is; another computer's asks first
     rexcee server log --follow
+    rexcee methods window         # what `api` can call, with what it takes; --json for programs
     rexcee api - < steps.json     # [{"method", "params"}, …]; "$1.block" is what the first one answered
     rexcee float -- htop          # over the others
     rexcee ports                  # what programs in blocks listen on
@@ -114,8 +115,11 @@ The window's sidebar then has the computers, and every command takes one:
     rexcee forward laptop 8080                    # its port 8080 here, as long as its window is open
     rexcee forward laptop /tmp/db.sock:/run/db.sock   # a Unix socket; or a port to a socket, and the other way
     rexcee forward --back laptop 3000            # port 3000 of this computer there
+    rexcee forward --open laptop 3000            # opens its page in the browser here, until Ctrl+C; --print only tells the address
     rexcee forwards                              # what is forwarded; `rexcee close NUMBER` ends one
     rexcee hosts                                  # those of the configuration
+    rexcee hosts add attic me@attic.local         # also change (an address, --rename, --program) and remove
+    rexcee hosts check                            # tries all of them at once, or one, and says what is wrong
 
 The system's `ssh` and `scp` do it, with your keys, your `~/.ssh/config` and your known hosts. Connect once with `ssh` before, so that the
 computer is known; the window cannot ask for a password. Sessions there go on when the connection ends. The window connects again by
@@ -374,7 +378,8 @@ Monokai Dimmed, Red, Solarized Dark, Tomorrow Night Blue and Dark High Contrast;
 Solarized Light and Light High Contrast. The terminal has their colours too.
 
 For completion, `eval "$(rexcee completion zsh)"` in `~/.zshrc` after `compinit`, the same for bash, `rexcee completion fish | source`,
-and `rexcee completion powershell | Out-String | Invoke-Expression`.
+`rexcee completion powershell | Out-String | Invoke-Expression`, and for Nushell
+`mkdir ($nu.user-autoload-dirs | first)`, then `rexcee completion nushell | save -f ($nu.user-autoload-dirs | first | path join rexcee.nu)`.
 
 ## License
 
