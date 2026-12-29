@@ -384,11 +384,13 @@ have allowed it there with `/hooks`. On Windows the session is not brought back,
 
 "Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 89 of them, on pages: general, appearance, terminal,
 windows, quick terminal, notifications, links and clipboard, sessions, computers, keys, colours, and the file. On a Mac the menu "Settings"
-opens each page; everywhere the list of commands does ("Settings: Terminal"). The field at the top finds a setting or a command by its name.
+opens each page; everywhere the list of commands does ("Settings: Terminal"). The field at the top finds a setting or a command by its name, and a
+command by what it belongs to or by its keys, such as `ctrl shift d`.
 
 - Each value has a control that takes only what it may be. What is wrong is said beside it, and not written.
 - A change counts at once, in all windows. "Undo" takes back one after another, and "Usual" gives a single value back.
-- Keys: choose a command, then its keys. Keys that do something else are taken over only when you press once more.
+- Keys: choose a command, then press its keys; they count at once. RexCee's own keys do nothing meanwhile, but those that the system keeps for
+  itself cannot be pressed. You can also choose them by buttons. Keys that do something else are taken over only by "Take Them Over".
 - Fonts: the installed ones for code are in a list, as far as their files' names tell; any other goes in by its name or file.
 - Notifications: for each state of a program, whether it notifies, sounds, and on a Mac counts in the Dock.
 - Before several lines are pasted into a program that would run each at once, RexCee asks, and lets you change them first. `ask-before-paste = never` has it as before.

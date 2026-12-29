@@ -39,3 +39,60 @@ fn appMenu() -> MenuModel {
     }
     return menus;
 }
+
+/// A command among those whose keys are shown.
+struct Keyed {
+    name: String;
+    title: String;
+    group: String;
+}
+
+/// The commands that a query finds by their title, by what they belong to or by their keys, in groups: the user's own, then those of the
+/// menus, then the rest.
+fn foundKeys(config: borrow Config, query: StringView, mac: bool) -> Vector<Keyed> {
+    var out = Vector<Keyed>.create();
+    for (i in 0..config.commands.length) {
+        let one = borrow config.commands[i];
+        addFound(mut out, config, query, mac, one.name.view(), one.title.view(), "Your Own");
+    }
+    var group: StringView<static> = "";
+    for (line in MENU) {
+        if (line.length == 0) { continue; }
+        if (line.bytes()[0] >= 'A' && line.bytes()[0] <= 'Z') {
+            group = line;
+        } else {
+            addFound(mut out, config, query, mac, line, titleOf(line), group);
+        }
+    }
+    for (one in allCommands()) {
+        var isThere = false;
+        for (line in MENU) { if (line == one.name) { isThere = true; } }
+        if (!isThere) { addFound(mut out, config, query, mac, one.name, one.title, "More"); }
+    }
+    return out;
+}
+
+fn addFound(
+    out: borrow mut Vector<Keyed>,
+    config: borrow Config,
+    query: StringView,
+    mac: bool,
+    name: StringView,
+    title: StringView,
+    group: StringView,
+) {
+    let isKeys = keysFound(config.keyFor(name, mac).view(), query);
+    let isGroup = query.length > 1 && rankOf(group, query) == Some(0);
+    if (rankOf(title, query).isNull() && !isKeys && !isGroup) { return; }
+    out.push(Keyed { name: String.from(name), title: String.from(title), group: String.from(group) });
+}
+
+/// Whether keys are what a query means: "ctrl shift d" and "Ctrl+Shift+D" are ctrl-shift-d.
+fn keysFound(keys: StringView, query: StringView) -> bool {
+    if (keys.length == 0 || query.length < 2) { return false; }
+    var wanted = String.create();
+    for (b in query.bytes()) { wanted.appendChar(small(if (b == ' ' || b == '+') '-' else b) as u32); }
+    let words = wanted.view().trim();
+    if (keysOf(words) is Some(whole)) { return whole.view() == keys; }
+    return keys.contains(words);
+}

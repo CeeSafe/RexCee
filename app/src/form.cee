@@ -37,6 +37,9 @@ struct FormState {
     /// The command whose keys are being changed, and what was chosen so far.
     command: String;
     held: [bool; 4];
+    /// Keys that were pressed for it, and that they are to be pressed from now on.
+    pressed: String;
+    opens: bool;
     /// What a second press is asked for: the name of a computer to take out, or keys to take over.
     sure: String;
     /// The fonts to choose from, once they were looked for.
@@ -48,7 +51,7 @@ struct FormState {
 impl FormState {
     fn none() -> FormState => FormState {
         section: 0, fields: Vector<FormField>.create(), wrong: String.create(), wrongAt: String.create(),
-        back: Vector<Earlier>.create(), openList: String.create(), command: String.create(), held: [false; 4], sure: String.create(),
+        back: Vector<Earlier>.create(), openList: String.create(), command: String.create(), held: [false; 4], pressed: String.create(), opens: false, sure: String.create(),
         ofLight: false, fonts: Vector<String>.create(), closes: false,
     };
 
@@ -637,9 +640,30 @@ impl App {
             return;
         }
         let quick = this.config.quickKey.clone();
+        let isOpen = this.form.command.view() == "quick-key";
         this.formRow(mut ui, "Quick Terminal, from Any Program");
-        let next = this.formText(mut ui, metrics, "quick-key", quick.view(), "such as ctrl-alt-space", 220.0);
+        if (formButton(mut ui, this.colors, "quick-press", "Press Keys", isOpen)) {
+            this.form.command = if (isOpen) String.create() else String.from("quick-key");
+            this.form.wrongAt.clear();
+            this.form.pressed.clear();
+            this.form.opens = !isOpen;
+            ui.requestFrame();
+        }
+        var next = this.formText(mut ui, metrics, "quick-key", quick.view(), "such as ctrl-alt-space", 220.0);
         ui.close();
+        if (this.form.command.view() == "quick-key") {
+            if (this.formPress(mut ui) is Some(pressed)) {
+                // One without a place of its own on the keyboard cannot be caught in other programs.
+                let good = keysOf(pressed.view()) ?? String.create();
+                if (good.length > 0 && hotkeyOf(good.view()).isSome()) {
+                    next = Some(good);
+                    this.form.command.clear();
+                } else {
+                    this.form.wrong = String.format($"{pressed} cannot be caught in other programs");
+                    this.form.wrongAt = String.from("quick-key");
+                }
+            }
+        }
         this.formWrong(mut ui, "quick-key");
         if (next is Some(text)) {
             let keys = if (text.view().trim().length > 0) text.view().trim() else "none";
@@ -652,17 +676,13 @@ impl App {
     fn formKeys(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster, query: StringView) {
         let c = this.colors;
         let mac = ui.usesCommand();
-        var names = Vector<Choice>.create();
-        for (i in 0..this.config.commands.length) {
-            names.push(
-                Choice { name: this.config.commands[i].name.clone(), title: this.config.commands[i].title.clone() },
-            );
-        }
-        for (one in allCommands()) {
-            names.push(Choice { name: String.from(one.name), title: String.from(one.title) });
-        }
+        let names = foundKeys(this.config, query, mac);
+        var group = String.create();
         for (i in 0..names.length) {
-            if (rankOf(names[i].title.view(), query).isNull()) { continue; }
+            if (names[i].group.view() != group.view()) {
+                group = names[i].group.clone();
+                this.formHeading(mut ui, group.view());
+            }
             let name = names[i].name.clone();
             let keys = this.config.keyFor(name.view(), mac);
             let id = String.format($"form-key-{name}");
@@ -679,6 +699,8 @@ impl App {
                 this.form.wrongAt.clear();
                 this.form.sure.clear();
                 this.startKey(keys.view());
+                this.form.pressed.clear();
+                this.form.opens = !same;
                 ui.requestFrame();
             }
             if (this.form.command.view() == name.view()) { this.formKey(mut ui, metrics, name.view(), keys.view()); }
@@ -706,6 +728,7 @@ impl App {
         let c = this.colors;
         let mac = ui.usesCommand();
         ui.open(Style.column().w(Size.grow()).p(10.0).gap(8.0).rounded(Radius.Md).bg(c.paper));
+        let pressed = this.formPress(mut ui);
         ui.open(Style.row().w(Size.grow()).gap(6.0).items(Items.Center));
         let titles: [StringView; 4] = if (mac) [
             "⌘ Command",
@@ -745,16 +768,18 @@ impl App {
         if (now.contains(" ")) { formNote(mut ui, c, "Keys that follow one another are changed in the file."); }
         this.formWrong(mut ui, "key");
         ui.close();
-        if (!(saves || entered || none || resets)) { return; }
-        ui.requestFrame();
         var keys = String.create();
-        if (resets) {
+        if (borrow pressed is Some(those)) {
+            keys = those.clone();
+        } else if (!(saves || entered || none || resets)) {
+            return;
+        } else if (resets) {
             keys = usual.clone();
         } else if (!none) {
-            let words = ["cmd-", "ctrl-", "alt-", "shift-"];
-            for (i in 0..4usize) { if (this.form.held[i]) { keys.append(words[i]); } }
+            keys = heldWords(this.form.held);
             keys.append(this.form.textOf("key").view().trim());
         }
+        ui.requestFrame();
         if (!none && keysOf(keys.view()).isNull()) {
             this.form.wrong = String.from("A key needs Command, Control or Alt with it, unless it is one of f1 to f12");
             this.form.wrongAt = String.from("key");
@@ -762,7 +787,8 @@ impl App {
         }
         let spelled = keysOf(keys.view()) ?? String.create();
         let other = this.config.doneBy(spelled.view(), mac);
-        let takes = this.form.sure.view() == spelled.view();
+        // A key that is held comes again and again, so that only a button takes them over.
+        let takes = pressed.isNull() && this.form.sure.view() == spelled.view();
         if (other.length > 0 && other.view() != command && !takes) {
             let title = this.commandTitle(other.view());
             this.form.wrong = String.format($"{spelled} is for: {title}");

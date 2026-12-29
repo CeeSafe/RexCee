@@ -1,0 +1,112 @@
+// Keys that are given to a command by pressing them. While the settings listen, each key is theirs before anything else has it, so
+// that the app's own do nothing.
+
+import ceeui;
+import rex_config;
+
+/// Where the keys go meanwhile.
+const PRESSED_IN: StringView<static> = "form-press";
+
+/// The modifiers in the order in which keys are spelled.
+const MODIFIERS: [StringView<static>; 4] = ["cmd-", "ctrl-", "alt-", "shift-"];
+
+/// The modifiers as they are spelled.
+fn heldWords(held: [bool; 4]) -> String {
+    var out = String.create();
+    for (i in 0..4usize) { if (held[i]) { out.append(MODIFIERS[i]); } }
+    return out;
+}
+
+fn heldNow(ui: borrow Ui) -> [bool; 4] => [
+    ui.keyDown(
+        Key.LeftCommand,
+    ) || ui.keyDown(Key.RightCommand), ui.keyDown(Key.LeftControl) || ui.keyDown(Key.RightControl),
+    ui.keyDown(Key.LeftAlt) || ui.keyDown(Key.RightAlt), ui.keyDown(Key.LeftShift) || ui.keyDown(Key.RightShift),
+];
+
+/// A key's name in the file; null for one that has none there, as those that are held with others.
+fn nameOfKey(key: Keystroke) -> String? {
+    let named: StringView<static> = match (key.key) {
+        Some(Key.Escape) => "escape",
+        Some(Key.Enter) => "enter",
+        Some(Key.Tab) => "tab",
+        Some(Key.Backspace) => "backspace",
+        Some(Key.Delete) => "delete",
+        Some(Key.Left) => "left",
+        Some(Key.Right) => "right",
+        Some(Key.Up) => "up",
+        Some(Key.Down) => "down",
+        Some(Key.Home) => "home",
+        Some(Key.End) => "end",
+        Some(Key.PageUp) => "pageup",
+        Some(Key.PageDown) => "pagedown",
+        Some(Key.F1) => "f1",
+        Some(Key.F2) => "f2",
+        Some(Key.F3) => "f3",
+        Some(Key.F4) => "f4",
+        Some(Key.F5) => "f5",
+        Some(Key.F6) => "f6",
+        Some(Key.F7) => "f7",
+        Some(Key.F8) => "f8",
+        Some(Key.F9) => "f9",
+        Some(Key.F10) => "f10",
+        Some(Key.F11) => "f11",
+        Some(Key.F12) => "f12",
+        Some(_) => "",
+        null => if (key.character == ' ') "space" else "",
+    };
+    if (named.length > 0) { return Some(String.from(named)); }
+    if (key.key.isSome() || key.character <= ' ') { return null; }
+    var out = String.create();
+    out.appendChar(key.character);
+    return Some(out);
+}
+
+impl App {
+    /// Whether keys are pressed for the settings now.
+    fn listens(borrow this, ui: borrow Ui) -> bool =>
+        this.asking == Asking.Form && this.form.command.length > 0 && ui.hasFocus(hashId(PRESSED_IN));
+
+    /// Takes a key for the settings. Escape, Tab, Enter and the space bar alone are for the form as ever.
+    fn hearKey(borrow mut this, ui: borrow Ui, key: Keystroke) -> bool {
+        if (!this.listens(ui)) { return false; }
+        let name = nameOfKey(key) ?? { return false; };
+        let m = key.modifiers;
+        let isHeld = m.command || m.control || m.alt;
+        if (!isHeld) {
+            for (one in ["escape", "tab", "enter", "space"]) { if (name.view() == one) { return false; } }
+        }
+        this.form.pressed = String.format("{}{}", heldWords([m.command, m.control, m.alt, m.shift]), name);
+        return true;
+    }
+
+    /// Where keys are pressed for what is being changed. The keys, once there are some.
+    fn formPress(borrow mut this, ui: borrow mut Ui) -> String? {
+        let c = this.colors;
+        let h = hashId(PRESSED_IN);
+        if (this.form.opens) {
+            this.form.opens = false;
+            ui.setFocus(h);
+        }
+        let isOn = ui.hasFocus(h);
+        ui.open(
+            Style.row().id(PRESSED_IN).w(Size.grow()).h(
+                Size.fixed(34.0),
+            ).px(10.0).rounded(Radius.Md).items(Items.Center)
+                .bg(if (isOn) c.raised else c.paper).border(1.0, if (isOn) c.accent else c.edge).cursor(Cursor.Pointer),
+        );
+        ui.registerFocusable(h);
+        let words = heldWords(heldNow(ui));
+        let hint = if (!isOn) "Press here to press the keys" else "Press the keys now, or Escape";
+        let shown = if (isOn && words.length > 0) words.view() else hint;
+        ui.label(shown, look(13.0, if (isOn) c.ink else c.quiet));
+        ui.close();
+        let _ = ui.access(h, AccessRole.Button, hint.bytes());
+        if (ui.clicked(PRESSED_IN)) {
+            ui.setFocus(h);
+            ui.requestFrame();
+        }
+        let keys = replace(mut this.form.pressed, String.create());
+        return if (keys.length > 0) Some(keys) else null;
+    }
+}

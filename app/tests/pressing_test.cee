@@ -1,0 +1,100 @@
+// Keys that are pressed for a command in the settings, and what a search for commands finds. A scripted window has no keys with
+// modifiers (CEESAFE_FINDINGS.md, 7), so they are tested here.
+
+import ceeui;
+import rex_config;
+
+struct Fingers {
+    struck: Keystroke?;
+    held: Modifiers;
+}
+
+impl Platform for Fingers {
+    fn screenSize(borrow this) -> Dims => Dims { w: 800.0, h: 400.0 };
+    fn frameTime(borrow this) -> f32 => 1.0 / 60.0;
+    fn time(borrow this) -> f64 => 1.0;
+    fn pointer(borrow this) -> Pointer => Pointer.at(Vec2 { x: 50.0, y: 390.0 });
+    fn keyDown(borrow this, key: Key) -> bool => (key == Key.LeftCommand && this.held.command) ||
+        (key == Key.RightControl && this.held.control) || (key == Key.LeftAlt && this.held.alt) ||
+        (key == Key.RightShift && this.held.shift);
+    fn keyPressed(borrow this, _key: Key) -> bool => false;
+    fn keyRepeated(borrow this, _key: Key) -> bool => false;
+    fn nextChar(borrow mut this) -> u32 => 0;
+    fn nextKeystroke(borrow mut this) -> Keystroke? => this.struck.take();
+    fn setCursor(borrow mut this, _cursor: Cursor) {}
+}
+
+/// Holds these, presses a key in the settings, and lets go. The keys that the form gets, and what the app does.
+fn pressed(key: Key?, character: u32, held: Modifiers) -> String {
+    var app = App.create();
+    var storage = Vector<u8>.create();
+    storage.resize(16777216, 0);
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    var ui = Ui.create(memory, UiCapacity.of(4096))!;
+    ui.setSecondaryIsCommand(true);
+    if (!bindKeys(mut ui, app.config)) { return String.from("not all keys are bound"); }
+    app.openForm();
+    app.form.command = String.from("split-right");
+    app.form.opens = true;
+    var hand = Fingers { struck: null, held: Modifiers.none() };
+    var got = String.create();
+    for (n in 0..8) {
+        if (n == 3) { hand.held = held; }
+        if (n == 5) { hand.struck = Some(Keystroke { key: key, character: character, modifiers: held }); }
+        if (n == 6) { hand.held = Modifiers.none(); }
+        if (hand.struck is Some(stroke)) { if (app.hearKey(ui, stroke)) { hand.struck = null; } }
+        ui.begin(mut hand);
+        app.keys(mut ui);
+        if (app.asking != Asking.Form) { return String.from("the form is gone"); }
+        if (app.formPress(mut ui) is Some(keys)) { got = keys; }
+        if (ui.endFrame(mut hand, Cells { unused: 0 }).isErr()) { return String.from("no frame"); }
+    }
+    if (!app.listens(ui)) { return String.from("it does not listen"); }
+    app.form.command.clear();
+    if (app.listens(ui)) { return String.from("it still listens"); }
+    return got;
+}
+
+@test
+fn keysArePressed() -> Result<void, TestFailure> {
+    let command = Modifiers { shift: false, control: false, alt: false, command: true };
+    let all = Modifiers { shift: true, control: true, alt: true, command: true };
+    let control = Modifiers { shift: true, control: true, alt: false, command: false };
+    // These would close a block, copy, and show the settings.
+    Check.equalText("cmd-w", pressed(null, 'w', command).view())?;
+    Check.equalText("cmd-c", pressed(null, 'c', command).view())?;
+    Check.equalText("cmd-,", pressed(null, ',', command).view())?;
+    Check.equalText("cmd--", pressed(null, '-', command).view())?;
+    Check.equalText("cmd-ctrl-alt-shift-left", pressed(Some(Key.Left), 0, all).view())?;
+    Check.equalText("ctrl-shift-escape", pressed(Some(Key.Escape), 0, control).view())?;
+    Check.equalText("cmd-space", pressed(null, ' ', command).view())?;
+    Check.equalText("f7", pressed(Some(Key.F7), 0, Modifiers.none()).view())?;
+    Check.equalText("", pressed(Some(Key.Escape), 0, Modifiers.none()).view())?;
+    Check.equalText("cmd-ö", pressed(null, 0xF6, command).view())?;
+    Check.equalText("", pressed(Some(Key.LeftCommand), 0, command).view())?;
+    return Ok();
+}
+
+fn grouped(query: StringView) -> String {
+    let config = Config.read("command mine \"Split My Own\"\n  say \"x\"\nend\nkey ctrl-alt-m = mine\n");
+    var out = String.create();
+    var group = String.create();
+    for (one in foundKeys(config, query, true)[..]) {
+        if (one.group.view() != group.view()) {
+            group = one.group.clone();
+            out.append(String.format($"[{group}]").view());
+        }
+        out.append(String.format($"{one.name} ").view());
+    }
+    return out;
+}
+
+@test
+fn commandsAreFoundInGroups() -> Result<void, TestFailure> {
+    Check.equalText("[Your Own]mine [Block]split-right split-down split-left split-up split-fit split-host move-right [Computer]ports ", grouped("split").view())?;
+    for (query in ["cmd-shift-d", "Cmd+Shift+D", "cmd shift d"]) { Check.equalText("[Block]split-down ", grouped(query).view())?; }
+    Check.equalText("[Your Own]mine ", grouped("ctrl alt m").view())?;
+    Check.isTrue(grouped("computer").view().contains("[Computer]host-next hosts-connect reconnect "), "a whole group")?;
+    let all = foundKeys(Config.usual(), "", true);
+    return Check.isTrue(all.length == COMMANDS, "each of them once");
+}

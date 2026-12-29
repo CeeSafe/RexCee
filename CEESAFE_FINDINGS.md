@@ -81,6 +81,8 @@ The Ui drops a key with Control that is bound anywhere, and a frame can only ask
 therefore wants the keys before the Ui has them, which needs a `Platform` of one's own around the window's, as the editor has
 (app/src/keyed.cee), and so a loop of one's own instead of `runApp`.
 
+Since then `WindowApp.takesKey` and `Platform.takeKeys` are there; app/src/pressing.cee uses the latter, and the bindings below could go.
+
 Wanted: the view takes them itself, for which the Ui would have to show a frame its keystrokes; or a hook in `WindowApp`.
 Instead: 30 bindings in the key context "terminal", one for each byte (app/src/commands.cee). Control with `_` is not among them.
 

@@ -55,11 +55,15 @@ try "a choice" "cursor = bar" 70:type:cursor 85:click:871,270
 try "a table of states" "sounds-for = blocked" 70:click:190,262 85:click:943,190
 try "the tabs at the bottom" "tabs-at = bottom" 70:type:tabs_at 85:click:940,108
 try "a change is undone" "" 70:type:cursor 85:click:871,270 110:click:889,55
-try "a key" "key ctrl-shift-d = none|key ctrl-alt-shift-d = split-right" 80:type:split_right 100:click:500,104 115:click:370,150 130:click:586,150
+try "a key by its boxes" "key ctrl-shift-d = none|key ctrl-alt-shift-d = split-right" 80:type:split_right 100:click:500,144 115:click:370,232 130:click:586,232
+try "a key that is pressed" "key ctrl-shift-d = none|key f7 = split-right" 80:type:split_right 100:click:500,144 130:key:f7
+try "one that opens the settings is only told to be taken" "" 80:type:split_right 100:click:500,144 130:key:f5
+try "Escape gives none" "" 80:type:split_right 100:click:500,144 130:key:escape 150:key:f7
+try "a command is found by its keys" "key ctrl-shift-d = none|key f7 = split-right" 80:type:ctrl_shift_d 100:click:500,144 130:key:f7
 try "one that is taken is not taken over at once" "" \
-    80:type:split_right 100:click:500,104 115:click:508,150 125:key:backspace 135:type:t 150:click:586,150
+    80:type:split_right 100:click:500,144 115:click:508,232 125:key:backspace 135:type:t 150:click:586,232
 try "but when that is wanted" "key ctrl-shift-d = none|key ctrl-shift-t = split-right" \
-    80:type:split_right 100:click:500,104 115:click:508,150 125:key:backspace 135:type:t 150:click:586,150 175:click:586,150
+    80:type:split_right 100:click:500,144 115:click:508,232 125:key:backspace 135:type:t 150:click:586,232 175:click:586,232
 try "another computer" "host mini = me@mini" \
     70:click:190,358 100:click:396,226 110:type:mini 125:click:634,226 135:type:me@mini 150:click:793,226
 try "one is not removed at once" "" 70:click:190,358 100:click:937,124

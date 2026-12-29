@@ -73,6 +73,7 @@ fn frameOf<region r>(
             _ => {}
         }
     }
+    pane.platform.takeKeys((key) => app.hearKey(pane.ui, key));
     pane.begin(mut window);
     app.frame(mut pane.ui, raster);
     if (!pane.end(mut window, raster)) {
@@ -193,6 +194,8 @@ fn runWindows() -> i32 {
     var quickRuns = false;
     // It had the keys since it was shown.
     var quickHad = false;
+    // Keys were pressed for the settings in the last frame.
+    var heard = false;
     var others = Vector<Other>.create();
     // The configuration's text that all windows were told of.
     var told = app.fileText.clone();
@@ -245,6 +248,16 @@ fn runWindows() -> i32 {
             }
         }
 
+        if (mac) {
+            // A Mac's menus take their keys before the window has them, so they have none while keys are pressed for the settings.
+            var listens = app.listens(pane.ui);
+            for (o in 0..others.length) { listens = listens || others[o].app.listens(others[o].pane.ui); }
+            if (listens != heard) {
+                heard = listens;
+                if (listens) { freeKeys(mut pane.ui, app.config); } else { let _ = bindKeys(mut pane.ui, app.config); }
+                app.keysChanged = true;
+            }
+        }
         if (mac && app.keysChanged) {
             app.keysChanged = false;
             if (systemMenu(menus, pane.ui) is Ok(menu)) {
