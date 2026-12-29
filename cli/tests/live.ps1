@@ -115,8 +115,24 @@ Set-Content -Encoding ascii "$env:REXCEE_CONFIG.steps" "let n = 2`nreturn n * ar
 Is "a file has steps" "42" ((& $bin do "$env:REXCEE_CONFIG.steps" by=21) -join "`n")
 Remove-Item "$env:REXCEE_CONFIG.steps"
 & $bin ls | Out-Null
+# A program that listens, below another; 0 lets the system choose the port.
+$listens = & $bin run -s own -n listens --no-focus -- cmd /c 'powershell -NoProfile -Command "$l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $l.Start(); Start-Sleep 60" & rem'
+Until 'a port that a program listens on is found' { (& $bin ports) -match "$listens +powershell.exe +127.0.0.1$" }
+Is 'with the programs that lead to it' 1 @((& $bin programs -b $listens) -match '^ *\d+ +powershell.exe +:\d+').Count
+Is 'below the one that started it' 1 @((& $bin programs -b $listens) -match '^ *\d+  cmd.exe').Count
+Is 'the diagnosis tells of the server' 1 @((& $bin diagnose) -match '^Server +\d').Count
+Is 'and has no name' 0 @((& $bin diagnose) -match [regex]::Escape($env:USERNAME)).Count
+$was = (& $bin server status | ConvertFrom-Json).process
+& $bin server restart | Out-Null; Is 'the server starts anew' 0 $LASTEXITCODE
+Is 'as another process' $true ((& $bin server status | ConvertFrom-Json).process -ne $was)
+$was = (& $bin server status | ConvertFrom-Json).process
+$shell = & $bin new -n again
+Until 'a shell is there' { (& $bin capture -b $shell --trim) -match 'PS ' }
+& $bin send -b $shell --enter "& '$bin' server restart" | Out-Null
+Until 'from one of its own blocks too' { $now = (& $bin server status 2>$null | ConvertFrom-Json).process; $now -and $now -ne $was }
 & $bin server stop | Out-Null
 Until 'the server ended' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }
 Remove-Item $env:REXCEE_CONFIG -ErrorAction SilentlyContinue
-Remove-Item "$env:REXCEE_SOCKET*" -ErrorAction SilentlyContinue
+# PowerShell itself stumbles over a socket's file.
+cmd /c "del /q `"$env:REXCEE_SOCKET*`" 2>nul & for /d %i in (`"$env:REXCEE_SOCKET*`") do @rmdir /s /q `"%i`"" | Out-Null
 if ($script:bad) { "$($script:bad) failed"; exit 1 }

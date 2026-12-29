@@ -76,6 +76,7 @@ fn isForCommands(method: StringView) -> bool {
         "client.list",
         "folder.list",
         "server.status",
+        "port.list",
     ]) {
         if (one == method) { return true; }
     }

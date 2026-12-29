@@ -46,8 +46,9 @@ github.com/CeeSafe.
 | 24 | Dropped files, pictures from the clipboard, links of programs | done; not tried by hand in a real window |
 | 25 | More settings for looks and windows, themes of the user's own | done |
 | 26 | Floating blocks that are put away, commands with words, more of the copy mode | done |
+| 27 | Ports and programs of blocks, the server started anew, a diagnosis, a guide for coding agents | done |
 
-What follows is in docs/PARITY.md, phases 27 and 28.
+What follows is in docs/PARITY.md, phase 28.
 
 AppleScript and Shortcuts need more Objective-C classes than Finder's service, which is made as the program runs. The same holds for a GPU renderer: CeeUI's own is used.
 
@@ -119,4 +120,6 @@ AppleScript and Shortcuts need more Objective-C classes than Finder's service, w
 | `cli/tests/pair.sh` | paired devices and those that only watch, with an sshd of its own |
 | `app/tests/again.sh`, on macOS | connections that end under the window and are made again |
 | `app/tests/form.sh`, on macOS | the form for the settings, by clicks and typing, and what the file has then |
+| `app/tests/floats.sh`, on macOS | floating blocks that are put away, keys with words, focus around the edges |
+| `app/tests/runs.sh`, on macOS | ports and programs of blocks, the server started anew, the diagnosis, the guide for agents |
 | `app/tests/linux.sh FOLDER`, on Linux | the window with real keys and clicks, on a display that nobody sees |

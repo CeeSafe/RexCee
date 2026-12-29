@@ -55,7 +55,7 @@ It is in the window's list of commands, a key can do it, and so can `rexcee do t
 | `return value` | ends it; `rexcee do` prints the value |
 
 A command can call what begins with `session.`, `window.` and `block.` but for `block.show`, `block.hide` and `block.size`; and `state.get`,
-`state.undo`, `client.do`, `client.open`, `client.list`, `folder.list` and `server.status`. A call that names no session, window or block
+`state.undo`, `client.do`, `client.open`, `client.list`, `folder.list`, `port.list` and `server.status`. A call that names no session, window or block
 is for the one where the command began.
 
 `rexcee do ./steps`, with a `/` in it, runs a file that has the steps alone; `rexcee do -` those from its input, and `rexcee do -e 'step' 'step'`

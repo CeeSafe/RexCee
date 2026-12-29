@@ -105,12 +105,19 @@ impl App {
         this.line.ask("window.create", params);
     }
 
+    /// Whether what waits for an answer is the server's restart.
+    fn restarts(borrow this) -> bool => match (borrow this.closing) {
+        Some(one) => one.method.view() == "server.stop",
+        null => false,
+    };
+
     /// The two answers to whether something is to close.
     fn listAnswers(borrow mut this, ui: borrow mut Ui, entered: bool) {
         if (ui.keyHit(Key.Down) || ui.keyHit(Key.Up)) { this.chosen = 1 - this.chosen.min(1); }
         var taken: usize? = if (entered) Some(this.chosen.min(1)) else null;
         let opens = this.opening.length > 0;
-        let titles: [StringView<static>; 2] = if (opens) ["Open It Here", "Do Not"] else ["Close It", "Keep It"];
+        let titles: [StringView<static>; 2] = if (opens) ["Open It Here", "Do Not"]
+            else if (this.restarts()) ["Restart It", "Let It Run"] else ["Close It", "Keep It"];
         if (opens) {
             // Its beginning tells where it leads, and a long one would run out of the card.
             let address = this.opening.view();
@@ -119,6 +126,17 @@ impl App {
             let more = if (most < address.length) "…" else "";
             let shown = address[..most];
             ui.labelFormat($"{shown}{more}", look(12.0, this.colors.quiet));
+        }
+        if (this.restarts()) {
+            let after: StringView = match (this.config.keeps) {
+                Keeps.All => "Sessions come back with what they showed, each block with a new shell",
+                Keeps.Layout => "Sessions come back empty, each block with a new shell",
+                Keeps.Nothing => "Sessions do not come back, as your configuration has it",
+            };
+            ui.label(
+                after,
+                look(12.0, this.colors.quiet),
+            );
         }
         for (i in 0..2usize) {
             if (choiceRow(mut ui, this.colors, titles[i], titles[i], "", i == this.chosen)) { taken = Some(i); }
@@ -131,6 +149,8 @@ impl App {
             if (answer == 0 && !openOutside(address.view())) { this.say("It cannot be opened"); }
             return;
         }
+        // Its end is seen as any other, but this one is not waited for.
+        if (answer == 0 && this.restarts()) { this.again.restarts = true; }
         if (this.closing.take() is Some(one)) { if (answer == 0) { this.line.ask(one.method.view(), one.params); } }
     }
 

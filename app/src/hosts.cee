@@ -118,8 +118,13 @@ impl App {
             this.say(why.view());
             return;
         }
-        let host = this.hostFor(this.host.view()) ?? { return; };
         this.closeField();
+        this.startForward(ports, back);
+    }
+
+    /// Has a port, as `passageOf` reads it, brought here or there, by a program in a session of its own.
+    fn startForward(borrow mut this, ports: String, back: bool) {
+        let host = this.hostFor(this.host.view()) ?? { return; };
         var command = JsonValue.array();
         for (word in forwardCommand(host, ports.view(), back)[..]) { command.push(JsonValue.string(word.view())); }
         let way: StringView = if (back) "to" else "from";

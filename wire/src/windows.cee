@@ -607,6 +607,16 @@ impl WindowsPty {
         return Some(windowsStatus(truncate<u32>(code)));
     }
 
+    /// Safety: the handle is open. The type is GetProcessId's.
+    fn number(borrow this) -> u32 {
+        let call = kernel("GetProcessId");
+        if (call == 0) { return 0; }
+        unsafe {
+            let ask = call as extern "C" fn(usize) -> u32;
+            return ask(this.process.get().n);
+        }
+    }
+
     /// Safety: the handle is open.
     fn stop(borrow this, force: bool) {
         let console = takeConsole(this.console);
@@ -1027,4 +1037,76 @@ public fn windowsPicture() -> (Vector<u8>, bool) {
         closeIt();
     }
     return (out, isPng);
+}
+
+// ---- what runs, and what it listens on -----------------------------------------------------------------------------
+
+/// All that run, with their names at the same places.
+/// Safety: PROCESSENTRY32W has 568 bytes, which its first four tell; the process is at 8, its parent at 32 and the name, of at
+/// most 260 units with its zero, at 44. The types are those of the functions.
+fn windowsProcesses(names: borrow mut Vector<String>) -> Vector<Kin> {
+    var out = Vector<Kin>.create();
+    let make = kernel("CreateToolhelp32Snapshot");
+    let first = kernel("Process32FirstW");
+    let next = kernel("Process32NextW");
+    if (make == 0 || first == 0 || next == 0) { return out; }
+    var entry = [0u64; 71];
+    entry[0] = 568;
+    unsafe {
+        let take = make as extern "C" fn(u32, u32) -> usize;
+        // TH32CS_SNAPPROCESS
+        let all = take(2, 0);
+        if (all == NONE) { return out; }
+        let begin = first as extern "C" fn(usize, *mut u64) -> i32;
+        let step = next as extern "C" fn(usize, *mut u64) -> i32;
+        let at = borrow mut entry[0] as *mut u64;
+        var more = begin(all, at) != 0;
+        while (more) {
+            let words: Slice<u32> = Slice.fromRaw(at as *u32, 142);
+            let units: Slice<u16> = Slice.fromRaw(at as *u16, 284);
+            var end: usize = 22;
+            while (end < 282 && units[end] != 0) { end += 1; }
+            out.push(Kin { process: words[2], parent: words[8] });
+            names.push(narrow(units[22..end]) ?? String.create());
+            more = step(all, at) != 0;
+        }
+        closeHandle(all);
+    }
+    return out;
+}
+
+/// All that listens. TCP_TABLE_OWNER_PID_LISTENER is 3. A table begins with its count; a row of IPv4 (2) has six words: state,
+/// address, port, two of the other side, and the process; one of IPv6 (23) fourteen: the address in four, the zone, the port, six of
+/// the other side, state and process.
+/// Safety: the system fills no more than the size that it is given, and says so when that is too little. The type is
+/// GetExtendedTcpTable's.
+fn windowsListening() -> Vector<Holding> {
+    var out = Vector<Holding>.create();
+    let ask = loaded("iphlpapi.dll", "GetExtendedTcpTable");
+    if (ask == 0) { return out; }
+    for (family in [2u32, 23u32]) {
+        var table = Vector<u32>.create();
+        for (_ in 0..32768) { table.push(0); }
+        var size: u32 = 131072;
+        unsafe {
+            let fill = ask as extern "C" fn(*mut u32, *mut u32, i32, u32, i32, u32) -> u32;
+            if (fill(borrow mut table[0] as *mut u32, borrow mut size as *mut u32, 0, family, 3, 0) != 0) { continue; }
+        }
+        let long: usize = if (family == 2) 6 else 14;
+        let count = (table[0] as usize).min((table.length - 1) / long);
+        for (i in 0..count) {
+            let row = table[1 + i * long..1 + (i + 1) * long];
+            var address = Vector<u8>.create();
+            let from: usize = if (family == 2) 1 else 0;
+            let words: usize = if (family == 2) 1 else 4;
+            for (w in from..from + words) { for (k in 0..4u32) { address.push(truncate<u8>(row[w] >> (k * 8))); } }
+            // The port has its high byte first.
+            let port = if (family == 2) row[2] else row[5];
+            out.push(Holding {
+                process: row[long - 1],
+                heard: Listening { port: ((port & 0xFF) << 8) | ((port >> 8) & 0xFF), address: addressOf(address[..]) },
+            });
+        }
+    }
+    return out;
 }

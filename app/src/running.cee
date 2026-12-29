@@ -1,0 +1,212 @@
+// What runs: the ports that programs listen on, the programs of a block, the server that is started anew, and what helps to find a
+// fault.
+
+import ceeui;
+import json;
+import rex_config;
+import rex_model;
+import rex_server;
+import rex_wire;
+
+enum Wanting {
+    Nothing,
+    Ports,
+    Programs,
+    Diagnosis,
+}
+
+/// A line of one of the two lists.
+struct RunLine {
+    title: String;
+    beside: String;
+    /// The port, or the process.
+    number: u64;
+    address: String;
+}
+
+struct Running {
+    /// The number of the request that is not answered yet, or 0, and what it is for.
+    asked: u64;
+    wanting: Wanting;
+    known: bool;
+    lines: Vector<RunLine>;
+}
+
+impl Running {
+    fn none() -> Running => Running {
+        asked: 0, wanting: Wanting.Nothing, known: false, lines: Vector<RunLine>.create(),
+    };
+}
+
+/// Where a browser of the computer that listens finds it. One that listens at all addresses is found at the usual one too.
+fn addressToOpen(address: StringView, port: u64) -> String {
+    if (address == "0.0.0.0" || address == "::" || isOnlyHere(address)) {
+        return String.format($"http://localhost:{port}");
+    }
+    if (address.contains(":")) { return String.format($"http://[{address}]:{port}"); }
+    return String.format($"http://{address}:{port}");
+}
+
+/// How a port of another computer comes here: under its own number, if a user may take that one.
+fn passageFor(port: u64) -> String {
+    if (port >= 1024) { return String.format($"{port}"); }
+    let here = port + 8000;
+    return String.format($"{here}:{port}");
+}
+
+impl App {
+    /// Does one of the commands of this file. Whether it is one.
+    fn performRunning(borrow mut this, name: StringView) -> bool {
+        match (name) {
+            "ports" => {
+                this.openField(Asking.Listening);
+                this.want(Wanting.Ports, "port.list", JsonValue.object());
+            }
+            "programs" => {
+                let block = this.focusedBlock();
+                if (block == 0) { return true; }
+                this.openField(Asking.Programs);
+                this.want(Wanting.Programs, "block.programs", blockParams(block));
+            }
+            "diagnosis-copy" => {
+                // Without a server there is still something to tell.
+                if (!this.known) {
+                    this.copyDiagnosis(null);
+                } else {
+                    this.want(Wanting.Diagnosis, "server.status", JsonValue.object());
+                }
+            }
+            "server-restart" => {
+                if (this.onlyWatches) {
+                    this.say("You may only watch here");
+                } else if (!this.known) {
+                    this.say("There is no connection to a server");
+                } else {
+                    this.openField(Asking.Sure);
+                    this.closing = Some(Closing { method: String.from("server.stop"), params: JsonValue.object() });
+                    // Return alone does not end everything.
+                    this.chosen = 1;
+                }
+            }
+            _ => { return false; }
+        }
+        return true;
+    }
+
+    fn want(borrow mut this, wanting: Wanting, method: StringView, params: JsonValue) {
+        this.running = Running.none();
+        this.running.wanting = wanting;
+        this.running.asked = this.line.ask(method, params);
+    }
+
+    fn copyDiagnosis(borrow mut this, status: borrow JsonValue?) {
+        this.copied = Some(diagnosisOf(VERSION, status, this.config));
+        this.say("Copied: versions, settings that you changed, and what is wrong. Nothing private is in it");
+    }
+
+    /// An answer for what this file asks. False when it is for something else.
+    fn takeRunning(borrow mut this, message: borrow JsonValue) -> bool {
+        if (this.running.asked == 0 || numberAt(message, "id") != Some(this.running.asked)) { return false; }
+        this.running.asked = 0;
+        let why = textAt(message, "error");
+        if (why.length > 0) {
+            // One of an older version does not know what is asked.
+            if (this.asking == Asking.Listening || this.asking == Asking.Programs) { this.closeField(); }
+            this.say(String.format($"The server: {why}").view());
+            return true;
+        }
+        let result = message.get("result") ?? { return true; };
+        this.running.known = true;
+        match (this.running.wanting) {
+            Wanting.Diagnosis => { this.copyDiagnosis(Some(result)); }
+            Wanting.Ports => {
+                let all = (result.get("ports") ?? { return true; }).asArray() ?? { return true; };
+                for (i in 0..all.length) {
+                    let port = numberAt(all[i], "port") ?? 0;
+                    let block = numberAt(all[i], "block") ?? 0;
+                    let (program, address) = (textAt(all[i], "name"), textAt(all[i], "address"));
+                    // Another computer chose them.
+                    if (hasControls(program) || hasControls(address)) { continue; }
+                    // Both kinds of address of one port are one line.
+                    var twice = false;
+                    for (k in 0..this.running.lines.length) {
+                        if (this.running.lines[k].number == port) { twice = true; }
+                    }
+                    if (twice) { continue; }
+                    let reach = if (flagAt(all[i], "here")) "" else ", open to others";
+                    this.running.lines.push(RunLine {
+                        title: String.format($"{port}  {program}"),
+                        beside: String.format($"block {block}{reach}"),
+                        number: port,
+                        address: String.from(address),
+                    });
+                }
+            }
+            Wanting.Programs => {
+                let all = (result.get("programs") ?? { return true; }).asArray() ?? { return true; };
+                for (i in 0..all.length) {
+                    let program = textAt(all[i], "name");
+                    if (hasControls(program)) { continue; }
+                    let process = numberAt(all[i], "process") ?? 0;
+                    var beside = String.create();
+                    if ((all[i].get("ports") ?? { continue; }).asArray() is Some(ports)) {
+                        for (p in 0..ports.length) {
+                            let port = numberAt(ports[p], "port") ?? 0;
+                            beside.append(String.format($":{port}  ").view());
+                        }
+                    }
+                    beside.append(String.format($"{process}").view());
+                    this.running.lines.push(RunLine {
+                        title: String.from(program), beside: beside, number: process, address: String.create(),
+                    });
+                }
+            }
+            Wanting.Nothing => {}
+        }
+        return true;
+    }
+
+    /// The list below the field, of what fits to the text that is typed.
+    fn listRunning(borrow mut this, ui: borrow mut Ui, entered: bool) {
+        if (!this.running.known) {
+            ui.label("Asking the server…", look(13.0, this.colors.quiet));
+            return;
+        }
+        let typed = String.from(this.fieldText().trim());
+        var found = Vector<usize>.create();
+        for (i in 0..this.running.lines.length) {
+            if (this.running.lines[i].title.view().indexOfIgnoreAsciiCase(typed.view()).isSome()) { found.push(i); }
+        }
+        let ports = this.asking == Asking.Listening;
+        if (found.length == 0) {
+            let nothing =
+                if (ports) "No program in a block listens on a port" else "Nothing runs, or its system does not tell";
+            ui.label(if (typed.length > 0) "Nothing is called that" else nothing, look(13.0, this.colors.quiet));
+            return;
+        }
+        this.chosen = this.chosen.min(found.length - 1);
+        if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found.length; }
+        if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found.length - 1) % found.length; }
+        var taken: usize? = if (entered) Some(this.chosen) else null;
+        let from = if (this.chosen >= MOST_ROWS) this.chosen + 1 - MOST_ROWS else 0;
+        for (own in from..found.length.min(from + MOST_ROWS)) {
+            let row = String.format($"running-{own}");
+            let one = borrow this.running.lines[found[own]];
+            if (choiceRow(mut ui, this.colors, row.view(), one.title.view(), one.beside.view(), own == this.chosen)) {
+                taken = Some(own);
+            }
+        }
+        let own = found[taken ?? { return; }];
+        let number = this.running.lines[own].number;
+        let address = this.running.lines[own].address.clone();
+        this.closeField();
+        ui.requestFrame();
+        if (!ports) {
+            this.copyText(String.format($"{number}"), "the process");
+        } else if (this.host.length > 0) {
+            this.startForward(passageFor(number), false);
+        } else if (!openOutside(addressToOpen(address.view(), number).view())) {
+            this.say("It cannot be opened");
+        }
+    }
+}

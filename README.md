@@ -29,6 +29,8 @@ Either starts a server when none runs. The command line in short:
     rexcee server log --follow
     rexcee api - < steps.json     # [{"method", "params"}, …]; "$1.block" is what the first one answered
     rexcee float -- htop          # over the others
+    rexcee ports                  # what programs in blocks listen on
+    rexcee programs -b web        # what a block runs
     rexcee do split-right find    # what the window's commands do; do --list has their names
     rexcee ls                     # --json has the answer as JSON; events and api always do
 
@@ -216,6 +218,24 @@ When the server starts again, after `rexcee server stop`, an update or a restart
 names, folders and what the blocks showed, each with a new shell. No program is started again. For this the server keeps what your terminals
 show in a folder beside its socket that you alone may enter; passwords that a program shows are in it too. `keep-sessions = layout` keeps
 the sessions without that, `keep-sessions = nothing` keeps nothing and removes what was kept. `rexcee server stop --forget` ends all for good.
+
+`rexcee server restart`, or "Restart the Server" among the window's commands, starts it anew, as after an update: all programs in blocks end. From
+one of its own blocks it works too, and with `--host` for another computer.
+
+### Ports and programs
+
+"Ports That Programs Listen On" lists those of all blocks: Return opens one in the browser, and one of another computer is brought here first. "Open to others"
+means that other computers may reach it. "Programs in the Block" lists what runs there; Return copies a process's number.
+
+### When something does not work
+
+`rexcee diagnose`, or "Copy What Helps to Find a Fault", tells the versions, which settings are not the usual ones and which lines of the configuration are
+wrong. No name, folder, address, value or command of yours is in it, so that it can go into a report.
+
+### Coding agents
+
+`rexcee guide` prints how an agent runs programs in blocks, reads them and waits for them. `rexcee guide --into ~/.claude/skills` puts it where Claude Code
+looks for such; any other folder of skills will do. It writes nothing but `rexcee/SKILL.md` there.
 
 ### Settings
 

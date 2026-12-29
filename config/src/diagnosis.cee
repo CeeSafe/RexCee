@@ -1,0 +1,82 @@
+// What helps to find out why something does not work, as a text that can be given away: no name, folder, address or command of the
+// user's is in it.
+
+import json;
+import rex_wire;
+
+/// The system's own version, or "" where a file does not tell it.
+fn systemVersion() -> String {
+    let mac = textOf("/System/Library/CoreServices/SystemVersion.plist") ?? String.create();
+    if (mac.view().indexOf("<key>ProductVersion</key>") is Some(at)) {
+        let rest = mac.view()[at..];
+        let from = (rest.indexOf("<string>") ?? { return String.create(); }) + 8;
+        let end = rest.indexOf("</string>") ?? { return String.create(); };
+        return String.from(if (end > from) rest[from..end] else "");
+    }
+    let linux = textOf("/etc/os-release") ?? String.create();
+    for (line in linux.view().split("\n")) {
+        if (line.startsWith("PRETTY_NAME=")) {
+            let named = line[12..].trim();
+            return String.from(if (named.length > 2 && named.startsWith("\"")) named[1..named.length - 1] else named);
+        }
+    }
+    return String.create();
+}
+
+fn numberOf(about: borrow JsonValue, name: StringView) -> u64 => match (about.get(name)) {
+    Some(one) => one.asU64() ?? 0,
+    null => 0,
+};
+
+/// `program` is the version of what asks, `status` the server's answer to `server.status`, if it runs.
+public fn diagnosisOf(program: StringView, status: borrow JsonValue?, config: borrow Config) -> String {
+    var out = String.create();
+    let (system, more) = (systemName(), systemVersion());
+    out.append(String.format($"RexCee      {program}\nSystem      {system} {more}").view().trim());
+    match (status) {
+        Some(one) => {
+            var version = String.create();
+            if (one.get("version") is Some(told)) { version = String.from(told.asStr() ?? ""); }
+            let minutes = numberOf(one, "seconds") / 60;
+            let (sessions, blocks, clients) = (
+                numberOf(one, "sessions"),
+                numberOf(one, "blocks"),
+                numberOf(one, "clients"),
+            );
+            out.append(String.format($"\nServer      {version}, for {minutes} min").view());
+            out.append(
+                String.format($"\nKeeps       {sessions} sessions, {blocks} blocks; {clients} connected").view(),
+            );
+            if (version.view() != program) { out.append("\n            It is of another version: start it anew"); }
+        }
+        null => { out.append("\nServer      does not run"); }
+    }
+    let usual = Config.usual();
+    var others = String.create();
+    for (one in allSettings()) {
+        if (config.valueOf(one.name).view() == usual.valueOf(one.name).view()) { continue; }
+        if (others.length > 0) { others.append(", "); }
+        others.append(one.name);
+    }
+    out.append("\nSettings    ");
+    out.append(if (others.length > 0) others.view() else "all as they come");
+    let (commands, hosts) = (config.commands.length, config.hosts.length);
+    out.append(String.format($"\nOwn         {commands} commands, {hosts} hosts").view());
+    out.append("\nWrong       ");
+    if (config.problems.length == 0) { out.append("nothing in the configuration"); }
+    for (i in 0..config.problems.length) {
+        let line = config.problems[i].line;
+        if (i > 0) { out.append(", "); }
+        out.append(String.format($"line {line}").view());
+    }
+    // Only that they are set: a path has the user's name in it.
+    var set = String.create();
+    for (name in ["REXCEE_CONFIG", "REXCEE_SOCKET", "REXCEE_SSH", "REXCEE_BLOCK"]) {
+        if ((Environment.variable(name) ?? "").length == 0) { continue; }
+        if (set.length > 0) { set.append(", "); }
+        set.append(name);
+    }
+    if (set.length > 0) { out.append(String.format($"\nVariables   {set}").view()); }
+    out.append("\n");
+    return out;
+}

@@ -303,6 +303,7 @@ impl App {
 
     /// Does one of the commands of this file. Whether it is one.
     fn performPlace(borrow mut this, name: StringView) -> bool {
+        if (this.performRunning(name)) { return true; }
         let block = this.focusedBlock();
         match (name) {
             "split-left" => { this.split("left"); }

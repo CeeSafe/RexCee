@@ -660,8 +660,13 @@ impl App {
             Asking.Folder => "Folder for a new window",
             Asking.Path => "Path to write",
             Asking.File => "File of this computer",
+            Asking.Listening =>
+                if (this.host.length > 0) "Port to bring to this computer" else "Port to open in the browser",
+            Asking.Programs => "Program whose number is to be copied",
             Asking.Sure =>
-                if (this.opening.length > 0) "The other computer wants this opened" else "Close it, with its programs?",
+                if (this.opening.length > 0) "The other computer wants this opened"
+                    else if (this.restarts()) "Restart the server? All programs end"
+                    else "Close it, with its programs?",
             _ => "What to do",
         };
         let before = this.fieldLength;
@@ -696,6 +701,8 @@ impl App {
         if (goes) { this.listGoals(mut ui, entered); }
         let paths = this.asking == Asking.Folder || this.asking == Asking.Path || this.asking == Asking.File;
         if (paths) { this.listPaths(mut ui, entered); }
+        let runs = this.asking == Asking.Listening || this.asking == Asking.Programs;
+        if (runs) { this.listRunning(mut ui, entered); }
         let adds = this.asking == Asking.HostName;
         let ports = this.asking == Asking.Ports || this.asking == Asking.PortsBack;
         if (entered && adds) { this.addHost(); }
@@ -708,7 +715,7 @@ impl App {
             this.closeField();
             this.perform(act.view());
             ui.requestFrame();
-        } else if (entered && !goes && !paths && !adds && !ports && !own &&
+        } else if (entered && !goes && !paths && !runs && !adds && !ports && !own &&
             this.asking != Asking.Command && this.asking != Asking.Theme) {
             this.giveName();
             ui.requestFrame();

@@ -125,3 +125,32 @@ fn pixelsBecomeAPng() -> Result<void, TestFailure> {
     all[14] = 24;
     return Check.isTrue(pngOfPixels(all[..50]).isNull(), "one that ends too soon");
 }
+
+@test
+fn programsHaveKinAndPorts() {
+    let all = [
+        Kin { process: 5, parent: 1 },
+        Kin { process: 7, parent: 6 },
+        Kin { process: 6, parent: 5 },
+        Kin { process: 9, parent: 1 },
+        Kin { process: 1, parent: 7 },
+    ];
+    let own = descendants(all[..], 5);
+    assert(own.length == 5);
+    assert(own[0].process == 5 && own[1].process == 6 && own[2].process == 7);
+    assert(descendants(all[..], 4).length == 0);
+    assert(parentIn("12 (a) b) S 7 12 12 0") == Some(7));
+    assert(parentIn("nothing").isNull());
+    let table = """
+          sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+           0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4242 1 0 100 0
+           1: 0100007F:1F91 0100007F:9999 01 00000000:00000000 00:00000000 00000000  1000        0 4243 1 0 100 0
+           2: 00000000000000000000000001000000:0050 00000000000000000000000000000000:0000 0A 0:0 00:0 0  1000 0 77 1
+        """;
+    let found = waitingIn(table);
+    assert(found.length == 2);
+    assert(found[0].socket == 4242 && found[0].heard.port == 8080 && found[0].heard.address.view() == "127.0.0.1");
+    assert(found[1].heard.address.view() == "::1" && isOnlyHere("::1") && !isOnlyHere("0.0.0.0"));
+    let here = programsBelow([truncate<u32>(Process.id())][..]);
+    assert(here.length >= 1 && here[0].name.length > 0);
+}

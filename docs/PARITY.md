@@ -2,7 +2,7 @@
 
 What Rex says that it does and RexCee does not yet, and in which order that is to come. The source is what Rex 1.0.2 tells of itself:
 the help of its commands, and the lists of actions, methods and kinds of blocks that its command line prints. Its window lists 239
-actions, of which about 90 are single settings. RexCee's has 104 commands, 4 more that take a text or a number, and 43 settings; before phase 14 it had 47 commands.
+actions, of which about 90 are single settings. RexCee's has 108 commands, 4 more that take a text or a number, and 43 settings; before phase 14 it had 47 commands.
 
 | Phase | What comes | State |
 |---|---|---|
@@ -23,7 +23,7 @@ A second comparison of Rex's own lists with RexCee found more that was missing:
 | 24 | **Files, pictures, links.** Files dropped on a block and pictures from the clipboard, to other computers too; links that programs open go to where the window is | done; on Linux no pictures, on Windows no `BROWSER` |
 | 25 | **Looks and window.** Padding by direction, colours of the selection's text and of the cursor, bright bold, a cursor that programs leave alone, the sidebar's text size and width, wide tabs, what the window does after the last session, equal splits, themes from files | done; the pace of the cursor, ligatures and space between letters are CeeUI's |
 | 26 | **Floating blocks and keys.** Put floating blocks away, their order; in copy mode a jump to a character and rectangles; commands with arguments on keys; focus around the edges | done |
-| 27 | **Server and diagnosis.** The ports that programs listen on, what a block runs, restart of the server from the window, a report to copy, a guide for coding agents | to do |
+| 27 | **Server and diagnosis.** The ports that programs listen on, what a block runs, restart of the server from the window, a report to copy, a guide for coding agents | done |
 | 28 | **Updates that install themselves** on a Mac | to do |
 
 ## What needs a decision

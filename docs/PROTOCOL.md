@@ -59,6 +59,8 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | block.focus | block; with way, its neighbour there, or the `next` or the one `before` | block |
 | block.float | block, on (else it changes) | |
 | block.away | block, on (else it changes): a floating block is put away, or shown | |
+| block.programs | block | programs: each process, parent, name and ports (port, address, here: only this computer reaches it) |
+| port.list | | ports of all blocks: port, address, here, process, name, block |
 | block.lower | block: a floating one goes under the others | |
 | window.away | window, on (else it changes): all its floating blocks | |
 | block.place | block, x, y, w, h | |

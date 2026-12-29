@@ -1,0 +1,93 @@
+// What blocks run and which ports that listens on, and the server that is started anew.
+
+import json;
+import rex_config;
+import rex_model;
+import rex_server;
+import rex_wire;
+
+/// A name that a program chose, for a terminal: without what would do something there.
+fn harmless(name: StringView) -> String {
+    var out = String.create();
+    for (c in name.chars()) {
+        if (c.value < 0x20 || (c.value >= 0x7F && c.value < 0xA0)) { continue; }
+        out.appendChar(c.value);
+    }
+    return out;
+}
+
+/// The programs below one another, each with the ports it listens on.
+fn printPrograms(told: borrow JsonValue) {
+    let all = (told.get("programs") ?? { return; }).asArray() ?? { return; };
+    var depths = Vector<usize>.create();
+    for (i in 0..all.length) {
+        let parent = numberAt(all[i], "parent") ?? 0;
+        var deep: usize = 0;
+        for (k in 0..i) { if (numberAt(all[k], "process") == Some(parent)) { deep = depths[k] + 1; } }
+        depths.push(deep);
+    }
+    // Each right after the one that started it.
+    printBelow(all[..], depths[..], null);
+}
+
+fn printBelow(all: Slice<JsonValue>, depths: Slice<usize>, parent: u64?) {
+    for (i in 0..all.length) {
+        let here = match (parent) {
+            Some(one) => depths[i] > 0 && numberAt(all[i], "parent") == Some(one),
+            null => depths[i] == 0,
+        };
+        if (!here) { continue; }
+        var line = String.create();
+        for (_ in 0..depths[i]) { line.append("  "); }
+        line.append(harmless(textAt(all[i], "name")).view());
+        if ((all[i].get("ports") ?? { continue; }).asArray() is Some(ports)) {
+            for (p in 0..ports.length) {
+                let port = numberAt(ports[p], "port") ?? 0;
+                line.append(String.format($"  :{port}").view());
+            }
+        }
+        let process = numberAt(all[i], "process") ?? 0;
+        Console.writeLine($"{process:>7}  {line}");
+        printBelow(all, depths, Some(process));
+    }
+}
+
+fn printPorts(told: borrow JsonValue) {
+    let all = (told.get("ports") ?? { return; }).asArray() ?? { return; };
+    for (i in 0..all.length) {
+        let port = numberAt(all[i], "port") ?? 0;
+        let block = String.format("b{}", numberAt(all[i], "block") ?? 0);
+        let address = harmless(textAt(all[i], "address"));
+        let name = harmless(textAt(all[i], "name"));
+        let reach = if (flagAt(all[i], "here")) "" else "  (others can reach it)";
+        Console.writeLine($"{port:>5}  {block:<6} {name:<16} {address}{reach}");
+    }
+}
+
+/// Stops the server and starts it again. From a block it would end this program too, so another does it that belongs to none.
+fn restartServer(host: borrow Host?) -> Result<i32, String> {
+    if (host.isNull() && (Environment.variable("REXCEE_BLOCK") ?? "").length > 0) {
+        let _ = Environment.removeVariable("REXCEE_BLOCK");
+        var words = Vector<StringView>.create();
+        words.push("server");
+        words.push("restart");
+        if (!startAgain(words)) { return Err(text("cannot start what restarts it")); }
+        Console.writeLine("the server starts anew; this block ends");
+        return Ok(0);
+    }
+    // For the one that was started from a block.
+    if (host.isNull()) { becomeServer(); }
+    let first = match (host) { Some(there) => Caller.openAway(there), null => Caller.open(false) };
+    if (first is Ok(running)) {
+        var server = running;
+        server.call("server.stop", JsonValue.object())?;
+        while (server.hear().isOk()) {}
+    } else if (host.isSome()) {
+        return Err(text("the other computer does not answer"));
+    }
+    var again = match (host) { Some(there) => Caller.openAway(there)?, null => Caller.open(true)? };
+    let status = again.call("server.status", JsonValue.object())?;
+    let (version, process) = (textAt(status, "version"), numberAt(status, "process") ?? 0);
+    Console.writeLine($"the server runs anew: version {version}, process {process}");
+    return Ok(0);
+}

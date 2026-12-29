@@ -23,6 +23,22 @@ fn isForWatchers(method: StringView) -> bool {
 /// What a window tells of itself as it goes along. From one that only watches it is passed over without a word.
 fn isPassedOver(method: StringView) -> bool => method == "client.show" || method == "block.size";
 
+fn programTold(one: borrow Program) -> JsonValue {
+    var out = JsonValue.object();
+    out.insert("process", JsonValue.fromU64(one.process as u64));
+    out.insert("parent", JsonValue.fromU64(one.parent as u64));
+    out.insert("name", JsonValue.string(one.name.view()));
+    return out;
+}
+
+fn portTold(one: borrow Listening) -> JsonValue {
+    var out = JsonValue.object();
+    out.insert("port", JsonValue.fromU64(one.port as u64));
+    out.insert("address", JsonValue.string(one.address.view()));
+    out.insert("here", JsonValue.fromBool(isOnlyHere(one.address.view())));
+    return out;
+}
+
 impl Server {
     fn perform(
         borrow mut this,
@@ -45,6 +61,26 @@ impl Server {
                 out.insert("sessions", JsonValue.fromU64(this.state.sessions.length as u64));
                 out.insert("blocks", JsonValue.fromU64(this.state.blocks.length as u64));
                 out.insert("clients", JsonValue.fromU64(this.clients.length as u64));
+                return Answer.Now(out);
+            }
+            "port.list" => {
+                var roots = Vector<u32>.create();
+                for (r in 0..this.runners.length) { roots.push(this.runners[r].pty.process()); }
+                let found = programsBelow(roots[..]);
+                var all = JsonValue.array();
+                for (p in 0..found.length) {
+                    var owner: u64 = 0;
+                    for (r in 0..roots.length) { if (roots[r] == found[p].root) { owner = this.runners[r].block; } }
+                    for (k in 0..found[p].ports.length) {
+                        var one = portTold(found[p].ports[k]);
+                        one.insert("process", JsonValue.fromU64(found[p].process as u64));
+                        one.insert("name", JsonValue.string(found[p].name.view()));
+                        one.insert("block", JsonValue.fromU64(owner));
+                        all.push(one);
+                    }
+                }
+                var out = JsonValue.object();
+                out.insert("ports", all);
                 return Answer.Now(out);
             }
             "config.reload" => {
@@ -485,6 +521,21 @@ impl Server {
                 var shown: u64 = 0;
                 for (c in 0..this.clients.length) { if (this.showsBlock(c, block)) { shown += 1; } }
                 out.insert("shown", JsonValue.fromU64(shown));
+                return Answer.Now(out);
+            }
+            "block.programs" => {
+                let root = this.runners[i].pty.process();
+                let found = programsBelow([root][..]);
+                var all = JsonValue.array();
+                for (p in 0..found.length) {
+                    var one = programTold(found[p]);
+                    var ports = JsonValue.array();
+                    for (k in 0..found[p].ports.length) { ports.push(portTold(found[p].ports[k])); }
+                    one.insert("ports", ports);
+                    all.push(one);
+                }
+                var out = JsonValue.object();
+                out.insert("programs", all);
                 return Answer.Now(out);
             }
             "block.wait" => {

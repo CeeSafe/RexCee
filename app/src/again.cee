@@ -22,10 +22,12 @@ struct Again {
     since: u64;
     /// Whether the connection that is made now is such a try.
     returns: bool;
+    /// The user wants the server started anew, so that its end is no reason to wait.
+    restarts: bool;
 }
 
 impl Again {
-    fn none() -> Again => Again { tries: 0, due: 0, since: 0, returns: false };
+    fn none() -> Again => Again { tries: 0, due: 0, since: 0, returns: false, restarts: false };
 
     fn worked(borrow mut this, now: u64) { this.since = now; }
 
@@ -59,7 +61,10 @@ impl App {
         this.tiles.clear();
         this.keyed = 0;
         this.line.close();
-        if (this.host.length > 0) {
+        if (this.again.restarts) {
+            this.lost = String.from("The server starts anew");
+            this.again.due = now + LOOK_MS;
+        } else if (this.host.length > 0) {
             this.again.lost(now, end.broke && mayPass(end.why.view()));
         } else {
             this.again.due = now + LOOK_MS;
@@ -74,11 +79,12 @@ impl App {
             if (now < this.again.due) {
                 // Each second, for the one that is counted on the screen.
                 ui.requestFrameAfter(truncate<u32>((this.again.due - now).min(1000)) as f64 / 1000.0);
-            } else if (this.host.length == 0 && !serverRuns()) {
+            } else if (this.host.length == 0 && !this.again.restarts && !serverRuns()) {
                 this.again.due = now + LOOK_MS;
                 ui.requestFrameAfter(1.0);
             } else {
                 this.again.due = 0;
+                this.again.restarts = false;
                 this.again.returns = true;
                 this.connect();
                 ui.requestFrame();

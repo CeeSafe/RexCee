@@ -52,6 +52,9 @@ enum Asking {
     Following,
     /// The form for all that can be set.
     Form,
+    /// The ports that programs listen on, and the programs of a block.
+    Listening,
+    Programs,
     /// Whether something is to close.
     Sure,
 }
@@ -75,6 +78,7 @@ struct App {
     deeds: Vector<String>;
     deedsFor: u64;
     paths: Paths;
+    running: Running;
     upload: Upload?;
     /// Files that wait for the one that is on its way, and the block that files were dropped on with the drop's number.
     waiting: Vector<Waiting>;
@@ -198,6 +202,7 @@ impl App {
         deeds: Vector<String>.create(),
         deedsFor: 0,
         paths: Paths.none(),
+        running: Running.none(),
         upload: null,
         waiting: Vector<Waiting>.create(),
         landed: null,
@@ -381,7 +386,7 @@ impl App {
             _ => {}
         }
         this.endOwn(message);
-        if (this.takePaths(message)) { return; }
+        if (this.takePaths(message) || this.takeRunning(message)) { return; }
         let why = textAt(message, "error");
         if (why.length > 0) { this.say(why); }
         if (this.awaited != 0 && numberAt(message, "id") == Some(this.awaited)) {
@@ -499,6 +504,8 @@ impl App {
 
     fn openField(borrow mut this, asking: Asking) {
         this.opening.clear();
+        // What was asked before and left without an answer.
+        this.closing = null;
         if (asking != Asking.Reading) { this.endReading(); }
         this.asking = asking;
         this.fieldLength = 0;
@@ -551,8 +558,8 @@ impl App {
         var all = params;
         all.insert("undo", JsonValue.fromBool(true));
         if (this.config.asksToClose) {
-            this.closing = Some(Closing { method: String.from(method), params: all });
             this.openField(Asking.Sure);
+            this.closing = Some(Closing { method: String.from(method), params: all });
             return;
         }
         this.line.ask(method, all);

@@ -180,6 +180,22 @@ fn commandLine() -> Result<Command, ArgError> {
     inspect.argument(Arg.named("what").help("Its number or name; your block if left out"))?;
     all.subcommand(inspect)?;
 
+    var programs = Command.create("programs", "List the programs that a block runs, with their ports")?;
+    programs.option(target())?;
+    programs.option(jsonOption())?;
+    all.subcommand(programs)?;
+
+    var ports = Command.create("ports", "List the ports that programs in blocks listen on")?;
+    ports.option(jsonOption())?;
+    all.subcommand(ports)?;
+
+    var diagnose = Command.create("diagnose", "Print what helps to find a fault; nothing private is in it")?;
+    all.subcommand(diagnose)?;
+
+    var guide = Command.create("guide", "Print how a coding agent uses RexCee")?;
+    guide.option(named("into", "FOLDER", "Write it there as rexcee/SKILL.md, such as ~/.claude/skills"))?;
+    all.subcommand(guide)?;
+
     var clients = Command.create("clients", "List the windows and programs that are connected")?;
     clients.option(jsonOption())?;
     all.subcommand(clients)?;
@@ -317,9 +333,9 @@ fn commandLine() -> Result<Command, ArgError> {
     completion.argument(Arg.named("shell").required().choices(["zsh", "bash", "fish", "powershell"][..]))?;
     all.subcommand(completion)?;
 
-    var server = Command.create("server", "Run or stop the server, print its log, or have it start at login")?;
+    var server = Command.create("server", "Run, stop or restart the server, print its log, or have it start at login")?;
     server.argument(
-        Arg.named("what").required().choices(["run", "status", "stop", "log", "install", "uninstall"][..]),
+        Arg.named("what").required().choices(["run", "status", "stop", "restart", "log", "install", "uninstall"][..]),
     )?;
     server.option(named("lines", "NUMBER", "How many lines of the log").defaultValue("200"))?;
     server.option(flagOf("forget", "With stop: let no session come back"))?;
@@ -727,6 +743,8 @@ fn isLocal(name: StringView) -> bool {
         "pair",
         "import",
         "updates",
+        "diagnose",
+        "guide",
     ]) { if (one == name) { return true; } }
     return false;
 }
@@ -745,7 +763,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
     let isAway = m.value("host").isSome();
     let whatServer = m.value("what") ?? "";
     let answersAway = match (name) {
-        "server" => whatServer == "status" || whatServer == "stop",
+        "server" => whatServer == "status" || whatServer == "stop" || whatServer == "restart",
         "config" => whatServer == "reload",
         _ => !isLocal(name),
     };
@@ -763,6 +781,24 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             } else {
                 Console.writeLine($"RexCee {VERSION} is the latest");
             }
+            return Ok(0);
+        }
+        "guide" => {
+            if (m.value("into") is Some(folder)) {
+                let path = putGuide(folder)?;
+                Console.writeLine($"written: {path}");
+            } else {
+                Console.writeLine(GUIDE.trim());
+            }
+            return Ok(0);
+        }
+        "diagnose" => {
+            var status: JsonValue? = null;
+            if (Caller.open(false) is Ok(running)) {
+                var server = running;
+                status = server.call("server.status", JsonValue.object()).ok();
+            }
+            Console.write(diagnosisOf(VERSION, borrow status, Config.load()).view());
             return Ok(0);
         }
         "completion" => {
@@ -833,6 +869,13 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             Console.writeLine(if (was) "the server no longer starts at login" else "it did not start at login");
             return Ok(0);
         }
+        if (what == "restart") {
+            if (m.value("host") is Some(named)) {
+                let host = hostNamed(Config.load(), named)?;
+                return restartServer(Some(borrow host));
+            }
+            return restartServer(null);
+        }
         var server = callerFor(m, false)?;
         var params = JsonValue.object();
         params.insert("forget", JsonValue.fromBool(m.flag("forget")));
@@ -843,6 +886,17 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
     }
     var server = callerFor(m, true)?;
     match (name) {
+        "ports" => {
+            let told = server.call("port.list", JsonValue.object())?;
+            if (m.flag("json")) { printJson(told); } else { printPorts(told); }
+            return Ok(0);
+        }
+        "programs" => {
+            let state = server.state()?;
+            let told = server.call("block.programs", blockParams(blockFor(state, m.value("block"))?))?;
+            if (m.flag("json")) { printJson(told); } else { printPrograms(told); }
+            return Ok(0);
+        }
         "cp" => {
             let command = copyWords(Config.load(), m.value("from") ?? "", m.value("to") ?? "")?;
             // One that is waited for has its status to tell what went wrong.

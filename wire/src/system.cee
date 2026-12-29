@@ -90,6 +90,8 @@ extern "C" {
     fn poll(entries: *mut pollfd, count: u32, timeout: i32) -> i32;
     fn proc_name(pid: i32, buffer: *mut void, size: u32) -> i32;
     fn proc_pidinfo(pid: i32, flavor: i32, argument: u64, buffer: *mut void, size: i32) -> i32;
+    fn proc_pidfdinfo(pid: i32, fd: i32, flavor: i32, buffer: *mut void, size: i32) -> i32;
+    fn proc_listpids(kind: u32, argument: u32, buffer: *mut void, size: i32) -> i32;
 }
 
 fn both(a: i32, b: i32) -> i32 => truncate<i32>(truncate<u32>(a) | truncate<u32>(b));
@@ -464,6 +466,13 @@ public struct Pty {
         if (borrow this.windows is Some(one)) { one.stop(force); }
     }
 
+    /// The number of the program that was started, or 0 once it is over.
+    public fn process(borrow this) -> u32 {
+        if (this.over) { return 0; }
+        if (borrow this.unix is Some(one)) { return truncate<u32>(one.process); }
+        return match (borrow this.windows) { Some(one) => one.number(), null => 0 };
+    }
+
     /// The name of the program that has the terminal now, or "", as always on Windows, which does not say.
     public fn frontName(borrow this) -> String =>
         match (borrow this.unix) { Some(one) => one.frontName(), null => String.create() };
@@ -569,22 +578,7 @@ struct UnixPty {
     }
 
     /// The name of the program that has the terminal now, or "".
-    /// Safety: the buffer has the size that is given.
-    fn frontName(borrow this) -> String {
-        let pid = this.front();
-        if (cfg("target.macos")) {
-            var name = [0u8; 256];
-            let n = unsafe { proc_name(pid, borrow mut name[0] as *mut u8 as *mut void, 256) };
-            if (n <= 0) { return String.create(); }
-            return String.from(StringView.fromUtf8(name[..truncate<usize>(n).min(256)]) ?? "");
-        } else {
-            let path = String.format($"/proc/{pid}/comm");
-            let Ok(var file) = File.open(path.view()) else { return String.create(); };
-            var name = [0u8; 64];
-            let Ok(n) = file.read(mut name[..]) else { return String.create(); };
-            return String.from((StringView.fromUtf8(name[..n]) ?? "").trim());
-        }
-    }
+    fn frontName(borrow this) -> String => nameOfProcess(this.front());
 
     /// The folder that program is in, or "".
     /// Safety: the buffer has the size that is given. `struct proc_vnodepathinfo` begins with the folder: 152 bytes of
@@ -606,4 +600,82 @@ struct UnixPty {
             return String.from(StringView.fromUtf8(found.view().bytes()) ?? "");
         }
     }
+}
+
+/// The name of the program with this number, or "".
+/// Safety: the buffer has the size that is given.
+fn nameOfProcess(pid: i32) -> String {
+    if (cfg("target.macos")) {
+        var name = [0u8; 256];
+        let n = unsafe { proc_name(pid, borrow mut name[0] as *mut u8 as *mut void, 256) };
+        if (n <= 0) { return String.create(); }
+        return String.from(StringView.fromUtf8(name[..truncate<usize>(n).min(256)]) ?? "");
+    } else {
+        let path = String.format($"/proc/{pid}/comm");
+        let Ok(var file) = File.open(path.view()) else { return String.create(); };
+        var name = [0u8; 64];
+        let Ok(n) = file.read(mut name[..]) else { return String.create(); };
+        return String.from((StringView.fromUtf8(name[..n]) ?? "").trim());
+    }
+}
+
+// ---- what macOS tells of processes ---------------------------------------------------------------------------------
+
+/// All that run. PROC_ALL_PIDS is 1; PROC_PIDT_SHORTBSDINFO, which any user may ask, is 13, and its 64 bytes begin with the
+/// process and its parent.
+/// Safety: the buffers have the sizes that are given.
+fn macProcesses() -> Vector<Kin> {
+    var out = Vector<Kin>.create();
+    if (cfg("target.macos")) {
+        var pids = Vector<u32>.create();
+        for (_ in 0..16384) { pids.push(0); }
+        let n = unsafe { proc_listpids(1, 0, borrow mut pids[0] as *mut u32 as *mut void, 65536) };
+        if (n <= 0) { return out; }
+        for (i in 0..(truncate<usize>(n) / 4).min(pids.length)) {
+            if (pids[i] == 0) { continue; }
+            var about = [0u32; 16];
+            let at = borrow mut about[0] as *mut u32;
+            if (unsafe { proc_pidinfo(truncate<i32>(pids[i]), 13, 0, at as *mut void, 64) } != 64) { continue; }
+            out.push(Kin { process: about[0], parent: about[1] });
+        }
+    }
+    return out;
+}
+
+/// What these listen on. PROC_PIDLISTFDS is 1, each of its entries a descriptor and its kind, 2 for a socket.
+/// PROC_PIDFDSOCKETINFO is 3: 792 bytes, of which those that are read here were measured with the system's headers.
+/// Safety: the buffers have the sizes that are given.
+fn macListening(own: Slice<Kin>) -> Vector<Holding> {
+    var out = Vector<Holding>.create();
+    if (cfg("target.macos")) {
+        for (p in 0..own.length) {
+            let pid = truncate<i32>(own[p].process);
+            var held = Vector<u32>.create();
+            for (_ in 0..8192) { held.push(0); }
+            let n = unsafe { proc_pidinfo(pid, 1, 0, borrow mut held[0] as *mut u32 as *mut void, 32768) };
+            if (n <= 0) { continue; }
+            for (i in 0..(truncate<usize>(n) / 8).min(4096)) {
+                if (held[i * 2 + 1] != 2) { continue; }
+                var words = [0u64; 99];
+                let at = borrow mut words[0] as *mut u64;
+                if (unsafe { proc_pidfdinfo(
+                    pid,
+                    truncate<i32>(held[i * 2]),
+                    3,
+                    at as *mut void,
+                    792,
+                ) } != 792) { continue; }
+                let bytes: Slice<u8> = unsafe { Slice.fromRaw(at as *u8, 792) };
+                // SOCKINFO_TCP is 2, TSI_S_LISTEN 1; the port has its high byte first.
+                if (bytes[256] != 2 || bytes[344] != 1) { continue; }
+                let port = ((bytes[268] as u32) << 8) | bytes[269] as u32;
+                // An IPv4 address is the last four of the sixteen bytes.
+                let from: usize = if ((bytes[288] & 2) != 0) 312 else 324;
+                out.push(Holding {
+                    process: own[p].process, heard: Listening { port: port, address: addressOf(bytes[from..328]) },
+                });
+            }
+        }
+    }
+    return out;
 }
