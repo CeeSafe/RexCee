@@ -5,6 +5,37 @@
 A terminal multiplexer in pure CeeSafe. A server keeps the shells; a window and a command line show and steer them, and may
 come and go. It is modelled on the behaviour of the Rex app, without any of its code (docs/SPEC.md).
 
+## Install
+
+On macOS and Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/CeeSafe/RexCee/main/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/CeeSafe/RexCee/main/install.ps1 | iex
+```
+
+The same line again updates it. The script fetches the latest [release](https://github.com/CeeSafe/RexCee/releases) for your computer, compares it
+with the release's SHA-256 and installs it for you alone; it never asks for a password. A RexCee that runs goes on until you restart it.
+
+| System | What it runs on | Where it goes |
+|---|---|---|
+| macOS | 12 or later, with Apple's processor; signed, and notarized by Apple | `RexCee.app` in Applications, `rexcee` in `~/.local/bin` |
+| Linux | x64 and arm64 with glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36); the window needs X11 | `rexcee` and `rexcee_app` in `~/.local/bin`, and the desktop's programs |
+| Windows | 64-bit Windows 10 or 11 | `%LOCALAPPDATA%\Programs\RexCee`, the Start menu and your Path |
+
+`REXCEE_VERSION=1.5.0` before `sh` takes that version, `REXCEE_INSTALL=FOLDER` another folder; in PowerShell they are `$env:REXCEE_VERSION` and
+`$env:REXCEE_INSTALL`. The files are on the page of releases too, to fetch by hand.
+
+To remove it: on a Mac, `rexcee server uninstall` and `rexcee server stop`, then move the app to the Trash and delete `~/.local/bin/rexcee`; on Linux, the
+same two and `rexcee desktop uninstall`, then delete `rexcee` and `rexcee_app` in `~/.local/bin`; on Windows, in Settings → Apps. Your configuration stays.
+
+## Build and use
+
     cd cli && ceesafec build      # out/rexcee
     cd app && ceesafec build      # out/rexcee_app
 
@@ -39,9 +70,7 @@ What is closed in the window comes back with Undo Close for 15 seconds (`undo-ti
 `eval "$(rexcee marks zsh)"` in `~/.zshrc`, the same for bash, and `rexcee marks powershell | Out-String | Invoke-Expression` in
 PowerShell's profile.
 
-On Linux the two programs are all there is; the window needs X11. From a Mac they are built with zig as the C compiler: a script that runs
-`zig cc -target x86_64-linux-gnu.2.36 "$@"`, given as `--cc` to `ceesafec build --target linux --arch x86_64`, or for ARM
-`aarch64-linux-gnu.2.36` and `--arch arm64`.
+On Linux the two programs are all there is; the window needs X11. `deploy/linux/package.sh` builds them from a Mac, with zig as the C compiler.
 
 For 64-bit Windows 10 or 11, from a Mac with [zig](https://ziglang.org) as its C compiler, `cd pack && ceesafec build && out/rexcee_pack windows`
 makes `pack/out/windows/RexCee-Setup.exe`. It installs RexCee for the user alone, without an administrator: the window in the Start menu,

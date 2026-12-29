@@ -7,8 +7,22 @@ one file each, in `deploy/out`, which is not committed.
 |---|---|---|
 | `macos` | `RexCee-VERSION-macos-ARCH.dmg`, signed with a Developer ID and notarized by Apple | `macos/release.sh` |
 | `windows` | `RexCee-VERSION-windows-x64.msix`, for the Microsoft Store, which signs it | `windows/package.sh` |
+| `linux` | `RexCee-VERSION-linux-x64.tar.gz` and `-arm64`, with the two programs | `linux/package.sh` |
 
 No key, certificate or name of an account belongs in this folder: the scripts take them from the computer that they run on.
+
+## A release
+
+`install.sh` and `install.ps1` in the repository's first folder are what people install RexCee with. They fetch from the latest release and go
+by its `SHA256SUMS`, so **every release needs all of these**, or the line in the README fails for someone:
+
+    deploy/macos/release.sh; deploy/linux/package.sh                       # the image and the two archives
+    cp pack/out/windows/RexCee-Setup.exe deploy/out/RexCee-Setup-VERSION.exe    # after `out/rexcee_pack windows` in pack
+    deploy/sums.sh VERSION                                                 # SHA256SUMS; prints the files to give to `gh release create`
+    deploy/tests/install.sh FOLDER                                         # on a Mac and on Linux, with those files in FOLDER
+    powershell -File deploy\tests\install.ps1 install.ps1 FOLDER             # on a Windows without RexCee; it removes it again
+
+The Mac's image has its own `.sha256` beside it as before.
 
 ## macOS
 
@@ -27,6 +41,12 @@ The version is the one in `app/ceesafe.toml`. Two things are sent to Apple, the 
 that is offline. When Apple refuses one, its reasons are printed.
 
 A release that GitHub has as a "pre-release" is told only to those with `update-channel = preview`. Once the mark is taken away, all hear of it.
+
+## Linux
+
+    deploy/linux/package.sh            # both; or name x64 or arm64
+
+It needs zig, on any computer. The programs run with glibc 2.35 and later.
 
 ## Windows
 

@@ -102,7 +102,7 @@ AppleScript and Shortcuts need more Objective-C classes than Finder's service, w
 - RexCee.app was tried on a real screen by a script: the global key, typing, menus, closing, reopening, addresses. Nobody has worked
   in it for a day yet, on Windows only its start and its first terminal were seen on a real screen, and on Linux it had
   an X server without a screen.
-- On Linux the window needs X11 (`libX11`); under Wayland it should come by way of XWayland, which was not tried. There is no package;
+- On Linux the window needs X11 (`libX11`); under Wayland it should come by way of XWayland, which was not tried. `install.sh` puts it in place; there is no package for apt or dnf;
   `rexcee desktop install` makes the entry among the desktop's programs, which was tried with GNOME's `gio` and no whole desktop.
 - Where systemd is set to end what a login started (`KillUserProcesses=yes`), a server started over ssh ends with it. Ubuntu is not.
 
