@@ -68,7 +68,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 43;
+public const SETTINGS: usize = 44;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -115,6 +115,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("ssh-agent-for", "Computers That May Use Your SSH Agent", SettingKind.Text),
     setting("tray", "Icon in the Tray or Menu Bar", SettingKind.Switch),
     setting("look-for-updates", "Look for a New Version Once a Day", SettingKind.Switch),
+    setting("install-updates", "Install New Versions by Itself", SettingKind.Switch),
     setting("session-folder", "Folder of New Sessions", SettingKind.Text),
     setting("shell", "Shell", SettingKind.Text),
 ];
@@ -192,6 +193,7 @@ impl Config {
         "connect-hosts" => wordOf(this.connectsHosts),
         "links-to-window" => wordOf(this.linksToWindow),
         "look-for-updates" => wordOf(this.looksForUpdates),
+        "install-updates" => wordOf(this.installsUpdates),
         "ssh-agent-for" => this.agentFor.clone(),
         "tray" => wordOf(this.tray),
         "session-folder" => this.sessionFolder.clone(),
@@ -284,6 +286,7 @@ impl Config {
             "connect-hosts" => { this.connectsHosts = on; }
             "links-to-window" => { this.linksToWindow = on; }
             "look-for-updates" => { this.looksForUpdates = on; }
+            "install-updates" => { this.installsUpdates = on; }
             "ssh-agent-for" => { this.agentFor = String.from(value); }
             "tray" => { this.tray = on; }
             "session-folder" => {

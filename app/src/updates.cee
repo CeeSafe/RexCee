@@ -1,4 +1,4 @@
-// A newer RexCee: the user is told, and shown its page. Nothing is installed.
+// A newer RexCee: the user is told, and shown its page. On a Mac it can be installed, by the user's word or by the setting for it.
 
 import json;
 import rex_config;
@@ -12,11 +12,19 @@ const LOOK_EVERY_MS: u64 = 24 * 60 * 60 * 1000;
 struct Answered {
     /// The version, or why there is none.
     found: Result<String, String>?;
+    /// What came of fetching it, or of putting it in place.
+    done: Result<String, String>?;
 }
 
 struct Updates {
     shared: Arc<Mutex<Answered>>;
     asks: bool;
+    /// It is fetched now, and whether it is to be put in place at once.
+    fetches: bool;
+    places: bool;
+    /// The version that was fetched and waits, or that was put in place; "" for none.
+    waits: String;
+    placed: String;
     /// The user asked, and is answered also when there is nothing new.
     wanted: bool;
     due: u64;
@@ -27,13 +35,64 @@ struct Updates {
 impl Updates {
     fn none() -> Updates => Updates {
         shared: Arc<Mutex<Answered>>.create(
-            Mutex<Answered>.create(Answered { found: null }),
-        ), asks: false, wanted: false,
+            Mutex<Answered>.create(Answered { found: null, done: null }),
+        ), asks: false, fetches: false, places: false, waits: String.create(), placed: String.create(), wanted: false,
         due: Timer.now() + FIRST_LOOK_MS, newer: String.create(),
     };
 }
 
+/// What waits for an answer when the new version is asked about: no method of the server.
+const INSTALL: StringView<static> = "install";
+
 impl App {
+    fn sayPlaced(borrow mut this) {
+        let version = this.updates.placed.clone();
+        this.say(String.format($"RexCee {version} is installed: restart the server and open this window anew").view());
+    }
+
+    /// Fetches the new version, and puts it in place if that is wanted now, both on a thread.
+    fn fetchNewer(borrow mut this, places: bool) {
+        if (this.updates.fetches) { return; }
+        let waker = this.waker ?? { return; };
+        let shared = this.updates.shared.clone();
+        let version = this.updates.newer.clone();
+        this.updates.places = places;
+        this.updates.fetches = Thread.service("rexcee-fetch", move () => {
+            var made = fetchUpdate(version.view(), "");
+            if (places && made.isOk()) { made = placeUpdate(); }
+            {
+                var guard = shared.get().lock();
+                guard.data().done = Some(made);
+            }
+            waker.wake();
+        }).isOk();
+        if (places) { this.say(if (this.updates.fetches) "Fetching the new version…" else "It cannot be fetched"); }
+    }
+
+    fn hearFetched(borrow mut this) {
+        if (!this.updates.fetches) { return; }
+        var made: Result<String, String>? = null;
+        {
+            let shared = this.updates.shared.clone();
+            var guard = shared.get().lock();
+            made = guard.data().done.take();
+        }
+        let answer = made ?? { return; };
+        this.updates.fetches = false;
+        match (answer) {
+            Ok(version) => {
+                if (this.updates.places) {
+                    this.updates.placed = version;
+                    this.sayPlaced();
+                } else {
+                    this.say(String.format($"RexCee {version} takes this one's place when no server runs").view());
+                    this.updates.waits = version;
+                }
+            }
+            Err(why) => { this.say(String.format($"The new version: {why}").view()); }
+        }
+    }
+
     /// `updates`: shows the newer version's page, or looks for one.
     fn lookForUpdate(borrow mut this) {
         // The Store has its own.
@@ -41,7 +100,20 @@ impl App {
             this.say("Microsoft's Store keeps this RexCee up to date");
             return;
         }
+        if (this.updates.placed.length > 0) {
+            this.sayPlaced();
+            return;
+        }
         if (this.updates.newer.length > 0) {
+            if (this.updates.fetches) {
+                this.say("The new version is being fetched");
+                return;
+            }
+            if (canInstall()) {
+                this.openField(Asking.Sure);
+                this.closing = Some(Closing { method: String.from(INSTALL), params: JsonValue.object() });
+                return;
+            }
             if (!openOutside(RELEASES)) { this.say(RELEASES); }
             return;
         }
@@ -67,7 +139,9 @@ impl App {
     /// In each frame: takes the answer, and asks once a day when the configuration wants that.
     fn hearUpdate(borrow mut this) {
         let now = Timer.now();
-        if (this.config.looksForUpdates && !this.isQuick && !isPackaged() && now >= this.updates.due) {
+        this.hearFetched();
+        let looks = this.config.looksForUpdates || (this.config.installsUpdates && systemName() == "mac");
+        if (looks && !this.isQuick && !isPackaged() && now >= this.updates.due) {
             this.updates.due = now + LOOK_EVERY_MS;
             this.askForUpdate();
         }
@@ -85,7 +159,10 @@ impl App {
             Ok(version) => {
                 if (isNewer(version.view(), VERSION)) {
                     this.say(String.format($"RexCee {version} is there").view());
+                    let has =
+                        this.updates.waits.view() == version.view() || this.updates.placed.view() == version.view();
                     this.updates.newer = version;
+                    if (!has && this.config.installsUpdates && canInstall()) { this.fetchNewer(false); }
                 } else if (wanted) {
                     this.say(String.format($"RexCee {VERSION} is the latest").view());
                 }

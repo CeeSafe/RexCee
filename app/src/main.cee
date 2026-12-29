@@ -1,5 +1,6 @@
 // RexCee: the window. It shows what the server keeps, and starts that when there is none.
 
+import rex_config;
 import rex_server;
 import rex_wire;
 
@@ -7,6 +8,7 @@ fn main() -> i32 {
     ignoreBrokenPipes();
     // The app is its own server too: another process of the same program.
     if (Process.argument(1) == Some("--server")) {
+        if (Config.load().installsUpdates) { becomeUpdate(); }
         return match (serve()) {
             Ok() => 0,
             Err(why) => {
@@ -25,5 +27,6 @@ fn main() -> i32 {
             }
         }
     }
+    if (Config.load().installsUpdates) { becomeUpdate(); }
     return runWindows();
 }

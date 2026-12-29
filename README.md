@@ -173,7 +173,12 @@ It takes the font, sizes, colours, the cursor, the shell and how the mouse and t
 Linux, and your part of the registry on Windows. On Linux `loginctl enable-linger` has it run from the computer's start on.
 
 "Look for a New Version" in the window, or `rexcee updates`, asks GitHub for the latest version. With `look-for-updates = on` the window does it once a day. It is off
-unless you want it, tells you and opens the page, and installs nothing. The Store's RexCee is kept up to date by the Store.
+unless you want it, tells you and installs nothing. The Store's RexCee is kept up to date by the Store.
+
+On a Mac, "New Version" then asks whether to install it, and so does `rexcee updates --install` without asking. With `install-updates = on` the window looks
+once a day and fetches it by itself; it takes RexCee.app's place the next time that a server or a window starts while no server runs, so that no program ends for
+it. It is off unless you want it. A new version is taken only if Apple notarized it and it has the same makers' signature as the one that you have; an older one
+never is. `rexcee server restart` has a running server be the new one.
 
 On a Mac, Finder's menu for a folder has "New RexCee Window Here" under Services, once RexCee.app is in Applications.
 

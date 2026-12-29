@@ -154,3 +154,14 @@ fn programsHaveKinAndPorts() {
     let here = programsBelow([truncate<u32>(Process.id())][..]);
     assert(here.length >= 1 && here[0].name.length > 0);
 }
+
+@test
+fn updatesAreFromTheSameMakers() {
+    assert(appAround("/Applications/RexCee.app/Contents/MacOS/rexcee") == Some(String.from("/Applications/RexCee.app")));
+    assert(appAround("/usr/local/bin/rexcee").isNull());
+    let signed = "designated => identifier \"some.app\" and anchor apple generic and certificate leaf[subject.OU] = ABC";
+    assert((makersIn(signed) ?? String.create()).view() == "anchor apple generic and certificate leaf[subject.OU] = ABC");
+    // Built at home, or by anybody whom Apple knows.
+    assert(makersIn("designated => cdhash H\"00\"").isNull());
+    assert(makersIn("designated => identifier \"some.app\" and anchor apple generic").isNull());
+}

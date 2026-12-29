@@ -665,6 +665,7 @@ impl App {
             Asking.Programs => "Program whose number is to be copied",
             Asking.Sure =>
                 if (this.opening.length > 0) "The other computer wants this opened"
+                    else if (this.installs()) "Install the new version?"
                     else if (this.restarts()) "Restart the server? All programs end"
                     else "Close it, with its programs?",
             _ => "What to do",

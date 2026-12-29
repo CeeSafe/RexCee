@@ -1,0 +1,237 @@
+// A newer RexCee.app in the place of this one, on a Mac. It is fetched from GitHub's page of releases by the system's own curl, and taken
+// only if Apple notarized it and whoever signed this one signed it too. That is looked at before its image is opened, again on
+// the app itself, and again before it takes its place, which may be days later.
+
+/// Beside the app, so that a rename puts it in place. Nobody else can write in it.
+const STAGE: StringView<static> = ".RexCee-update";
+/// The file in it with the version that waits; it is written last.
+const READY: StringView<static> = "ready";
+const MOST_BYTES: StringView<static> = "200000000";
+/// A folder without that file is one that somebody gave up, once it is this old.
+const GIVEN_UP_SECONDS: u64 = 1800;
+
+/// What a program of the system says, by its whole path; null when it fails.
+fn saidBy(program: StringView, words: Slice<StringView>) -> String? {
+    var all = Vector<StringView>.create();
+    for (word in words) { all.push(word); }
+    let done = Process.capture(program, all, null).ok() ?? { return null; };
+    if (done.status != 0) { return null; }
+    return Some(String.from(StringView.fromUtf8(done.stdout[..]) ?? ""));
+}
+
+/// The app that a program is in, by the program's path.
+public fn appAround(program: StringView) -> String? {
+    let at = program.lastIndexOf(".app/Contents/MacOS/") ?? { return null; };
+    return Some(String.from(program[..at + 4]));
+}
+
+/// The RexCee.app that this program is of.
+fn installedApp() -> Result<String, String> {
+    let none = "only RexCee.app on a Mac installs new versions: take the new one from its page";
+    if (!onMac()) { return Err(String.from(none)); }
+    let own = Process.executable().ok() ?? { return Err(String.from(none)); };
+    var program = own.clone();
+    // A link to it, such as one in /usr/local/bin.
+    if (File.readSymbolicLink(own.view()) is Ok(to)) {
+        let led = StringView.fromUtf8(to.view().bytes()) ?? "";
+        if (led.startsWith("/")) { program = String.from(led); }
+    }
+    let app = appAround(program.view()) ?? { return Err(String.from(none)); };
+    // Where macOS runs what was not moved out of its download yet: a copy that nobody can write to.
+    if (app.view().contains("/AppTranslocation/")) {
+        return Err(String.from("move RexCee into Applications first, and open it there"));
+    }
+    return Ok(app);
+}
+
+/// Whether this RexCee can be replaced by a newer one.
+public fn canInstall() -> bool => installedApp().isOk();
+
+fn folderAbove(path: StringView) -> StringView => path[..path.lastIndexOf("/") ?? 0];
+
+fn stageOf(app: StringView) -> String => String.format("{}/{}", folderAbove(app), STAGE);
+
+/// The version that an app has; "" when it does not tell.
+fn versionOfApp(app: StringView) -> String {
+    let file = String.format($"{app}/Contents/Info.plist");
+    let said = saidBy("/usr/bin/plutil", ["-extract", "CFBundleShortVersionString", "raw", file.view()][..]);
+    return String.from((said ?? String.create()).view().trim());
+}
+
+/// What macOS itself asks of a newer version of a program, without its name: the makers' certificate and Apple's above it. Null for one
+/// that has no such, as when it was built at home.
+public fn makersIn(requirement: StringView) -> String? {
+    for (line in requirement.split("\n")) {
+        if (!line.startsWith("designated => identifier ")) { continue; }
+        let rest = line[25..];
+        let at = rest.indexOf(" and ") ?? { return null; };
+        let makers = rest[at + 5..].trim();
+        if (!makers.startsWith("anchor apple generic and ") || !makers.contains("certificate leaf[subject.OU] = ")) {
+            return null;
+        }
+        return Some(String.from(makers));
+    }
+    return null;
+}
+
+fn makersOf(app: StringView) -> Result<String, String> {
+    let said = saidBy("/usr/bin/codesign", ["-d", "-r-", app][..]) ?? String.create();
+    return Ok(makersIn(said.view()) ?? {
+        return Err(
+            String.from(
+                "this RexCee has no signature of its makers to compare a new one with: take that from its page",
+            ),
+        );
+    });
+}
+
+fn isSignedBy(path: StringView, requirement: StringView) -> bool {
+    let wanted = String.format($"-R={requirement}");
+    return saidBy("/usr/bin/codesign", ["--verify", "--strict", "--deep", wanted.view(), path][..]).isSome();
+}
+
+/// Null when this app may take the installed one's place, else why not.
+fn whyNot(new: StringView, installed: StringView, makers: StringView) -> String? {
+    let requirement = String.format($"identifier \"io.github.ceesafe.rexcee\" and notarized and {makers}");
+    if (!isSignedBy(new, requirement.view())) {
+        return Some(String.from("it is not signed by RexCee's makers and notarized by Apple: it was not installed"));
+    }
+    let (its, own) = (versionOfApp(new), versionOfApp(installed));
+    if (!isNewer(its.view(), own.view())) { return Some(String.format($"{its} is not newer than {own}")); }
+    return null;
+}
+
+/// Removes our folder with all that is in it.
+fn clearStage(stage: StringView) {
+    if (!stage.endsWith(STAGE)) { return; }
+    let image = String.format($"{stage}/image");
+    let _ = saidBy("/usr/bin/hdiutil", ["detach", "-quiet", "-force", image.view()][..]);
+    let _ = saidBy("/bin/rm", ["-rf", stage][..]);
+}
+
+/// The version that was fetched and waits, if there is one.
+fn fetchedIn(stage: StringView) -> String? {
+    var file = File.openRegular(String.format($"{stage}/{READY}").view()).ok() ?? { return null; };
+    var room = [0u8; 64];
+    let n = file.read(mut room[..]).ok() ?? { return null; };
+    let version = (StringView.fromUtf8(room[..n]) ?? "").trim();
+    return if (versionNumbers(version).isSome()) Some(String.from(version)) else null;
+}
+
+/// Fetches a version, or takes the image `from`, and has it wait beside the app. The version that waits. It takes as long as the
+/// network does: not for a window's thread.
+public fn fetchUpdate(version: StringView, from: StringView) -> Result<String, String> {
+    let app = installedApp()?;
+    let makers = makersOf(app.view())?;
+    let stage = stageOf(app.view());
+    if (fetchedIn(stage.view()) is Some(there)) {
+        if (from.length == 0 && there.view() == version) { return Ok(there); }
+        clearStage(stage.view());
+    }
+    if (Directory.createWith(stage.view(), 0o700).isErr()) {
+        let kind = File.kind(stage.view()).ok() ?? null;
+        if (kind.isNull()) {
+            let folder = folderAbove(app.view());
+            return Err(String.format($"nothing can be written in {folder}"));
+        }
+        if (ageOf(stage.view()) < GIVEN_UP_SECONDS) {
+            return Err(String.from("a new version is being fetched already"));
+        }
+        clearStage(stage.view());
+        if (Directory.createWith(stage.view(), 0o700).isErr()) { return Err(String.format($"{stage} is in the way")); }
+    }
+    let made = fillStage(stage.view(), app.view(), makers.view(), version, from);
+    if (made.isErr()) { clearStage(stage.view()); }
+    return made;
+}
+
+/// How many seconds ago a folder was changed last.
+fn ageOf(path: StringView) -> u64 {
+    let said = saidBy("/usr/bin/stat", ["-f", "%m", path][..]) ?? { return 0; };
+    let now = (saidBy("/bin/date", ["+%s"][..]) ?? { return 0; }).view().trim().parseInt<u64>() ?? 0;
+    let then = said.view().trim().parseInt<u64>() ?? now;
+    return if (now > then) now - then else 0;
+}
+
+fn fillStage(
+    stage: StringView,
+    app: StringView,
+    makers: StringView,
+    version: StringView,
+    from: StringView,
+) -> Result<String, String> {
+    var image = String.from(from);
+    if (from.length == 0) {
+        if (versionNumbers(version).isNull()) { return Err(String.from("that is no version")); }
+        image = String.format($"{stage}/new.dmg");
+        let told = saidBy("/usr/bin/uname", ["-m"][..]) ?? String.create();
+        let kind = told.view().trim();
+        let address = String.format(
+            $"https://github.com/CeeSafe/RexCee/releases/download/v{version}/RexCee-{version}-macos-{kind}.dmg",
+        );
+        // Not the user's own settings for curl, and no address but one of https, wherever GitHub leads.
+        if (saidBy("/usr/bin/curl", [
+            "-q", "-sS", "-f", "-L", "--proto", "=https", "--proto-redir", "=https", "--max-filesize", MOST_BYTES, "-m", "900",
+            "-o", image.view(), address.view(),
+        ][..]).isNull()) { return Err(String.from("the new version cannot be fetched")); }
+    }
+    // Before the system reads a file system out of it.
+    if (!isSignedBy(image.view(), String.format($"notarized and {makers}").view())) {
+        return Err(
+            String.from("what was fetched is not signed by RexCee's makers and notarized by Apple: it was not opened"),
+        );
+    }
+    let place = String.format($"{stage}/image");
+    if (Directory.create(place.view()).isErr() || saidBy("/usr/bin/hdiutil", [
+        "attach", "-quiet", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", place.view(), image.view(),
+    ][..]).isNull()) { return Err(String.from("the new version's image cannot be opened")); }
+    let new = String.format($"{stage}/RexCee.app");
+    let copied = saidBy("/usr/bin/ditto", [String.format($"{place}/RexCee.app").view(), new.view()][..]).isSome();
+    let _ = saidBy("/usr/bin/hdiutil", ["detach", "-quiet", "-force", place.view()][..]);
+    if (!copied) { return Err(String.from("the new version cannot be copied")); }
+    if (from.length == 0) { let _ = File.remove(image.view()); }
+    if (whyNot(new.view(), app, makers) is Some(why)) { return Err(why); }
+    let its = versionOfApp(new.view());
+    if (from.length == 0 && its.view() != version) {
+        return Err(String.format($"it says that it is {its}, not {version}"));
+    }
+    var file = File.create(String.format($"{stage}/{READY}").view()).ok() ?? {
+        return Err(String.format($"nothing can be written in {stage}"));
+    };
+    if (file.write(its.view().bytes()).isErr()) { return Err(String.format($"nothing can be written in {stage}")); }
+    return Ok(its);
+}
+
+/// Puts the version that waits in the installed one's place. What runs goes on as it is; what is started from now on is the new one.
+public fn placeUpdate() -> Result<String, String> {
+    let app = installedApp()?;
+    let stage = stageOf(app.view());
+    let version = fetchedIn(stage.view()) ?? { return Err(String.from("no new version waits")); };
+    let makers = makersOf(app.view())?;
+    let new = String.format($"{stage}/RexCee.app");
+    if (whyNot(new.view(), app.view(), makers.view()) is Some(why)) {
+        clearStage(stage.view());
+        return Err(why);
+    }
+    let old = String.format($"{stage}/old.app");
+    if (File.rename(app.view(), old.view()).isErr()) {
+        return Err(String.format($"macOS does not let {app} be replaced from here"));
+    }
+    if (File.rename(new.view(), app.view()).isErr()) {
+        let back = File.rename(old.view(), app.view()).isOk();
+        if (back) { clearStage(stage.view()); }
+        return Err(if (back) String.from("the new version cannot be put in place; the old one is back")
+            else String.format($"the new version cannot be put in place. The old one is {old}: move it back"));
+    }
+    clearStage(stage.view());
+    return Ok(version);
+}
+
+/// For a program that is about to serve, or a window without a server: nothing is in use then, so that a version that waits takes its
+/// place, and this program goes on as the new one. Returns when there is none.
+public fn becomeUpdate() {
+    if (!onMac()) { return; }
+    let app = installedApp().ok() ?? { return; };
+    if (fetchedIn(stageOf(app.view()).view()).isNull() || serverRuns()) { return; }
+    if (placeUpdate().isOk()) { startOver(); }
+}

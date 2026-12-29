@@ -47,8 +47,8 @@ github.com/CeeSafe.
 | 25 | More settings for looks and windows, themes of the user's own | done |
 | 26 | Floating blocks that are put away, commands with words, more of the copy mode | done |
 | 27 | Ports and programs of blocks, the server started anew, a diagnosis, a guide for coding agents | done |
+| 28 | A new version takes the old one's place on a Mac, if its makers and Apple signed it | done |
 
-What follows is in docs/PARITY.md, phase 28.
 
 AppleScript and Shortcuts need more Objective-C classes than Finder's service, which is made as the program runs. The same holds for a GPU renderer: CeeUI's own is used.
 
@@ -79,7 +79,7 @@ AppleScript and Shortcuts need more Objective-C classes than Finder's service, w
   never tried there. A device that is removed keeps the connection that it has.
 - RexCee.app is signed for the Mac it was made on. For others it needs a Developer ID (`rexcee_pack --identity`) and Apple's
   notaries: `deploy/macos/release.sh` does that. Apple accepted 0.3.1; nobody opened it on another Mac yet. It is for Apple silicon
-  alone. It tells of a newer version, and does not install it.
+  alone. It tells of a newer version, and installs it on a Mac only.
 - The quick terminal's key is macOS's only; elsewhere the command `quick` shows it. It appears at once and does not slide, always at
   the top, 45 % of the screen high. The key is taken by its place on an American keyboard.
 - `rexcee server install` was tried up to what it writes, not with a login.
@@ -122,4 +122,5 @@ AppleScript and Shortcuts need more Objective-C classes than Finder's service, w
 | `app/tests/form.sh`, on macOS | the form for the settings, by clicks and typing, and what the file has then |
 | `app/tests/floats.sh`, on macOS | floating blocks that are put away, keys with words, focus around the edges |
 | `app/tests/runs.sh`, on macOS | ports and programs of blocks, the server started anew, the diagnosis, the guide for agents |
+| `deploy/macos/updates.sh IMAGE`, on macOS | that RexCee.app replaces itself by a newer one that is signed and notarized, and by nothing else |
 | `app/tests/linux.sh FOLDER`, on Linux | the window with real keys and clicks, on a display that nobody sees |

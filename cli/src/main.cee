@@ -352,6 +352,8 @@ fn commandLine() -> Result<Command, ArgError> {
     all.subcommand(taking)?;
 
     var updates = Command.create("updates", "Ask GitHub whether there is a newer RexCee")?;
+    updates.option(flagOf("install", "On a Mac: put it in the place of this one"))?;
+    updates.option(named("from", "FILE", "With --install: a disk image of RexCee that you have already"))?;
     all.subcommand(updates)?;
 
     var hosts = Command.create("hosts", "List the other computers of the configuration")?;
@@ -749,6 +751,25 @@ fn isLocal(name: StringView) -> bool {
     return false;
 }
 
+/// Fetches the latest version, or takes a file, and puts it in this one's place.
+fn installUpdate(from: StringView) -> Result<i32, String> {
+    var version = String.create();
+    if (from.length == 0) {
+        version = latestVersion()?;
+        if (!isNewer(version.view(), VERSION)) {
+            Console.writeLine($"RexCee {VERSION} is the latest");
+            return Ok(0);
+        }
+        Console.writeLine($"fetching RexCee {version}");
+    }
+    let _ = fetchUpdate(version.view(), from)?;
+    let new = placeUpdate()?;
+    Console.writeLine(
+        $"RexCee {new} is installed. `rexcee server restart` has the server be it; open the window anew too",
+    );
+    return Ok(0);
+}
+
 fn callerFor(m: borrow Matches, starts: bool) -> Result<Caller, String> {
     let name = m.value("host") ?? { return Caller.open(starts); };
     let host = hostNamed(Config.load(), name)?;
@@ -775,6 +796,8 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
     match (name) {
         "import" => { return importFrom(m); }
         "updates" => {
+            if (m.flag("install")) { return installUpdate(m.value("from") ?? ""); }
+            if (m.value("from").isSome()) { return Err(text("--from goes with --install")); }
             let latest = latestVersion()?;
             if (isNewer(latest.view(), VERSION)) {
                 Console.writeLine($"RexCee {latest} is there, this is {VERSION}: {RELEASES}");
@@ -853,6 +876,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
     if (name == "server") {
         let what = m.value("what") ?? "";
         if (what == "run") {
+            if (Config.load().installsUpdates) { becomeUpdate(); }
             return match (serve()) { Ok() => Ok(0), Err(why) => Err(text(why.message())) };
         }
         if (what == "log") {

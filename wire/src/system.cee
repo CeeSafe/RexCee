@@ -62,6 +62,7 @@ extern "C" {
     fn accept(fd: i32, address: *mut sockaddr, length: *mut u32) -> i32;
     fn fork() -> i32;
     fn setsid() -> i32;
+    fn execv(path: *CChar, arguments: **mut CChar) -> i32;
     fn execve(path: *CChar, arguments: **mut CChar, environment: **mut CChar) -> i32;
     fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
     fn kill(pid: i32, signal: i32) -> i32;
@@ -678,4 +679,15 @@ fn macListening(own: Slice<Kin>) -> Vector<Holding> {
         }
     }
     return out;
+}
+
+/// Has this process be the program that is at its place now, with the same arguments and settings. Returns only when that fails.
+/// Safety: the texts live until the call, which either replaces all or changes nothing.
+fn startOver() {
+    let own = Process.executable().ok() ?? { return; };
+    var words = Vector<String>.create();
+    for (i in 0..Process.argumentCount()) { words.push(String.from(Process.argument(i) ?? "")); }
+    let path = zeroEnded(own.view());
+    let given = Texts.of(words[..]);
+    if (cfg("!target.windows")) { unsafe { execv(path.view().ptr as *CChar, given.ptr()); } }
 }

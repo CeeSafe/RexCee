@@ -111,12 +111,18 @@ impl App {
         null => false,
     };
 
+    fn installs(borrow this) -> bool => match (borrow this.closing) {
+        Some(one) => one.method.view() == INSTALL,
+        null => false,
+    };
+
     /// The two answers to whether something is to close.
     fn listAnswers(borrow mut this, ui: borrow mut Ui, entered: bool) {
         if (ui.keyHit(Key.Down) || ui.keyHit(Key.Up)) { this.chosen = 1 - this.chosen.min(1); }
         var taken: usize? = if (entered) Some(this.chosen.min(1)) else null;
         let opens = this.opening.length > 0;
         let titles: [StringView<static>; 2] = if (opens) ["Open It Here", "Do Not"]
+            else if (this.installs()) ["Install It", "Show Its Page"]
             else if (this.restarts()) ["Restart It", "Let It Run"] else ["Close It", "Keep It"];
         if (opens) {
             // Its beginning tells where it leads, and a long one would run out of the card.
@@ -147,6 +153,11 @@ impl App {
         ui.requestFrame();
         if (opens) {
             if (answer == 0 && !openOutside(address.view())) { this.say("It cannot be opened"); }
+            return;
+        }
+        if (this.installs()) {
+            this.closing = null;
+            if (answer == 0) { this.fetchNewer(true); } else if (!openOutside(RELEASES)) { this.say(RELEASES); }
             return;
         }
         // Its end is seen as any other, but this one is not waited for.

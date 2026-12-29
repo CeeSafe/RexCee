@@ -1,17 +1,19 @@
 # Privacy
 
 This is the privacy policy of RexCee, for the app from the Microsoft Store, the downloads on GitHub and what is built from this
-repository. It was last changed on 28 December 2026.
+repository. It was last changed on 29 December 2026.
 
 **RexCee sends nothing to its makers.** It has no account, no advertising, no statistics and no reports of errors, and it does not look
-for updates by itself.
+for updates by itself unless you have it do so.
 
 ## What it handles
 
 - **What your terminals show and what you type.** RexCee's server keeps it in memory on your computer, so that a terminal is still there
-  when the window opens again. It is not written to disk by RexCee, and it is gone when the terminal or the server ends. Anything that is
-  shown there, passwords included, can be seen by whoever can use your account on that computer.
-- **Names of sessions, programs and folders**, to show them in the window. They are in memory too.
+  when the window opens again. So that sessions come back after a restart, the server also writes the sessions, with what their terminals
+  showed, to a folder on your computer that only your account may enter. `keep-sessions = layout` leaves out what they showed, and
+  `keep-sessions = nothing` keeps nothing and removes what was kept. Anything that is shown there, passwords included, can be seen by
+  whoever can use your account on that computer.
+- **Names of sessions, programs and folders**, to show them in the window. They are kept in the same way.
 - **Your configuration**, if you make one: a text file in your own folder, with the addresses of other computers if you add any.
 - **Keys of devices**, if you use `rexcee pair`: the public key goes into the file that your computer's ssh reads. You see it before.
 
@@ -19,13 +21,16 @@ Programs that you run in a terminal do what they do anywhere else. This policy i
 
 ## What leaves your computer
 
-Only what you ask for. When you connect to another of your computers, RexCee has the system's `ssh` do it: what the terminals there show
+Only what you ask for. When you have RexCee look for a new version, or a setting that is off at first does it once a day, it asks GitHub's
+page of RexCee's releases; on a Mac it can fetch the new version from there. GitHub sees your address on the internet, as with any page;
+RexCee sends nothing else. The Store's RexCee does not ask. When you connect to another of your computers, RexCee has the system's `ssh` do it: what the terminals there show
 and what you type goes between the two, encrypted by ssh. When a paired device connects to your computer, it gets what the terminals
 show. No server of ours is between them, and nobody else gets it from RexCee.
 
 ## Removing it
 
-Ending the server removes what is in memory. Your configuration stays when RexCee is removed. For the app from the Store it is in the
+`rexcee server stop --forget` ends the server and removes what it kept, in memory and on the disk; without `--forget` the sessions stay
+on the disk, to come back. Your configuration stays when RexCee is removed. For the app from the Store it is in the
 folder `.rexcee` in your user folder, otherwise where `rexcee config path` says. `rexcee pair list` and `rexcee pair remove NAME` are for
 the devices. Do that before you remove RexCee.
 
