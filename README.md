@@ -175,6 +175,10 @@ unless you want it, tells you and opens the page, and installs nothing. The Stor
 
 On a Mac, Finder's menu for a folder has "New RexCee Window Here" under Services, once RexCee.app is in Applications.
 
+A theme of your own is a file `NAME.theme` in the folder `themes` beside the configuration, with a line such as `paper = #1b1030` for each colour.
+`rexcee import ghostty FILE --theme "Violet Night"` makes one of another terminal's file (Ghostty, kitty, Alacritty, Windows Terminal); it then stands in the lists of
+themes first.
+
 ### Several computers at once
 
 The window stays connected to every computer that you showed once, or to all from the start with `connect-hosts = on`: the sidebar has a

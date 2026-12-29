@@ -165,7 +165,7 @@ fn runWindows() -> i32 {
     var before: [u32; 2]? = null;
 
     loop {
-        let closed = pane.takeEvents(mut window);
+        let closed = pane.takeEvents(mut window) || replace(mut app.leaves, false);
         drops.poll(mut window, mut pane.platform);
         var quickClosed = false;
         if (borrow mut quickWindow is Some(w)) { quickClosed = quickPane.takeEvents(mut w); }

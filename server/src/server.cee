@@ -675,7 +675,14 @@ impl Server {
 
     /// Closes a block, and ends its program if that still runs.
     fn close(borrow mut this, block: u64) {
+        var window: u64 = 0;
+        if (this.state.spotOf(block) is Some(at)) { window = this.state.sessions[at.session].windows[at.window].id; }
         let _ = this.state.closeBlock(block);
+        if (this.rules.evenSplits) {
+            if (this.state.windowAt(window) is Some(at)) {
+                this.state.sessions[at.session].windows[at.window].layout.balance();
+            }
+        }
         this.endRunner(block);
     }
 

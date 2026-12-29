@@ -65,7 +65,10 @@ public enum CaretLook {
     Underline,
 }
 
-public const SETTINGS: usize = 34;
+/// How large the sidebar's text usually is.
+public const USUAL_SIDE_TEXT: f32 = 13.0;
+
+public const SETTINGS: usize = 42;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -77,7 +80,10 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("contrast", "Least Contrast of Text", SettingKind.Number(1.0, 21.0, 0.5)),
     setting("cursor", "Cursor", SettingKind.Choice("block bar underline")),
     setting("cursor-blink", "Cursor Blinks", SettingKind.Switch),
-    setting("padding", "Space Around Terminals", SettingKind.Number(0.0, 40.0, 2.0)),
+    setting("cursor-by-programs", "Programs May Change the Cursor", SettingKind.Switch),
+    setting("bold-is-bright", "Bold Text in Bright Colours", SettingKind.Switch),
+    setting("padding-x", "Space Beside Terminals", SettingKind.Number(0.0, 60.0, 2.0)),
+    setting("padding-y", "Space Above and Below Terminals", SettingKind.Number(0.0, 60.0, 2.0)),
     setting("dim-others", "Dim Blocks Without the Keys, in Percent", SettingKind.Number(0.0, 80.0, 10.0)),
     setting("active-edge", "Edge Around the Block with the Keys", SettingKind.Switch),
     setting("focus-follows-mouse", "Keys Go Where the Pointer Is", SettingKind.Switch),
@@ -88,6 +94,11 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("ask-before-closing", "Ask Before Closing", SettingKind.Switch),
     setting("key-hints", "Show Which Keys May Follow", SettingKind.Switch),
     setting("keep-sessions", "Keep for a Restart of the Server", SettingKind.Choice("all layout nothing")),
+    setting("last-window", "After the Last Session Closed", SettingKind.Choice("stay close")),
+    setting("even-splits", "Blocks Always Share Equally", SettingKind.Switch),
+    setting("wide-tabs", "Tabs Fill the Width", SettingKind.Switch),
+    setting("sidebar-text-size", "Text Size of the Sidebar", SettingKind.Number(9.0, 24.0, 1.0)),
+    setting("sidebar-width", "Width of the Sidebar", SettingKind.Number(140.0, 480.0, 20.0)),
     setting("sidebar", "Sidebar at the Start", SettingKind.Switch),
     setting("notices", "Notifications of the System", SettingKind.Switch),
     setting("notices-for", "Notify When a Program Is", SettingKind.Text),
@@ -139,7 +150,15 @@ impl Config {
             CaretLook.Underline => "underline",
         }),
         "cursor-blink" => wordOf(this.caretBlinks),
-        "padding" => numberText(this.padding as f64),
+        "cursor-by-programs" => wordOf(this.programsShapeCaret),
+        "bold-is-bright" => wordOf(this.boldIsBright),
+        "padding-x" => numberText(this.padding[0] as f64),
+        "padding-y" => numberText(this.padding[1] as f64),
+        "last-window" => String.from(if (this.closesWithLast) "close" else "stay"),
+        "even-splits" => wordOf(this.evenSplits),
+        "wide-tabs" => wordOf(this.wideTabs),
+        "sidebar-text-size" => numberText(this.sideText as f64),
+        "sidebar-width" => numberText(this.sideWidth as f64),
         "dim-others" => numberText(this.dimOthers as f64),
         "active-edge" => wordOf(this.activeEdge),
         "focus-follows-mouse" => wordOf(this.followsMouse),
@@ -215,7 +234,15 @@ impl Config {
                     else CaretLook.Block;
             }
             "cursor-blink" => { this.caretBlinks = on; }
-            "padding" => { this.padding = round<f32>(number); }
+            "cursor-by-programs" => { this.programsShapeCaret = on; }
+            "bold-is-bright" => { this.boldIsBright = on; }
+            "padding-x" => { this.padding[0] = round<f32>(number); }
+            "padding-y" => { this.padding[1] = round<f32>(number); }
+            "last-window" => { this.closesWithLast = value == "close"; }
+            "even-splits" => { this.evenSplits = on; }
+            "wide-tabs" => { this.wideTabs = on; }
+            "sidebar-text-size" => { this.sideText = round<f32>(number); }
+            "sidebar-width" => { this.sideWidth = round<f32>(number); }
             "dim-others" => { this.dimOthers = round<f32>(number); }
             "active-edge" => { this.activeEdge = on; }
             "focus-follows-mouse" => { this.followsMouse = on; }

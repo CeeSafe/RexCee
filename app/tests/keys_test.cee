@@ -160,8 +160,8 @@ fn theUsersKeysCount() -> Result<void, TestFailure> {
 
 @test
 fn aThemeIsTriedAndLeft() -> Result<void, TestFailure> {
-    Check.isTrue(themesFor("").length == THEMES + 1, "all, and the system's look")?;
-    Check.equalText("Monokai", themesFor("monokai")[0])?;
+    Check.isTrue(themesFor(Config.usual(), "").length == THEMES + 1, "all, and the system's look")?;
+    Check.equalText("Monokai", themesFor(Config.usual(), "monokai")[0].view())?;
     var storage = Vector<u8>.create();
     storage.resize(16777216, 0);
     let memory = FixedBufferAllocator.over(mut storage.viewMut());
@@ -171,7 +171,7 @@ fn aThemeIsTriedAndLeft() -> Result<void, TestFailure> {
     app.dress(mut ui);
     Check.isTrue(app.colors.paper == 0x000C18FF && app.colors.accent == 0x010203FF, "the file's theme shows")?;
     app.perform("themes");
-    Check.equalText("Abyss", themesFor("")[app.chosen])?;
+    Check.equalText("Abyss", themesFor(Config.usual(), "")[app.chosen].view())?;
     app.chosen += 1;
     app.dress(mut ui);
     Check.isTrue(app.colors.paper != 0x000C18FF && app.colors.accent == 0x010203FF, "the next one, with the own colour")?;

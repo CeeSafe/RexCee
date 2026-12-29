@@ -137,6 +137,8 @@ struct App {
     turnsQuick: bool;
     /// The quick terminal's session ended: its window is to go.
     isOver: bool;
+    /// The window is to close.
+    leaves: bool;
     /// The keys are others than the menus show.
     keysChanged: bool;
     /// What an address asked for, until the state is known.
@@ -240,6 +242,7 @@ impl App {
         onMac: false,
         turnsQuick: false,
         isOver: false,
+        leaves: false,
         keysChanged: true,
         wanted: null,
         wantedFolders: Vector<String>.create(),
@@ -395,6 +398,11 @@ impl App {
     fn know(borrow mut this, state: State) {
         let before = this.shownSession() ?? 0;
         this.hearReports(state);
+        // One that closed the last session here means to go; a server that ended, or another computer, does not count.
+        if (this.known && !this.isQuick && this.host.length == 0 && this.config.closesWithLast && this.awaited == 0 &&
+            this.state.sessions.length > 0 && state.sessions.length == 0) {
+            this.leaves = true;
+        }
         this.state = state;
         let first = !this.known;
         this.known = true;

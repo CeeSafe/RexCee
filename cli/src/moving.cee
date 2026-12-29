@@ -300,6 +300,8 @@ fn colorName(terminal: StringView, name: StringView) -> String? {
         "foreground" | "colors.primary.foreground" | "scheme.foreground" => "ink",
         "selection-background" | "selection_background" | "colors.selection.background" | "scheme.selectionBackground" =>
             "selected",
+        "selection-foreground" | "selection_foreground" | "colors.selection.text" => "selected-ink",
+        "cursor-color" | "colors.cursor.cursor" | "scheme.cursorColor" => "cursor",
         _ => "",
     };
     if (plain.length > 0) { return Some(String.from(plain)); }
@@ -403,10 +405,23 @@ fn lineFor(terminal: StringView, name: StringView, value: StringView) -> String?
                 String.from(if (firstNumber(value) == Some(0.0)) "cursor-blink = off" else "cursor-blink = on"),
             );
         }
-        "window-padding-x" | "window_padding_width" | "window.padding.x" | "padding" => {
+        "window-padding-x" | "window.padding.x" => {
+            return Some(numberLine("padding-x", firstNumber(value) ?? { return null; }));
+        }
+        "window-padding-y" | "window.padding.y" => {
+            return Some(numberLine("padding-y", firstNumber(value) ?? { return null; }));
+        }
+        "window_padding_width" | "padding" => {
             return Some(numberLine("padding", firstNumber(value) ?? { return null; }));
         }
-        "window-padding-y" | "window.padding.y" => { return Some(String.create()); }
+        "bold-is-bright" | "colors.draw_bold_text_with_bright_colors" | "intenseTextStyle" => {
+            return Some(
+                String.format(
+                    "bold-is-bright = {}",
+                    if (word == "on" || value == "bright" || value == "all") "on" else "off",
+                ),
+            );
+        }
         "copy-on-select" | "copy_on_select" | "selection.save_to_clipboard" | "copyOnSelect" => {
             return Some(String.format($"copy-on-select = {word}"));
         }
@@ -558,6 +573,19 @@ fn importFrom(m: borrow Matches) -> Result<i32, String> {
     };
     let all = readTerminal(terminal, path.view()) ?? { return Err(String.format($"{path} cannot be read")); };
     let moved = moveAll(terminal, all);
+    if (m.value("theme") is Some(name)) {
+        var text = String.format($"# From {terminal}\n");
+        for (i in 0..moved.lines.length) {
+            let line = moved.lines[i].view();
+            if (!line.startsWith("dark.") && !line.startsWith("light.")) { continue; }
+            text.append(line[if (line.startsWith("dark.")) 5 else 6..]);
+            text.append("\n");
+        }
+        if (!text.view().contains(" = ")) { return Err(String.format($"{path} has no colours")); }
+        let to = keepOwnTheme(name, text.view())?;
+        Console.writeLine($"The theme {name} is in {to}. Choose it in the window, or with `theme = {name}`.");
+        return Ok(0);
+    }
     let writes = m.flag("write");
     if (!writes) {
         Console.writeLine($"# From {path}. `--write` puts these into RexCee's configuration.");

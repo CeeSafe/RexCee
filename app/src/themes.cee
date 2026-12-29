@@ -8,11 +8,12 @@ import rex_config;
 const MOST_SHOWN: usize = 12;
 
 /// What the list offers for a query, in its order: "" for the system's look, or a theme's name.
-fn themesFor(query: StringView) -> Vector<StringView<static>> {
-    var out = Vector<StringView<static>>.create();
+fn themesFor(config: borrow Config, query: StringView) -> Vector<String> {
+    var out = Vector<String>.create();
+    let names = config.themeNames(null);
     for (rank in 0..3usize) {
-        if (rankOf(SYSTEM_LOOK, query) == Some(rank)) { out.push(""); }
-        for (one in allThemes()) { if (rankOf(one.name, query) == Some(rank)) { out.push(one.name); } }
+        if (rankOf(SYSTEM_LOOK, query) == Some(rank)) { out.push(String.create()); }
+        for (one in names[..]) { if (rankOf(one.view(), query) == Some(rank)) { out.push(one.clone()); } }
     }
     return out;
 }
@@ -38,19 +39,19 @@ impl App {
     fn openThemes(borrow mut this) {
         this.openField(Asking.Theme);
         let now = this.config.themeNow(systemIsDark());
-        let all = themesFor("");
-        for (i in 0..all.length) { if (all[i] == now) { this.chosen = i; } }
+        let all = themesFor(this.config, "");
+        for (i in 0..all.length) { if (all[i].view() == now) { this.chosen = i; } }
     }
 
     /// Shows the chosen theme.
     fn tryTheme(borrow mut this, ui: borrow mut Ui) {
-        let all = themesFor(this.fieldText());
-        let name = if (this.chosen < all.length) all[this.chosen] else this.config.themeNow(systemIsDark());
+        let all = themesFor(this.config, this.fieldText());
+        let name = if (this.chosen < all.length) all[this.chosen].view() else this.config.themeNow(systemIsDark());
         let shown =
             if (name.length > 0) name
                 else if (systemIsDark()) this.config.darkTheme.view()
                 else this.config.lightTheme.view();
-        let theme = themeOf(shown) ?? { return; };
+        let theme = this.config.themeCalled(shown) ?? { return; };
         if (ui.isDarkMode() != theme.isDark) { ui.setDarkMode(theme.isDark); }
         this.isDark = theme.isDark;
         this.colors = this.config.colorsOf(theme);
@@ -59,7 +60,7 @@ impl App {
     /// The rows below the field. Whether something changed.
     fn listThemes(borrow mut this, ui: borrow mut Ui, entered: bool) -> bool {
         let c = this.colors;
-        let all = themesFor(this.fieldText());
+        let all = themesFor(this.config, this.fieldText());
         let found = all.length;
         if (found == 0) { return false; }
         let before = this.chosen;
@@ -68,9 +69,11 @@ impl App {
         var kept = entered && this.chosen < found;
         let from = if (this.chosen >= MOST_SHOWN) this.chosen + 1 - MOST_SHOWN else 0;
         for (own in from..found.min(from + MOST_SHOWN)) {
-            let name = all[own];
+            let name = all[own].view();
             let title = if (name.length > 0) name else SYSTEM_LOOK;
-            let kind: StringView = if (themeOf(name) is Some(theme)) (if (theme.isDark) "dark" else "light") else "";
+            let kind: StringView = if (this.config.themeCalled(
+                name,
+            ) is Some(theme)) (if (theme.isDark) "dark" else "light") else "";
             let row = String.format($"theme-{own}");
             if (choiceRow(mut ui, c, row.view(), title, kind, own == this.chosen)) {
                 this.chosen = own;
@@ -78,7 +81,7 @@ impl App {
             }
         }
         if (kept) {
-            this.keep(all[this.chosen]);
+            this.keep(all[this.chosen].view());
             return true;
         }
         return this.chosen != before;

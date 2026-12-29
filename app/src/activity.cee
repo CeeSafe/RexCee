@@ -135,8 +135,12 @@ impl App {
         var to: u64 = 0;
         ui.open(Style.box().w(Size.grow()).h(Size.fixed(1.0)).bg(c.edge));
         ui.close();
-        ui.open(Style.row().w(Size.grow()).h(Size.fixed(26.0)).px(8.0).alignXY(AxisAlign.Start, AxisAlign.Center));
-        ui.label("Activity", look(13.0, c.quiet).bold());
+        ui.open(
+            Style.row().w(Size.grow()).h(
+                Size.fixed(this.sideRow(26.0)),
+            ).px(8.0).alignXY(AxisAlign.Start, AxisAlign.Center),
+        );
+        ui.label("Activity", this.sideLook(13.0, c.quiet).bold());
         ui.close();
         for (i in 0..all.length.min(MOST_ACTIVE)) {
             let id = all[i];
@@ -146,24 +150,26 @@ impl App {
             let title = if (one.report.app.length > 0) one.report.app.view() else this.blockTitle(b);
             let line = one.report.line();
             ui.open(
-                Style.row().id(row.view()).w(Size.grow()).h(Size.fixed(40.0)).px(8.0).gap(8.0).rounded(Radius.Md)
+                Style.row().id(row.view()).w(Size.grow()).h(
+                    Size.fixed(this.sideRow(40.0)),
+                ).px(8.0).gap(8.0).rounded(Radius.Md)
                     .alignXY(AxisAlign.Start, AxisAlign.Center).hover(
                     Style.of().bg(c.raised),
                 ).cursor(Cursor.Pointer).clip(),
             );
             ui.open(Style.box().w(Size.fixed(12.0)));
-            ui.label(signOf(one.report.doing), look(13.0, signColor(c, one.report.doing)).bold());
+            ui.label(signOf(one.report.doing), this.sideLook(13.0, signColor(c, one.report.doing)).bold());
             ui.close();
             ui.open(Style.column().w(Size.grow()));
             ui.open(Style.row().w(Size.grow()).gap(6.0).alignXY(AxisAlign.Start, AxisAlign.Center));
-            ui.label(title, look(13.0, c.ink));
+            ui.label(title, this.sideLook(13.0, c.ink));
             // Which terminal says so: a program cannot pass for one elsewhere.
             if (this.state.spotOf(id) is Some(at)) {
                 let place = this.windowTitle(this.state.sessions[at.session].windows[at.window]);
-                if (place != title) { ui.label(place, look(11.0, c.quiet)); }
+                if (place != title) { ui.label(place, this.sideLook(11.0, c.quiet)); }
             }
             ui.close();
-            ui.label(line.view(), look(11.0, c.quiet));
+            ui.label(line.view(), this.sideLook(11.0, c.quiet));
             ui.close();
             ui.close();
             let _ = ui.access(hashId(row.view()), AccessRole.Button, line.view().bytes());
@@ -171,7 +177,7 @@ impl App {
         }
         if (all.length > MOST_ACTIVE) {
             let more = all.length - MOST_ACTIVE;
-            ui.labelFormat($"and {more} more", look(11.0, c.quiet));
+            ui.labelFormat($"and {more} more", this.sideLook(11.0, c.quiet));
         }
         return to;
     }

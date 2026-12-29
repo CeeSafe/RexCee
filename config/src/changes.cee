@@ -187,11 +187,12 @@ public fn keepKey(command: StringView, given: StringView, takes: bool, mac: bool
 
 // ---- colours -------------------------------------------------------------------------------------------------------
 
-public const ALL_COLORS: usize = 26;
+public const ALL_COLORS: usize = 28;
 
 /// What each colour is, for the form: its name in the file, and in words.
 public fn colorTitle(at: usize) -> StringView<static> => [
     "Background", "Bars", "Behind What Is Chosen", "Lines", "Text", "Quiet Text", "Accent", "Alarm", "Selection", "Found Text",
+    "Selected Text", "Cursor",
     "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Bright Black", "Bright Red", "Bright Green",
     "Bright Yellow", "Bright Blue", "Bright Magenta", "Bright Cyan", "Bright White",
 ][at];
@@ -216,6 +217,8 @@ impl Colors {
         "alarm" => this.alarm,
         "selected" => this.selected,
         "found" => this.found,
+        "selected-ink" => if (this.selectedInk != 0) this.selectedInk else this.ink,
+        "cursor" => if (this.cursor != 0) this.cursor else this.accent,
         _ => this.numbered[(name.parseInt<usize>() ?? 0).min(15)],
     };
 }

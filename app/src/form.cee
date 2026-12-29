@@ -52,10 +52,11 @@ const COLORS: usize = 7;
 const FILE: usize = 8;
 
 fn sectionOf(name: StringView) -> usize => match (name) {
-    "font" | "font-size" | "line-height" | "contrast" | "cursor" | "cursor-blink" | "padding" | "dim-others" | "active-edge" =>
+    "font" | "font-size" | "line-height" | "contrast" | "cursor" | "cursor-blink" | "cursor-by-programs" | "bold-is-bright" | "padding-x" | "padding-y" | "sidebar-text-size" | "dim-others" | "active-edge" =>
         0,
     "option-key" | "copy-on-select" | "wheel-speed" | "scrollback" | "shell" | "focus-follows-mouse" => 1,
-    "sidebar" | "windows-in" | "ask-before-closing" | "key-hints" | "tray" | "look-for-updates" => 2,
+    "sidebar" | "sidebar-width" | "wide-tabs" | "even-splits" | "last-window" | "windows-in" | "ask-before-closing" | "key-hints" | "tray" | "look-for-updates" =>
+        2,
     "notices" | "notices-for" | "sounds-for" | "sound-volume" | "badge-for" | "activity" | "activity-order" | "activity-idle" | "links-to-window" =>
         3,
     "connect-hosts" | "ssh-agent-for" => COMPUTERS,
@@ -67,6 +68,7 @@ fn hintOf(name: StringView) -> StringView<static> => match (name) {
     "font" => "Its name, such as JetBrains Mono, or a file. It shows once the window is opened anew.",
     "contrast" => "1 leaves the colours as they are, 21 is black on white.",
     "option-key" => "text writes the letter's own sign, alt gives the program Alt.",
+    "cursor-by-programs" => "Off keeps the cursor as it is set here, whatever a program asks for.",
     "scrollback" => "For terminals that are opened from now on.",
     "shell" => "By its whole path. Your own shell if left empty.",
     "session-folder" => "Your home folder if left empty.",
@@ -443,12 +445,12 @@ impl App {
         for (dark in [true, false]) {
             let now = if (dark) this.config.darkTheme.clone() else this.config.lightTheme.clone();
             let id: StringView = if (dark) "form-dark-theme" else "form-light-theme";
+            let all = this.config.themeNames(Some(dark));
             var names = Vector<StringView>.create();
             var at: usize = 0;
-            for (one in allThemes()) {
-                if (one.isDark != dark) { continue; }
-                if (one.name == now.view()) { at = names.length; }
-                names.push(one.name);
+            for (i in 0..all.length) {
+                if (all[i].view() == now.view()) { at = i; }
+                names.push(all[i].view());
             }
             this.formRow(mut ui, if (dark) "Theme While It Is Dark" else "Theme While It Is Light");
             ui.open(Style.box().w(Size.fixed(210.0)));
@@ -704,7 +706,7 @@ impl App {
             c,
             "Your own colours go over those of any theme. #rrggbb, or #rrggbbaa for one that lets through what is behind.",
         );
-        let colors = this.config.colorsOf(themeOf(theme.view()) ?? { return; });
+        let colors = this.config.colorsOf(this.config.themeCalled(theme.view()) ?? { return; });
         let kind: StringView = if (light) "light" else "dark";
         for (i in 0..ALL_COLORS) {
             let own = colorNameAt(i);

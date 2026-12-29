@@ -8,7 +8,6 @@ import rex_config;
 import rex_model;
 import rex_wire;
 
-const SIDE_WIDTH: f32 = 216.0;
 const TABS_HEIGHT: f32 = 36.0;
 const HEAD_HEIGHT: f32 = 24.0;
 /// How near the pointer must be to an edge to take hold of it.
@@ -16,12 +15,14 @@ const GRIP: f32 = 4.0;
 /// What sizes a floating block.
 const CORNER: f32 = 12.0;
 
-fn shades(c: Colors, dark: bool) -> TerminalShades {
+fn shades(c: Colors, dark: bool, bright: bool) -> TerminalShades {
     var s = TerminalShades.dark();
     s.paper = c.paper;
     s.ink = c.ink;
-    s.caret = c.accent;
+    s.caret = if (c.cursor != 0) c.cursor else c.accent;
     s.selected = c.selected;
+    s.selectedInk = c.selectedInk;
+    s.brightens = bright;
     s.found = c.found;
     s.current = c.selected;
     s.failed = c.alarm;
@@ -83,6 +84,12 @@ impl App {
 
     fn blockTitle(borrow this, b: usize) -> StringView => blockName(this.state.blocks[b]);
 
+    /// The sidebar's text and rows, as large as the user wants them.
+    fn sideLook(borrow this, size: f32, color: u32) -> TextStyle =>
+        look(size * this.config.sideText / USUAL_SIDE_TEXT, color);
+
+    fn sideRow(borrow this, height: f32) -> f32 => height * (this.config.sideText / USUAL_SIDE_TEXT).max(0.85);
+
     fn drawSide(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         let c = this.colors;
         var fold: u64 = 0;
@@ -90,7 +97,7 @@ impl App {
         var toWindow: u64 = 0;
         ui.open(
             Style.column().id("side").w(
-                Size.fixed(SIDE_WIDTH),
+                Size.fixed(this.config.sideWidth),
             ).h(Size.grow()).bg(c.side).borderR(1.0, c.edge).p(8.0).gap(2.0)
                 .clip(),
         );
@@ -109,7 +116,9 @@ impl App {
             let id = session.id;
             let name = String.format($"session-{id}");
             ui.open(
-                Style.row().id(name.view()).w(Size.grow()).h(Size.fixed(28.0)).px(8.0).gap(4.0).rounded(Radius.Md)
+                Style.row().id(name.view()).w(Size.grow()).h(
+                    Size.fixed(this.sideRow(28.0)),
+                ).px(8.0).gap(4.0).rounded(Radius.Md)
                     .alignXY(AxisAlign.Start, AxisAlign.Center).hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
             );
             let arrow = String.format($"session-fold-{id}");
@@ -118,7 +127,7 @@ impl App {
                     Style.box().id(arrow.view()).w(Size.fixed(16.0)).h(Size.fixed(16.0)).center().rounded(Radius.Sm)
                         .hover(Style.of().bg(c.edge)),
                 );
-                ui.label(if (folds) "▸" else "▾", look(11.0, c.quiet));
+                ui.label(if (folds) "▸" else "▾", this.sideLook(11.0, c.quiet));
                 ui.close();
                 let _ = ui.access(
                     hashId(arrow.view()),
@@ -126,7 +135,7 @@ impl App {
                     if (folds) "Unfold".bytes() else "Fold".bytes(),
                 );
             }
-            ui.label(session.label.view(), look(13.0, if (shown) c.ink else c.quiet).bold());
+            ui.label(session.label.view(), this.sideLook(13.0, if (shown) c.ink else c.quiet).bold());
             if (folds || !lists) { this.drawFolded(mut ui, session); }
             ui.close();
             let _ = ui.access(hashId(name.view()), AccessRole.Button, session.label.view().bytes());
@@ -139,7 +148,9 @@ impl App {
                 let number = window.id;
                 let row = String.format($"side-window-{number}");
                 ui.open(
-                    Style.row().id(row.view()).w(Size.grow()).h(Size.fixed(26.0)).pl(20.0).pr(8.0).gap(8.0)
+                    Style.row().id(row.view()).w(Size.grow()).h(
+                        Size.fixed(this.sideRow(26.0)),
+                    ).pl(20.0).pr(8.0).gap(8.0)
                         .rounded(Radius.Md).alignXY(AxisAlign.Start, AxisAlign.Center).when(
                         active,
                         (x) => x.bg(c.raised),
@@ -147,9 +158,9 @@ impl App {
                         .hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
                 );
                 this.drawNews(mut ui, window);
-                ui.label(this.windowTitle(window), look(13.0, if (active) c.ink else c.quiet));
+                ui.label(this.windowTitle(window), this.sideLook(13.0, if (active) c.ink else c.quiet));
                 if (this.state.blockAt(window.focused) is Some(b)) {
-                    ui.label(shortFolder(this.state.blocks[b].folder.view()), look(11.0, c.quiet));
+                    ui.label(shortFolder(this.state.blocks[b].folder.view()), this.sideLook(11.0, c.quiet));
                 }
                 ui.close();
                 let _ = ui.access(hashId(row.view()), AccessRole.Button, this.windowTitle(window).bytes());
@@ -185,6 +196,7 @@ impl App {
             ).bg(c.side).borderB(1.0, c.edge).px(6.0).gap(4.0)
                 .alignXY(AxisAlign.Start, AxisAlign.Center).clip(),
         );
+        let wide = this.config.wideTabs && this.shownSession().isSome();
         let hidden = this.config.windowsIn == WindowsIn.Sidebar && this.sidebar;
         if (hidden) {
             if (this.shownWindow() is Some(at)) {
@@ -198,12 +210,19 @@ impl App {
                 let tab = String.format($"tab-{number}");
                 let cross = String.format($"tab-close-{number}");
                 ui.open(
-                    Style.row().id(tab.view()).h(Size.fixed(26.0)).pl(12.0).pr(6.0).gap(8.0).rounded(Radius.Md)
+                    Style.row().id(tab.view()).when(
+                        wide,
+                        (x) => x.w(Size.grow()),
+                    ).h(Size.fixed(26.0)).pl(12.0).pr(6.0).gap(8.0).rounded(Radius.Md)
                         .alignXY(AxisAlign.Start, AxisAlign.Center).when(active, (x) => x.bg(c.raised))
                         .hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
                 );
                 this.drawNews(mut ui, window);
                 ui.label(this.windowTitle(window), look(13.0, if (active) c.ink else c.quiet));
+                if (wide) {
+                    ui.open(Style.box().w(Size.grow()));
+                    ui.close();
+                }
                 ui.open(
                     Style.box().id(cross.view()).w(Size.fixed(16.0)).h(Size.fixed(16.0)).center().rounded(Radius.Sm)
                         .hover(Style.of().bg(c.edge)),
@@ -217,8 +236,10 @@ impl App {
             }
         }
         let new = plainButton(mut ui, this.colors, "tab-new", "+");
-        ui.open(Style.box().w(Size.grow()).h(Size.fixed(1.0)));
-        ui.close();
+        if (!wide) {
+            ui.open(Style.box().w(Size.grow()).h(Size.fixed(1.0)));
+            ui.close();
+        }
         var update = false;
         if (this.updates.newer.length > 0) { update = plainButton(mut ui, this.colors, "tab-update", "New Version"); }
         let settings = plainButton(mut ui, this.colors, "tab-settings", "Settings");
@@ -465,11 +486,16 @@ impl App {
         tile.view.contrast = this.config.contrast;
         tile.view.wheelShare = this.config.wheelSpeed;
         tile.view.copies = this.config.copiesSelected;
-        tile.terminal.setUsualCaret(match (this.config.caret) {
+        let shape = match (this.config.caret) {
             CaretLook.Block => CaretShape.Block,
             CaretLook.Bar => CaretShape.Bar,
             CaretLook.Underline => CaretShape.Underline,
-        }, this.config.caretBlinks);
+        };
+        tile.terminal.setUsualCaret(shape, this.config.caretBlinks);
+        if (!this.config.programsShapeCaret) {
+            tile.terminal.caretShape = shape;
+            tile.terminal.caretBlinks = this.config.caretBlinks;
+        }
         // Paste with no text there may mean a picture.
         if (focused && this.asking == Asking.Nothing && ui.commanded(
             EditCommand.Paste,
@@ -477,8 +503,8 @@ impl App {
             tile.view.pasting.isNull()) {
             this.pastesPicture = true;
         }
-        ui.open(Style.column().w(Size.grow()).h(Size.grow()).p(this.config.padding));
-        tile.view.shades = shades(this.colors, this.isDark);
+        ui.open(Style.column().w(Size.grow()).h(Size.grow()).px(this.config.padding[0]).py(this.config.padding[1]));
+        tile.view.shades = shades(this.colors, this.isDark, this.config.boldIsBright);
         tile.view.draw(mut ui, metrics, name.view(), mut tile.terminal, mut tile.out);
         // Marks around nothing: some programs then take the picture from the clipboard themselves, and would have it twice.
         if (tile.out[..] == "\u{1B}[200~\u{1B}[201~".bytes()) { tile.out.clear(); }
@@ -543,7 +569,7 @@ impl App {
         ui.requestFrameAfter(round<f64>(this.noticeUntil - now) / 1000.0);
         ui.open(
             Style.row().id("notice").absolute().left(
-                if (this.sidebar) SIDE_WIDTH + 16.0 else 16.0,
+                if (this.sidebar) this.config.sideWidth + 16.0 else 16.0,
             ).top(ui.screenSize().h - 52.0).z(60).bg(c.raised)
                 .border(1.0, c.alarm).rounded(Radius.Md).px(14.0).py(8.0),
         );

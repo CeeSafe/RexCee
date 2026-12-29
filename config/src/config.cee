@@ -66,7 +66,20 @@ public struct Config {
     public contrast: f64;
     public caret: CaretLook;
     public caretBlinks: bool;
-    public padding: f32;
+    /// Between a terminal and its sides, and above and below it.
+    public padding: [f32; 2];
+    /// Programs may give the cursor another form.
+    public programsShapeCaret: bool;
+    public boldIsBright: bool;
+    public sideText: f32;
+    public sideWidth: f32;
+    /// Tabs share the whole width.
+    public wideTabs: bool;
+    /// Blocks get equal parts whenever one comes or goes.
+    public evenSplits: bool;
+    /// The window closes with the last session.
+    public closesWithLast: bool;
+    public themes: Vector<OwnTheme>;
     /// How much blocks without the keys are dimmed, in percent.
     public dimOthers: f32;
     public activeEdge: bool;
@@ -137,7 +150,15 @@ impl Config {
         contrast: 4.5,
         caret: CaretLook.Block,
         caretBlinks: false,
-        padding: 0.0,
+        padding: [0.0, 0.0],
+        programsShapeCaret: true,
+        boldIsBright: false,
+        sideText: USUAL_SIDE_TEXT,
+        sideWidth: 216.0,
+        wideTabs: false,
+        evenSplits: false,
+        closesWithLast: false,
+        themes: Vector<OwnTheme>.create(),
         dimOthers: 0.0,
         activeEdge: false,
         followsMouse: false,
@@ -179,6 +200,7 @@ impl Config {
     public fn read(text: StringView) -> Config {
         var config = Config.usual();
         config.ownNames = namesIn(text);
+        config.findOwnThemes();
         var place = Place.start();
         var number: usize = 0;
         for (whole in text.split("\n")) {
@@ -191,9 +213,9 @@ impl Config {
         }
         for (p in 0..place.parts.length) { config.tell(place.parts[p].line, "this has no `end`"); }
         config.findEmptyModes();
-        if (themeOf(config.named.view()) is Some(theme)) { config.useFor(theme); }
-        if (themeOf(config.darkTheme.view()) is Some(theme)) { config.dark = config.colorsOf(theme); }
-        if (themeOf(config.lightTheme.view()) is Some(theme)) { config.light = config.colorsOf(theme); }
+        if (config.themeCalled(config.named.view()) is Some(theme)) { config.useFor(theme); }
+        if (config.themeCalled(config.darkTheme.view()) is Some(theme)) { config.dark = config.colorsOf(theme); }
+        if (config.themeCalled(config.lightTheme.view()) is Some(theme)) { config.light = config.colorsOf(theme); }
         return config;
     }
 
@@ -210,7 +232,7 @@ impl Config {
     }
 
     /// A theme's colours, with the user's own over them.
-    public fn colorsOf(borrow this, theme: Theme) -> Colors {
+    public fn colorsOf(borrow this, theme: borrow OwnTheme) -> Colors {
         var colors = theme.colors;
         for (i in 0..this.own.length) {
             if (this.own[i].light != theme.isDark) { colors.set(this.own[i].name.view(), this.own[i].color); }
@@ -241,14 +263,14 @@ impl Config {
                     "dark" => Look.Dark,
                     "light" => Look.Light,
                     _ => {
-                        let theme = themeOf(value) ?? { return Some(noTheme(value)); };
-                        this.named = String.from(theme.name);
+                        let theme = this.themeCalled(value) ?? { return Some(noTheme(value)); };
+                        this.named = theme.name.clone();
                         if (theme.isDark) Look.Dark else Look.Light
                     }
                 };
             }
             "dark-theme" | "light-theme" => {
-                let theme = themeOf(value) ?? { return Some(noTheme(value)); };
+                let theme = this.themeCalled(value) ?? { return Some(noTheme(value)); };
                 if (theme.isDark != (name == "dark-theme")) {
                     let kind: StringView = if (theme.isDark) "dark" else "light";
                     return Some(String.format($"{value} is a {kind} theme"));
@@ -268,6 +290,14 @@ impl Config {
                 }
                 this.quickKey = keys;
             }
+            // Before there was one for each direction.
+            "padding" => {
+                for (each in ["padding-x", "padding-y"]) {
+                    if (settingOfName(each) is Some(one)) {
+                        if (this.takeSetting(one, value) is Some(wrong)) { return Some(wrong); }
+                    }
+                }
+            }
             _ => {
                 if (settingOfName(name) is Some(one)) { return this.takeSetting(one, value); }
                 return this.takeColor(name, value);
@@ -276,11 +306,11 @@ impl Config {
         return null;
     }
 
-    fn useFor(borrow mut this, theme: Theme) {
+    fn useFor(borrow mut this, theme: borrow OwnTheme) {
         if (theme.isDark) {
-            this.darkTheme = String.from(theme.name);
+            this.darkTheme = theme.name.clone();
         } else {
-            this.lightTheme = String.from(theme.name);
+            this.lightTheme = theme.name.clone();
         }
     }
 
@@ -499,13 +529,15 @@ public fn keepTheme(theme: StringView, systemDark: bool) -> Result<String, Strin
         return Err(String.format($"{path} cannot be read as text"));
     };
     if (theme.length == 0) { return writeWhole(path, withLine(text.view(), "theme", "system").view()); }
-    let isDark = (themeOf(theme) ?? { return Err(noTheme(theme)); }).isDark;
-    let follows = Config.read(text.view()).look == Look.System && isDark == systemDark;
+    let before = Config.read(text.view());
+    let wanted = before.themeCalled(theme) ?? { return Err(noTheme(theme)); };
+    let isDark = wanted.isDark;
+    let follows = before.look == Look.System && isDark == systemDark;
     let name: StringView = if (!follows) "theme" else if (isDark) "dark-theme" else "light-theme";
     var made = withLine(text.view(), name, theme);
     let now = Config.read(made.view());
     let shows = if (follows) (if (isDark) now.darkTheme.view() else now.lightTheme.view()) else now.named.view();
-    if (shows != (themeOf(theme) ?? { return Err(noTheme(theme)); }).name) { addLast(mut made, name, theme); }
+    if (shows != wanted.name.view()) { addLast(mut made, name, theme); }
     return writeWhole(path, made.view());
 }
 
@@ -614,7 +646,19 @@ public fn sample() -> String {
         # block, bar or underline
         # cursor = block
         # cursor-blink = off
-        # padding = 0
+        # Whether programs may give the cursor another form
+        # cursor-by-programs = on
+        # bold-is-bright = off
+        # Between a terminal and its sides, and above and below it
+        # padding-x = 0
+        # padding-y = 0
+        # Blocks share a window equally whenever one comes or goes.
+        # even-splits = off
+        # What the window does after the last session: stay or close
+        # last-window = stay
+        # wide-tabs = off
+        # sidebar-text-size = 13
+        # sidebar-width = 216
         # How much blocks without the keys are dimmed, in percent, and whether the one with them has an edge.
         # dim-others = 0
         # active-edge = off

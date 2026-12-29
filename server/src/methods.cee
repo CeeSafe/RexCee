@@ -164,6 +164,9 @@ impl Server {
                     Err(why) => { return Answer.Refused(why); }
                 };
                 this.state.split(block, made, to, ratio, focus);
+                if (this.rules.evenSplits && params.get("ratio").isNull()) {
+                    this.state.sessions[spot.session].windows[spot.window].layout.balance();
+                }
                 let session = this.state.sessions[spot.session].id;
                 return madeOf(session, this.state.sessions[spot.session].windows[spot.window].id, made);
             }

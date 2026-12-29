@@ -195,7 +195,7 @@ fn partsCountUnderTheirCondition() -> Result<void, TestFailure> {
     );
     if (c.problems.length > 0) { return Check.equalText("", c.problems[0].what.view()); }
     Check.equalText("15", c.valueOf("font-size").view())?;
-    Check.equalText("3", c.valueOf("padding").view())?;
+    Check.equalText("3", c.valueOf("padding-x").view())?;
     Check.isTrue(c.commands.length == 1 && c.commands[0].line == 20 && c.reactions.length == 1, "one of each")?;
     Check.equalText("Run the Tests", c.titleOf("tests").view())?;
     return Check.equalText("f6", c.keyFor("tests", true).view());
@@ -222,4 +222,18 @@ fn whatIsKeptLeavesTheParts() -> Result<void, TestFailure> {
     let made = withLine(text, "font-size", "13");
     Check.equalText("font-size = 13\nif true\n  font-size = 14\nend\n", made.view())?;
     return Check.equalText("if true\n  padding = 1\nend\npadding = 2\n", withLine("if true\n  padding = 1\nend\n", "padding", "2").view());
+}
+
+@test
+fn aThemeOfTheUsersOwn() -> Result<void, TestFailure> {
+    let Ok(light) = themeIn("Paper", "# mine\nink = #101010\npaper = #fafafa\n3 = #aa5500\ncursor = #ff0000\n") else {
+        return Check.isTrue(false, "it is read");
+    };
+    Check.isTrue(!light.isDark && light.colors.numbered[3] == 0xAA5500FF && light.colors.cursor == 0xFF0000FF, "its colours")?;
+    Check.isTrue(light.colors.alarm == Colors.light().alarm && light.colors.side == 0xEEEEEEFF, "the rest suits them")?;
+    for (wrong in ["paper", "paper = red", "wallpaper = #101010"]) { Check.isTrue(themeIn("x", wrong).isErr(), wrong)?; }
+    for (name in ["", "a/b", "..", "dark", " x", "a\\b"]) { Check.isTrue(!isThemeName(name), name)?; }
+    let c = Config.read("dark.selected-ink = #010203\ncursor-by-programs = off\npadding = 6\npadding-y = 2");
+    Check.isTrue(c.problems.length == 0 && c.dark.selectedInk == 0x010203FF && !c.programsShapeCaret, "the others")?;
+    return Check.isTrue(c.padding[0] == 6.0 && c.padding[1] == 2.0, "one for both directions, and one for one");
 }

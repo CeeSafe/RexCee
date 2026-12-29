@@ -1,0 +1,157 @@
+// The user's own themes: files `NAME.theme` in the folder `themes` beside the configuration, with a line `paper = #12151b` for each colour
+// by the names that the configuration has for them. What a file leaves open is as in RexCee's own dark or light theme.
+
+import rex_wire;
+
+/// More files than these are not looked at, as each reading of the configuration reads them.
+const MOST_THEMES: usize = 200;
+const THEME_END: StringView<static> = ".theme";
+
+/// A theme of RexCee's or of the user's.
+public struct OwnTheme {
+    public name: String;
+    public isDark: bool;
+    public colors: Colors;
+}
+
+fn owned(theme: Theme) -> OwnTheme =>
+    OwnTheme { name: String.from(theme.name), isDark: theme.isDark, colors: theme.colors };
+
+fn themesFolder() -> String? {
+    let path = configPath() ?? { return null; };
+    let mark: StringView = if (onWindows()) "\\" else "/";
+    let at = path.view().lastIndexOf(mark) ?? { return null; };
+    let folder = path.view()[..at];
+    return Some(String.format($"{folder}{mark}themes"));
+}
+
+/// The colours of a theme's file. Dark or light is what its background is.
+fn themeIn(name: StringView, text: StringView) -> Result<OwnTheme, String> {
+    var paper = Colors.dark().paper;
+    var ink = Colors.dark().ink;
+    var number: usize = 0;
+    for (pass in 0..2usize) {
+        var colors = if (isDarkPaper(paper)) Colors.dark() else Colors.light();
+        // Of a theme that has its own background, bars and lines are between that and its text.
+        if (pass == 1 && paper != colors.paper) {
+            colors.side = mixed(paper, ink, 5);
+            colors.raised = mixed(paper, ink, 14);
+            colors.edge = mixed(paper, ink, 20);
+            colors.quiet = mixed(paper, ink, 65);
+        }
+        number = 0;
+        for (whole in text.split("\n")) {
+            number += 1;
+            let line = whole.trim();
+            if (line.length == 0 || line.startsWith("#")) { continue; }
+            let halves = line.splitOnce("=") ?? {
+                return Err(String.format($"line {number}: a line is `name = #rrggbb`"));
+            };
+            let color = colorOf(halves.right.trim()) ?? {
+                return Err(String.format($"line {number}: a colour is #rrggbb or #rrggbbaa"));
+            };
+            let called = halves.left.trim();
+            if (!colors.set(called, color)) { return Err(String.format($"line {number}: no such colour: {called}")); }
+        }
+        // The first pass finds the background, by which the rest is taken from the dark or the light one.
+        paper = colors.paper;
+        ink = colors.ink;
+        if (pass == 1) { return Ok(OwnTheme { name: String.from(name), isDark: isDarkPaper(paper), colors: colors }); }
+    }
+    return Err(String.from("nothing in it"));
+}
+
+/// A colour between two, so many percent of the way.
+fn mixed(from: u32, to: u32, percent: u32) -> u32 {
+    var out: u32 = 0xFF;
+    for (shift in [24u32, 16, 8]) {
+        let (a, b) = ((from >> shift) & 0xFF, (to >> shift) & 0xFF);
+        out |= ((a * (100 - percent) + b * percent) / 100) << shift;
+    }
+    return out;
+}
+
+fn isDarkPaper(color: u32) -> bool {
+    let (r, g, b) = ((color >> 24) & 0xFF, (color >> 16) & 0xFF, (color >> 8) & 0xFF);
+    return r * 3 + g * 6 + b < 1280;
+}
+
+fn isThemeName(name: StringView) -> bool {
+    if (name.trim().length != name.length || name.length == 0 || name.length > 80 || name.startsWith(".")) {
+        return false;
+    }
+    for (b in name.bytes()) { if (b < 0x20 || b == 0x7F || b == '/' || b == '\\' || b == ':') { return false; } }
+    return name != "system" && name != "dark" && name != "light";
+}
+
+impl Config {
+    /// Reads the user's own themes; one that is wrong is told of and left out.
+    fn findOwnThemes(borrow mut this) {
+        let folder = themesFolder() ?? { return; };
+        let entries = Directory.list(folder.view()).ok() ?? { return; };
+        let mark: StringView = if (onWindows()) "\\" else "/";
+        for (i in 0..entries.length) {
+            let file = entries[i].view();
+            if (!file.endsWith(THEME_END) || this.themes.length >= MOST_THEMES) { continue; }
+            let name = file[..file.length - THEME_END.length];
+            if (!isThemeName(name)) { continue; }
+            var wrong = String.create();
+            if (themeOf(name).isSome()) {
+                wrong = String.from("RexCee has a theme of this name");
+            } else if (textOf(String.format($"{folder}{mark}{file}").view()) is Some(text)) {
+                match (themeIn(name, text.view())) {
+                    Ok(made) => { this.themes.push(made); }
+                    Err(why) => { wrong = why; }
+                }
+            } else {
+                wrong = String.from("it cannot be read as text");
+            }
+            if (wrong.length > 0) {
+                this.problems.push(Problem { line: 0, what: String.format($"the theme {name}: {wrong}") });
+            }
+        }
+    }
+
+    /// The theme of a name, in capitals or not: the user's own, too.
+    public fn themeCalled(borrow this, name: StringView) -> OwnTheme? {
+        if (themeOf(name) is Some(one)) { return Some(owned(one)); }
+        for (i in 0..this.themes.length) {
+            if (!sameName(this.themes[i].name.view(), name)) { continue; }
+            return Some(OwnTheme {
+                name: this.themes[i].name.clone(), isDark: this.themes[i].isDark, colors: this.themes[i].colors,
+            });
+        }
+        return null;
+    }
+
+    /// The names of all themes, or of the dark or the light ones: the user's own come first.
+    public fn themeNames(borrow this, dark: bool?) -> Vector<String> {
+        var out = Vector<String>.create();
+        for (i in 0..this.themes.length) {
+            if (dark is Some(wanted)) { if (this.themes[i].isDark != wanted) { continue; } }
+            out.push(this.themes[i].name.clone());
+        }
+        for (one in allThemes()) {
+            if (dark is Some(wanted)) { if (one.isDark != wanted) { continue; } }
+            out.push(String.from(one.name));
+        }
+        return out;
+    }
+}
+
+/// Writes a theme of the user's own; one of that name is not written over. Its path.
+public fn keepOwnTheme(name: StringView, text: StringView) -> Result<String, String> {
+    if (!isThemeName(name)) { return Err(String.format($"a theme cannot have this name: {name}")); }
+    if (themeOf(name).isSome()) { return Err(String.format($"RexCee has a theme {name}: take another name")); }
+    if (themeIn(name, text) is Err(why)) { return Err(why); }
+    let folder = themesFolder() ?? { return Err(String.from("there is no folder for it")); };
+    let mark: StringView = if (onWindows()) "\\" else "/";
+    let path = String.format($"{folder}{mark}{name}{THEME_END}");
+    if (isThere(path.view())) { return Err(String.format($"{path} is there already")); }
+    // The configuration's own folder may not be there yet.
+    if (folder.view().lastIndexOf(mark) is Some(at)) { let _ = Directory.create(folder.view()[..at]); }
+    let _ = Directory.create(folder.view());
+    var file = File.create(path.view()).ok() ?? { return Err(String.format($"{path} cannot be written")); };
+    if (file.write(text.bytes()).isErr()) { return Err(String.format($"{path} cannot be written")); }
+    return Ok(path);
+}

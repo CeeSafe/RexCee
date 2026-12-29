@@ -106,7 +106,7 @@ fn commandLine() -> Result<Command, ArgError> {
     var split = Command.create("split", "Run a program beside a block")?;
     targets(mut split)?;
     split.option(named("way", "WAY", "Where the new block goes").choices(ways[..]).defaultValue("right"))?;
-    split.option(named("ratio", "PERCENT", "The new block's part").defaultValue("50"))?;
+    split.option(named("ratio", "PERCENT", "The new block's part; half, if not given"))?;
     split.option(flagOf("wait", "Wait for the program, and end as it does"))?;
     starting(mut split)?;
     all.subcommand(split)?;
@@ -332,6 +332,7 @@ fn commandLine() -> Result<Command, ArgError> {
     )?;
     taking.argument(Arg.named("file").help("Its file, if not where that terminal has it"))?;
     taking.option(flagOf("write", "Put the lines into RexCee's configuration, and do not print them"))?;
+    taking.option(named("theme", "NAME", "Make a theme of this name of its colours, and take over nothing else"))?;
     all.subcommand(taking)?;
 
     var updates = Command.create("updates", "Ask GitHub whether there is a newer RexCee")?;
@@ -1054,7 +1055,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             var params = startOf(m, isAway)?;
             params.insert("block", JsonValue.fromU64(targetFor(state, m)?));
             params.insert("way", JsonValue.string(m.value("way") ?? "right"));
-            params.insert("ratio", JsonValue.fromF64(percent(m, "ratio")?));
+            if (m.value("ratio").isSome()) { params.insert("ratio", JsonValue.fromF64(percent(m, "ratio")?)); }
             let made = server.call("block.split", params)?;
             printMade(m, made);
             return waitIfAsked(mut server, m, made);
@@ -1408,18 +1409,20 @@ fn printProblems(config: borrow Config, toOutput: bool) {
 /// Every command with its keys, and those without one.
 fn printThemes(config: borrow Config, json: bool) {
     var out = JsonValue.array();
-    for (one in allThemes()) {
+    let names = config.themeNames(null);
+    for (called in names[..]) {
+        let one = config.themeCalled(called.view()) ?? { continue; };
         let kind: StringView = if (one.isDark) "dark" else "light";
-        let isUsed = one.name == config.darkTheme.view() || one.name == config.lightTheme.view();
+        let isUsed = called.view() == config.darkTheme.view() || called.view() == config.lightTheme.view();
         if (json) {
             var each = JsonValue.object();
-            each.insert("name", JsonValue.string(one.name));
+            each.insert("name", JsonValue.string(called.view()));
             each.insert("kind", JsonValue.string(kind));
             each.insert("used", JsonValue.fromBool(isUsed));
             out.push(each);
         } else {
             let mark: StringView = if (isUsed) "*" else " ";
-            Console.writeLine($"{mark} {one.name:<22} {kind}");
+            Console.writeLine($"{mark} {called:<22} {kind}");
         }
     }
     if (json) { printJson(out); }
