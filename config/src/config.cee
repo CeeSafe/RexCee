@@ -461,7 +461,8 @@ public fn writeSample() -> Result<String, String> {
     return writeWhole(path, sample().view());
 }
 
-/// Writes the file, and makes its folder when that is missing.
+/// Writes the file, and makes its folder when that is missing. What it held is beside it then, as `config.before`. The file itself is
+/// written and not replaced: it may be a link to where the user keeps such files.
 fn writeWhole(path: String, text: StringView) -> Result<String, String> {
     if ((Environment.variable("REXCEE_CONFIG") ?? "").length == 0) {
         if (configFolder() is Some(folder)) {
@@ -470,6 +471,16 @@ fn writeWhole(path: String, text: StringView) -> Result<String, String> {
                 if (folder.view().lastIndexOf("/") is Some(at)) { let _ = Directory.create(folder.view()[..at]); }
             }
             let _ = Directory.create(folder.view());
+        }
+    }
+    if (isThere(path.view())) {
+        let old = textOf(path.view()) ?? String.create();
+        if (old.view() == text) { return Ok(path); }
+        if (old.length > 0) {
+            if (File.create(String.format($"{path}.before").view()) is Ok(made)) {
+                var kept = made;
+                let _ = kept.write(old.view().bytes());
+            }
         }
     }
     var file = File.create(path.view()).ok() ?? { return Err(String.format($"{path} cannot be written")); };
@@ -538,19 +549,6 @@ fn addLast(text: borrow mut String, name: StringView, value: StringView) {
     let end: StringView = if (text.view().contains("\r\n")) "\r\n" else "\n";
     if (!text.view().endsWith("\n")) { text.append(end); }
     addLine(mut text, name, value, end);
-}
-
-/// Puts lines `name = value` into the user's file, each in place of the one that sets the same. The file's path.
-public fn keepLines(lines: Slice<String>) -> Result<String, String> {
-    let path = configPath() ?? { return Err(String.from("there is no folder for it")); };
-    var text = if (!isThere(path.view())) sample() else textOf(path.view()) ?? {
-        return Err(String.format($"{path} cannot be read as text"));
-    };
-    for (line in lines) {
-        let halves = line.view().splitOnce(" = ") ?? { continue; };
-        text = withLine(text.view(), halves.left, halves.right);
-    }
-    return writeWhole(path, text.view());
 }
 
 /// Has the user's file name another computer. What is wrong, else null.
@@ -709,19 +707,5 @@ public fn sample() -> String {
 }
 
 fn appendColor(out: borrow mut String, name: StringView, colors: Colors) {
-    let value = match (name) {
-        "paper" => colors.paper,
-        "side" => colors.side,
-        "raised" => colors.raised,
-        "edge" => colors.edge,
-        "ink" => colors.ink,
-        "quiet" => colors.quiet,
-        "accent" => colors.accent,
-        "alarm" => colors.alarm,
-        "selected" => colors.selected,
-        _ => colors.found,
-    };
-    let short = value >> 8;
-    let made = if ((value & 0xFF) == 0xFF) String.format($"#{short:06x}") else String.format($"#{value:08x}");
-    out.append(made.view());
+    out.append(colorWord(colors.named(name)).view());
 }

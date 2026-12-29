@@ -50,9 +50,8 @@ enum Asking {
     /// The caret of the copy mode has the keys; and the next of keys that follow one another is waited for.
     Reading,
     Following,
-    /// A setting to change, and the text for one.
-    Setting,
-    Value,
+    /// The form for all that can be set.
+    Form,
     /// Whether something is to close.
     Sure,
 }
@@ -141,6 +140,7 @@ struct App {
     /// The folders of this computer that Finder wants opened.
     wantedFolders: Vector<String>;
     updates: Updates;
+    form: FormState;
     trail: Trail;
     /// The clipboard is to go to the block that has the keys.
     pastes: bool;
@@ -149,8 +149,6 @@ struct App {
     reading: Reader?;
     /// The keys that were pressed, or the mode.
     after: String;
-    /// The setting whose text is asked for.
-    changing: String;
     /// An address that another computer wants opened here, until the user says so.
     opening: String;
     /// What waits for the user to say whether it is to close.
@@ -239,12 +237,12 @@ impl App {
         wanted: null,
         wantedFolders: Vector<String>.create(),
         updates: Updates.none(),
+        form: FormState.none(),
         trail: Trail.none(),
         pastes: false,
         turnsFull: false,
         reading: null,
         after: String.create(),
-        changing: String.create(),
         opening: String.create(),
         closing: null,
         fileText: String.create(),
@@ -567,7 +565,7 @@ impl App {
             }
             "themes" => { if (this.asking == Asking.Theme) { this.closeField(); } else { this.openThemes(); } }
             "settings" => {
-                if (this.asking == Asking.Setting) { this.closeField(); } else { this.openField(Asking.Setting); }
+                if (this.asking == Asking.Form) { this.closeField(); } else { this.openForm(); }
             }
             "config-edit" => { this.editFile(); }
             "window-new" => {
@@ -699,7 +697,7 @@ impl App {
                 $" (and {others} more: see `rexcee config check`)",
             ) else String.create();
             this.say(String.format($"Configuration, line {line}: {what}{more}").view());
-        } else if (!first && this.asking != Asking.Setting) {
+        } else if (!first && this.asking != Asking.Form) {
             this.say("Configuration read");
         }
     }

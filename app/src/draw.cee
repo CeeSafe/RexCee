@@ -66,6 +66,8 @@ impl App {
             this.drawReading(mut ui);
         } else if (this.asking == Asking.Following) {
             this.drawFollowing(mut ui);
+        } else if (this.asking == Asking.Form) {
+            this.drawForm(mut ui, metrics);
         } else if (this.asking != Asking.Nothing && this.asking != Asking.Filter) {
             this.drawField(mut ui, metrics);
         }
@@ -572,8 +574,6 @@ impl App {
             Asking.Folder => "Folder for a new window",
             Asking.Path => "Path to write",
             Asking.File => "File of this computer",
-            Asking.Setting => "Setting",
-            Asking.Value => "Nothing for the usual one",
             Asking.Sure =>
                 if (this.opening.length > 0) "The other computer wants this opened" else "Close it, with its programs?",
             _ => "What to do",
@@ -615,15 +615,8 @@ impl App {
         if (entered && adds) { this.addHost(); }
         if (entered && ports) { this.addForward(); }
         if (entered && (adds || ports)) { ui.requestFrame(); }
-        let own = this.asking == Asking.Setting || this.asking == Asking.Value || this.asking == Asking.Sure;
-        if (this.asking == Asking.Setting) {
-            this.listSettings(mut ui, entered);
-        } else if (this.asking == Asking.Sure) {
-            this.listAnswers(mut ui, entered);
-        } else if (this.asking == Asking.Value && entered) {
-            this.keepEntered();
-            ui.requestFrame();
-        }
+        let own = this.asking == Asking.Sure;
+        if (own) { this.listAnswers(mut ui, entered); }
         ui.close();
         if (act.length > 0) {
             this.closeField();

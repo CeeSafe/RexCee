@@ -1,0 +1,801 @@
+// The form for the user's file: a section for each kind of thing, and for each value a control that takes only what it may be. What is
+// changed counts at once, in all windows; what is wrong is said beside it and not written.
+
+import ceeui;
+import ceeui_desktop;
+import rex_config;
+import rex_wire;
+
+const FORM_TEXT: usize = 256;
+/// Earlier files that can be put back.
+const MOST_BACK: usize = 50;
+
+/// A text field of the form. It has what is in the file until the user writes in it.
+struct FormField {
+    name: String;
+    text: [u8; FORM_TEXT];
+    length: usize;
+    edit: TextEdit;
+    shown: String;
+    had: bool;
+}
+
+struct Earlier {
+    text: String;
+    /// What the change left, by which it is seen whether another program has changed the file since.
+    left: String;
+}
+
+struct FormState {
+    section: usize;
+    fields: Vector<FormField>;
+    /// What is wrong, and the name of that which it is said beside.
+    wrong: String;
+    wrongAt: String;
+    back: Vector<Earlier>;
+    openList: String;
+    /// The command whose keys are being changed, and what was chosen so far.
+    command: String;
+    held: [bool; 4];
+    /// What a second press is asked for: the name of a computer to take out, or keys to take over.
+    sure: String;
+    ofLight: bool;
+    closes: bool;
+}
+
+const SECTIONS: [StringView<static>; 9] = [
+    "Appearance", "Terminal", "Windows", "Programs", "Sessions", "Computers", "Keys", "Colours", "The File",
+];
+const COMPUTERS: usize = 5;
+const KEYS: usize = 6;
+const COLORS: usize = 7;
+const FILE: usize = 8;
+
+fn sectionOf(name: StringView) -> usize => match (name) {
+    "font" | "font-size" | "line-height" | "contrast" | "cursor" | "cursor-blink" | "padding" | "dim-others" | "active-edge" =>
+        0,
+    "option-key" | "copy-on-select" | "wheel-speed" | "scrollback" | "shell" | "focus-follows-mouse" => 1,
+    "sidebar" | "windows-in" | "ask-before-closing" | "key-hints" | "tray" | "look-for-updates" => 2,
+    "notices" | "notices-for" | "sounds-for" | "sound-volume" | "badge-for" | "activity" | "activity-order" | "activity-idle" =>
+        3,
+    "connect-hosts" | "ssh-agent-for" => COMPUTERS,
+    _ => 4,
+};
+
+/// What a setting's name does not say.
+fn hintOf(name: StringView) -> StringView<static> => match (name) {
+    "font" => "Its name, such as JetBrains Mono, or a file. It shows once the window is opened anew.",
+    "contrast" => "1 leaves the colours as they are, 21 is black on white.",
+    "option-key" => "text writes the letter's own sign, alt gives the program Alt.",
+    "scrollback" => "For terminals that are opened from now on.",
+    "shell" => "By its whole path. Your own shell if left empty.",
+    "session-folder" => "Your home folder if left empty.",
+    "keep-sessions" => "all keeps what the blocks have shown, too. Programs are not started again.",
+    "look-for-updates" => "Asks GitHub. It tells you, and installs nothing.",
+    "notices" => "While the window is in the background.",
+    _ => "",
+};
+
+impl FormState {
+    fn none() -> FormState => FormState {
+        section: 0, fields: Vector<FormField>.create(), wrong: String.create(), wrongAt: String.create(),
+        back: Vector<Earlier>.create(), openList: String.create(), command: String.create(), held: [false; 4], sure: String.create(),
+        ofLight: false, closes: false,
+    };
+
+    /// The place of a field, which is made with the value that it has.
+    fn fieldOf(borrow mut this, name: StringView, value: StringView) -> usize {
+        for (i in 0..this.fields.length) { if (this.fields[i].name.view() == name) { return i; } }
+        this.fields.push(FormField {
+            name: String.from(
+                name,
+            ), text: [0u8; FORM_TEXT], length: 0, edit: TextEdit.at(0), shown: String.create(), had: false,
+        });
+        this.fields[this.fields.length - 1].fill(value);
+        return this.fields.length - 1;
+    }
+
+    fn textOf(borrow this, name: StringView) -> String {
+        for (i in 0..this.fields.length) {
+            if (this.fields[i].name.view() == name) { return String.from(this.fields[i].view()); }
+        }
+        return String.create();
+    }
+
+    fn empty(borrow mut this, name: StringView) {
+        for (i in 0..this.fields.length) { if (this.fields[i].name.view() == name) { this.fields[i].fill(""); } }
+    }
+}
+
+impl FormField {
+    fn fill(borrow mut this, value: StringView) {
+        this.shown = String.from(value);
+        // One that is longer than the field is not cut: the form shows it, and has it changed in the file.
+        let bytes = if (value.length > FORM_TEXT) "".bytes() else value.bytes();
+        for (i in 0..bytes.length) { this.text[i] = bytes[i]; }
+        this.length = bytes.length;
+        this.edit = TextEdit.at(bytes.length);
+    }
+
+    fn view(borrow this) -> StringView => StringView.fromUtf8(this.text[..this.length]) ?? "";
+}
+
+/// A button that Tab reaches.
+fn formButton(ui: borrow mut Ui, c: Colors, id: StringView, title: StringView, chosen: bool) -> bool {
+    let h = hashId(id);
+    ui.registerFocusable(h);
+    ui.open(
+        Style.row().id(id).h(Size.fixed(26.0)).px(10.0).rounded(Radius.Md).alignXY(AxisAlign.Center, AxisAlign.Center)
+            .bg(if (chosen) c.edge else c.raised).border(1.0, if (chosen || ui.hasFocus(h)) c.accent else c.edge)
+            .hover(Style.of().border(1.0, c.quiet)).cursor(Cursor.Pointer),
+    );
+    ui.label(title, look(13.0, c.ink));
+    ui.close();
+    let node = ui.access(h, AccessRole.Button, title.bytes());
+    ui.accessFlag(node, ACCESS_SELECTED, chosen);
+    return ui.clicked(id) || ui.activatedByKey(h);
+}
+
+fn formNote(ui: borrow mut Ui, c: Colors, text: StringView) {
+    ui.label(text, TextStyle.of().size(12.0).color(c.quiet));
+}
+
+impl App {
+    fn openForm(borrow mut this) {
+        this.openField(Asking.Form);
+        this.form.closes = false;
+        this.form.wrongAt.clear();
+        this.form.command.clear();
+        this.form.sure.clear();
+        this.form.openList.clear();
+        // What was entered before and left there is not what the file has.
+        this.form.fields.clear();
+    }
+
+    /// Takes up what a change came to: it can be undone, or is said to be wrong beside `name`.
+    fn formChanged(borrow mut this, name: StringView, before: String, done: Result<String, String>) -> bool {
+        this.form.wrongAt.clear();
+        this.form.sure.clear();
+        match (done) {
+            Err(why) => {
+                this.form.wrong = why;
+                this.form.wrongAt = String.from(name);
+                return false;
+            }
+            Ok(_) => {}
+        }
+        let left = configText();
+        if (left.view() == before.view()) { return true; }
+        if (this.form.back.length == MOST_BACK) { let _ = this.form.back.remove(0); }
+        this.form.back.push(Earlier { text: before, left: left });
+        this.readAgain();
+        return true;
+    }
+
+    fn formUndo(borrow mut this) {
+        let last = this.form.back.pop() ?? { return; };
+        this.form.wrongAt.clear();
+        match (putBack(last.left.view(), last.text.view())) {
+            Ok(_) => { this.readAgain(); }
+            Err(why) => {
+                this.form.back.clear();
+                this.form.wrong = why;
+                this.form.wrongAt = String.from("undo");
+            }
+        }
+    }
+
+    fn drawForm(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        let c = this.colors;
+        let screen = ui.screenSize();
+        let opened = this.fieldFocus;
+        this.fieldFocus = false;
+        if (opened) { ui.setFocus(hashId("form-find")); }
+        // A text that was being written is taken in the frame after the press that ended it: only then does the form go.
+        let goes = replace(mut this.form.closes, false);
+        if (ui.keyPressed(Key.Escape)) {
+            ui.requestFrame();
+            if (this.form.openList.length > 0) {
+                this.form.openList.clear();
+            } else if (this.form.command.length > 0) {
+                this.form.command.clear();
+            } else {
+                this.closeField();
+                return;
+            }
+        }
+        // Nothing behind it is pressed.
+        ui.open(
+            Style.box().id("form-behind").absolute().left(0.0).top(0.0).z(70).w(
+                Size.fixed(screen.w),
+            ).h(Size.fixed(screen.h))
+                .bg(c.paper & 0xFFFFFF00 | 0xB0),
+        );
+        ui.close();
+        let width = (screen.w - 40.0).min(880.0);
+        let height = (screen.h - 60.0).min(680.0);
+        ui.open(
+            Style.column().id("form-card").absolute().left(
+                ((screen.w - width) / 2.0).round(),
+            ).top(((screen.h - height) / 2.0).round()).z(80)
+                .w(Size.fixed(width)).h(Size.fixed(height)).bg(c.side).border(1.0, c.edge).rounded(Radius.Lg).clip(),
+        );
+        ui.open(
+            Style.row().w(Size.grow()).h(Size.fixed(48.0)).px(14.0).gap(10.0).items(Items.Center).borderB(1.0, c.edge),
+        );
+        ui.label("Settings", look(16.0, c.ink));
+        ui.open(Style.box().w(Size.grow()));
+        ui.close();
+        ui.open(Style.box().w(Size.fixed((width * 0.3).min(240.0))));
+        Controls.textFieldWith(
+            mut ui, metrics, "form-find", mut this.field[..], mut this.fieldLength, mut this.fieldEdit, "Find a setting", 8.0,
+        );
+        ui.close();
+        if (opened) { ui.setFocus(hashId("form-find")); }
+        let undo = this.form.back.length > 0 && formButton(mut ui, c, "form-undo", "Undo", false);
+        if (formButton(mut ui, c, "form-done", "Done", false)) {
+            this.form.closes = true;
+            ui.requestFrame();
+        }
+        ui.close();
+        ui.open(Style.row().w(Size.grow()).h(Size.grow()));
+        let finds = this.fieldLength > 0;
+        ui.open(Style.column().w(Size.fixed(150.0)).h(Size.grow()).p(8.0).gap(2.0).borderR(1.0, c.edge));
+        for (i in 0..SECTIONS.length) {
+            let id = String.format($"form-section-{i}");
+            let wrong = i == FILE && this.config.problems.length > 0;
+            if (choiceRow(
+                mut ui,
+                c,
+                id.view(),
+                SECTIONS[i],
+                if (wrong) "!" else "",
+                i == this.form.section && !finds,
+            )) {
+                this.form.section = i;
+                this.form.wrongAt.clear();
+                this.form.command.clear();
+                this.form.openList.clear();
+                this.form.sure.clear();
+                this.fieldLength = 0;
+                this.fieldEdit = TextEdit.at(0);
+                ui.scrollToTop("form-list");
+                ui.requestFrame();
+            }
+        }
+        ui.close();
+        ui.open(
+            Style.column().id("form-list").w(
+                Size.grow(),
+            ).h(Size.grow()).px(18.0).py(10.0).gap(4.0).scroll(ScrollAxis.Vertical),
+        );
+        this.formWrong(mut ui, "undo");
+        if (finds) {
+            this.formFound(mut ui, metrics);
+        } else {
+            let section = this.form.section;
+            if (section == 0) { this.formThemes(mut ui); }
+            if (section == COMPUTERS) { this.formComputers(mut ui, metrics); }
+            for (one in allSettings()) {
+                if (sectionOf(one.name) == section) { this.formSetting(mut ui, metrics, one); }
+            }
+            if (section == KEYS) { this.formKeys(mut ui, metrics, ""); }
+            if (section == COLORS) { this.formColors(mut ui, metrics); }
+            if (section == FILE) { this.formFile(mut ui); }
+        }
+        ui.close();
+        ui.close();
+        ui.close();
+        if (undo) {
+            this.formUndo();
+            ui.requestFrame();
+        }
+        if (goes) {
+            // What is wrong keeps the form open, for the user to see that it was not taken.
+            if (this.form.wrongAt.length == 0) { this.closeField(); }
+            ui.requestFrame();
+        }
+    }
+
+    fn formWrong(borrow this, ui: borrow mut Ui, name: StringView) {
+        if (this.form.wrongAt.length == 0 || this.form.wrongAt.view() != name) { return; }
+        ui.label(this.form.wrong.view(), TextStyle.of().size(12.0).color(this.colors.alarm));
+    }
+
+    /// Opens a row with its title; what is drawn next is at its other end, until `ui.close()`.
+    fn formRow(borrow this, ui: borrow mut Ui, title: StringView) {
+        ui.open(Style.row().w(Size.grow()).minH(38.0).gap(8.0).items(Items.Center));
+        ui.label(title, look(14.0, this.colors.ink));
+        ui.open(Style.box().w(Size.grow()));
+        ui.close();
+    }
+
+    /// A text field that is `value`, or what was written in it once that is to count.
+    fn formText(
+        borrow mut this,
+        ui: borrow mut Ui,
+        metrics: borrow Raster,
+        name: StringView,
+        value: StringView,
+        hint: StringView,
+        width: f32,
+    ) -> String? {
+        let i = this.form.fieldOf(name, value);
+        let id = String.format($"form-text-{name}");
+        let h = hashId(id.view());
+        // The file has another value now: undone, or changed elsewhere.
+        if (this.form.fields[i].shown.view() != value) { this.form.fields[i].fill(value); }
+        if (value.length > FORM_TEXT) {
+            formNote(mut ui, this.colors, "Too long for the form: it can be changed in the file");
+            return null;
+        }
+        let field = borrow mut this.form.fields[i];
+        let entered = ui.hasFocus(h) && ui.keyPressed(Key.Enter);
+        ui.open(Style.box().w(Size.fixed(width)));
+        Controls.textFieldWith(
+            mut ui,
+            metrics,
+            id.view(),
+            mut field.text[..],
+            mut field.length,
+            mut field.edit,
+            hint,
+            6.0,
+        );
+        ui.close();
+        let has = ui.hasFocus(h);
+        let left = field.had && !has;
+        field.had = has;
+        if ((!left && !entered) || field.view() == value) { return null; }
+        return Some(String.from(field.view()));
+    }
+
+    fn formSetting(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster, one: Preference) {
+        let c = this.colors;
+        let mac = ui.usesCommand();
+        if (one.name == "ssh-agent-for" || (one.name == "option-key" && !mac) || (one.name == "sound-volume" && !mac)) {
+            return;
+        }
+        let value = this.config.valueOf(one.name);
+        let usual = Config.usual().valueOf(one.name).view() == value.view();
+        var next: String? = null;
+        var drops = false;
+        ui.open(Style.column().w(Size.grow()));
+        this.formRow(mut ui, one.title);
+        if (!usual) { drops = formButton(mut ui, c, String.format("form-usual-{}", one.name).view(), "Usual", false); }
+        match (one.kind) {
+            SettingKind.Switch => {
+                var on = value.view() == "on";
+                if (Controls.switchToggle(mut ui, String.format("form-{}", one.name).view(), one.title, mut on)) {
+                    next = Some(String.from(if (on) "on" else "off"));
+                }
+            }
+            SettingKind.Choice(words) => {
+                for (word in words.split(" ")) {
+                    if (formButton(
+                        mut ui,
+                        c,
+                        String.format("form-{}-{}", one.name, word).view(),
+                        word,
+                        word == value.view(),
+                    )) {
+                        next = Some(String.from(word));
+                    }
+                }
+            }
+            SettingKind.Number(_, _, _) => {
+                if (formButton(mut ui, c, String.format("form-less-{}", one.name).view(), "−", false)) {
+                    next = this.config.stepOf(one, true);
+                }
+                if (this.formText(
+                    mut ui,
+                    metrics,
+                    one.name,
+                    value.view(),
+                    "",
+                    76.0,
+                ) is Some(text)) { next = Some(text); }
+                if (formButton(mut ui, c, String.format("form-more-{}", one.name).view(), "+", false)) {
+                    next = this.config.stepOf(one, false);
+                }
+            }
+            SettingKind.Text => {
+                if (one.name == "font" || one.name == "shell" || one.name == "session-folder") {
+                    next = this.formText(mut ui, metrics, one.name, value.view(), "as usual", 300.0);
+                } else {
+                    // Some of the four states of a program.
+                    for (state in ["working", "blocked", "error", "done"]) {
+                        let on = holdsWord(value.view(), state);
+                        if (formButton(mut ui, c, String.format("form-{}-{}", one.name, state).view(), state, on)) {
+                            next = Some(withWord(value.view(), state, !on));
+                        }
+                    }
+                }
+            }
+        }
+        ui.close();
+        if (hintOf(one.name).length > 0) { formNote(mut ui, c, hintOf(one.name)); }
+        this.formWrong(mut ui, one.name);
+        ui.close();
+        let before = configText();
+        if (drops) {
+            this.formChanged(one.name, before, dropLine(one.name));
+        } else if (next is Some(text)) {
+            this.formChanged(one.name, before, keepSetting(one.name, text.view()));
+        } else {
+            return;
+        }
+        ui.requestFrame();
+    }
+
+    fn formThemes(borrow mut this, ui: borrow mut Ui) {
+        let c = this.colors;
+        let word = this.config.lookWord();
+        var lines = Vector<String>.create();
+        this.formRow(mut ui, "Look");
+        for (one in ["system", "dark", "light"]) {
+            if (formButton(mut ui, c, String.format($"form-look-{one}").view(), one, one == word)) {
+                lines.push(String.format($"theme = {one}"));
+            }
+        }
+        ui.close();
+        for (dark in [true, false]) {
+            let now = if (dark) this.config.darkTheme.clone() else this.config.lightTheme.clone();
+            let id: StringView = if (dark) "form-dark-theme" else "form-light-theme";
+            var names = Vector<StringView>.create();
+            var at: usize = 0;
+            for (one in allThemes()) {
+                if (one.isDark != dark) { continue; }
+                if (one.name == now.view()) { at = names.length; }
+                names.push(one.name);
+            }
+            this.formRow(mut ui, if (dark) "Theme While It Is Dark" else "Theme While It Is Light");
+            ui.open(Style.box().w(Size.fixed(210.0)));
+            var open = this.form.openList.view() == id;
+            let was = open;
+            if (Controls.dropdown(mut ui, id, names[..], mut at, mut open)) {
+                // One that `theme` names would go over it.
+                if (this.config.hasOneTheme()) { lines.push(String.format($"theme = {word}")); }
+                lines.push(String.format("{} = {}", if (dark) "dark-theme" else "light-theme", names[at]));
+            }
+            if (open != was) { this.form.openList = String.from(if (open) id else ""); }
+            ui.close();
+            ui.close();
+        }
+        this.formWrong(mut ui, "theme");
+        if (lines.length == 0) { return; }
+        this.formChanged("theme", configText(), keepLines(lines[..]));
+        ui.requestFrame();
+    }
+
+    fn formComputers(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        let c = this.colors;
+        formNote(mut ui, c, "Other computers that have RexCee. The address is as ssh takes it: me@laptop.local");
+        for (i in 0..this.config.hosts.length) {
+            let name = this.config.hosts[i].name.clone();
+            var address = this.config.hosts[i].address.clone();
+            if (this.config.hosts[i].program.view() != "rexcee") {
+                address.append(" ");
+                address.append(this.config.hosts[i].program.view());
+            }
+            let place = String.format($"host {name}");
+            let gone = String.format($"form-host-gone-{name}");
+            let asked = this.form.sure.view() == gone.view();
+            this.formRow(mut ui, name.view());
+            let next = this.formText(mut ui, metrics, place.view(), address.view(), "me@computer", 260.0);
+            let removes = formButton(mut ui, c, gone.view(), if (asked) "Really Remove" else "Remove", asked);
+            ui.close();
+            this.formRow(mut ui, "    May use the keys of your SSH agent");
+            var lends = this.config.lendsTo(name.view());
+            let turned = Controls.switchToggle(
+                mut ui,
+                String.format($"form-agent-{name}").view(),
+                "May use your SSH agent",
+                mut lends,
+            );
+            ui.close();
+            formNote(mut ui, c, "With your agent's keys, whoever rules that computer can log in elsewhere as you.");
+            this.formWrong(mut ui, place.view());
+            let before = configText();
+            let agents = this.config.valueOf("ssh-agent-for");
+            if (removes && !asked) {
+                this.form.sure = gone;
+            } else if (removes) {
+                var done: Result<String, String> = Ok(String.create());
+                if (lends) {
+                    done = keepSetting("ssh-agent-for", withPlainWord(agents.view(), name.view(), false).view());
+                }
+                if (done.isOk()) { if (dropHost(name.view()) is Some(wrong)) { done = Err(wrong); } }
+                this.formChanged(place.view(), before, done);
+            } else if (turned) {
+                let words = withPlainWord(agents.view(), name.view(), lends);
+                this.formChanged(place.view(), before, keepSetting("ssh-agent-for", words.view()));
+            } else if (next is Some(text)) {
+                this.formChanged(place.view(), before, keepLine(place.view(), text.view()));
+            } else {
+                continue;
+            }
+            ui.requestFrame();
+            // The list is another now.
+            break;
+        }
+        ui.open(Style.row().w(Size.grow()).minH(44.0).gap(8.0).items(Items.Center));
+        let _ = this.formText(mut ui, metrics, "new-name", "", "Name, such as laptop", 200.0);
+        let _ = this.formText(mut ui, metrics, "new-address", "", "me@laptop.local", 260.0);
+        let adds = formButton(mut ui, c, "form-host-add", "Add", false);
+        ui.close();
+        this.formWrong(mut ui, "new-host");
+        if (!adds) { return; }
+        let before = configText();
+        let (name, address) = (this.form.textOf("new-name"), this.form.textOf("new-address"));
+        let wrong = keepHost(name.view().trim(), address.view().trim());
+        if (this.formChanged(
+            "new-host",
+            before,
+            match (wrong) { Some(why) => Err(why), null => Ok(String.create()) },
+        )) {
+            this.form.empty("new-name");
+            this.form.empty("new-address");
+        }
+        ui.requestFrame();
+    }
+
+    /// The commands that a query finds, each with its keys.
+    fn formKeys(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster, query: StringView) {
+        let c = this.colors;
+        let mac = ui.usesCommand();
+        if (query.length == 0 && mac) {
+            let quick = this.config.quickKey.clone();
+            this.formRow(mut ui, "Quick Terminal, from Any Program");
+            let next = this.formText(mut ui, metrics, "quick-key", quick.view(), "such as ctrl-alt-space", 220.0);
+            ui.close();
+            this.formWrong(mut ui, "quick-key");
+            if (next is Some(text)) {
+                let keys = if (text.view().trim().length > 0) text.view().trim() else "none";
+                this.formChanged("quick-key", configText(), keepLine("quick-key", keys));
+                ui.requestFrame();
+            }
+        }
+        var names = Vector<Choice>.create();
+        for (i in 0..this.config.commands.length) {
+            names.push(
+                Choice { name: this.config.commands[i].name.clone(), title: this.config.commands[i].title.clone() },
+            );
+        }
+        for (one in allCommands()) {
+            names.push(Choice { name: String.from(one.name), title: String.from(one.title) });
+        }
+        for (i in 0..names.length) {
+            if (rankOf(names[i].title.view(), query).isNull()) { continue; }
+            let name = names[i].name.clone();
+            let keys = this.config.keyFor(name.view(), mac);
+            let id = String.format($"form-key-{name}");
+            if (choiceRow(
+                mut ui,
+                c,
+                id.view(),
+                names[i].title.view(),
+                keys.view(),
+                this.form.command.view() == name.view(),
+            )) {
+                let same = this.form.command.view() == name.view();
+                this.form.command = if (same) String.create() else name.clone();
+                this.form.wrongAt.clear();
+                this.form.sure.clear();
+                this.startKey(keys.view());
+                ui.requestFrame();
+            }
+            if (this.form.command.view() == name.view()) { this.formKey(mut ui, metrics, name.view(), keys.view()); }
+        }
+    }
+
+    /// Has the boxes for a key show the one that there is.
+    fn startKey(borrow mut this, keys: StringView) {
+        this.form.held = [false; 4];
+        var rest = keys;
+        let words = ["cmd-", "ctrl-", "alt-", "shift-"];
+        // Keys that follow one another are the file's.
+        if (keys.contains(" ")) { rest = ""; }
+        for (i in 0..4usize) {
+            if (!rest.startsWith(words[i])) { continue; }
+            this.form.held[i] = true;
+            rest = rest[words[i].length..];
+        }
+        let i = this.form.fieldOf("key", "");
+        this.form.fields[i].fill(rest);
+        this.form.fields[i].shown.clear();
+    }
+
+    fn formKey(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster, command: StringView, now: StringView) {
+        let c = this.colors;
+        let mac = ui.usesCommand();
+        ui.open(Style.column().w(Size.grow()).p(10.0).gap(8.0).rounded(Radius.Md).bg(c.paper));
+        ui.open(Style.row().w(Size.grow()).gap(6.0).items(Items.Center));
+        let titles: [StringView; 4] = if (mac) [
+            "⌘ Command",
+            "⌃ Control",
+            "⌥ Option",
+            "⇧ Shift",
+        ] else ["Windows", "Ctrl", "Alt", "Shift"];
+        for (i in 0..4usize) {
+            // Windows keeps the keys with its own one for itself.
+            if (i == 0 && !mac) { continue; }
+            if (formButton(mut ui, c, String.format($"form-held-{i}").view(), titles[i], this.form.held[i])) {
+                this.form.held[i] = !this.form.held[i];
+                this.form.sure.clear();
+                ui.requestFrame();
+            }
+        }
+        let entered = this.formText(
+            mut ui,
+            metrics,
+            "key",
+            "",
+            "d, f5, left…",
+            110.0,
+        ).isSome() && ui.keyPressed(Key.Enter);
+        let asked = this.form.sure.length > 0;
+        let saves = formButton(mut ui, c, "form-key-save", if (asked) "Take Them Over" else "Save", asked);
+        let none = now.length > 0 && formButton(mut ui, c, "form-key-none", "No Key", false);
+        let usual = usualKey(command, mac);
+        let resets = usual.length > 0 && usual.view() != now && formButton(
+            mut ui,
+            c,
+            "form-key-usual",
+            usual.view(),
+            false,
+        );
+        ui.close();
+        if (now.contains(" ")) { formNote(mut ui, c, "Keys that follow one another are changed in the file."); }
+        this.formWrong(mut ui, "key");
+        ui.close();
+        if (!(saves || entered || none || resets)) { return; }
+        ui.requestFrame();
+        var keys = String.create();
+        if (resets) {
+            keys = usual.clone();
+        } else if (!none) {
+            let words = ["cmd-", "ctrl-", "alt-", "shift-"];
+            for (i in 0..4usize) { if (this.form.held[i]) { keys.append(words[i]); } }
+            keys.append(this.form.textOf("key").view().trim());
+        }
+        if (!none && keysOf(keys.view()).isNull()) {
+            this.form.wrong = String.from("A key needs Command, Control or Alt with it, unless it is one of f1 to f12");
+            this.form.wrongAt = String.from("key");
+            return;
+        }
+        let spelled = keysOf(keys.view()) ?? String.create();
+        let other = this.config.doneBy(spelled.view(), mac);
+        let takes = this.form.sure.view() == spelled.view();
+        if (other.length > 0 && other.view() != command && !takes) {
+            let title = this.commandTitle(other.view());
+            this.form.wrong = String.format($"{spelled} is for: {title}");
+            this.form.wrongAt = String.from("key");
+            this.form.sure = spelled;
+            // The button takes over what the boxes say.
+            this.startKey(keys.view());
+            return;
+        }
+        if (this.formChanged(
+            "key",
+            configText(),
+            keepKey(command, spelled.view(), takes, mac),
+        )) { this.form.command.clear(); }
+    }
+
+    fn commandTitle(borrow this, name: StringView) -> String {
+        for (one in allCommands()) { if (one.name == name) { return String.from(one.title); } }
+        return this.config.titleOf(name);
+    }
+
+    fn formColors(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        let c = this.colors;
+        let light = this.form.ofLight;
+        let theme = if (light) this.config.lightTheme.clone() else this.config.darkTheme.clone();
+        ui.open(Style.row().w(Size.grow()).minH(38.0).gap(8.0).items(Items.Center));
+        if (formButton(mut ui, c, "form-of-dark", "While It Is Dark", !light)) { this.form.ofLight = false; }
+        if (formButton(mut ui, c, "form-of-light", "While It Is Light", light)) { this.form.ofLight = true; }
+        ui.close();
+        // The rows of the other one come with the next frame.
+        if (this.form.ofLight != light) { ui.requestFrame(); }
+        formNote(
+            mut ui,
+            c,
+            "Your own colours go over those of any theme. #rrggbb, or #rrggbbaa for one that lets through what is behind.",
+        );
+        let colors = this.config.colorsOf(themeOf(theme.view()) ?? { return; });
+        let kind: StringView = if (light) "light" else "dark";
+        for (i in 0..ALL_COLORS) {
+            let own = colorNameAt(i);
+            let name = String.format($"{kind}.{own}");
+            let value = colors.named(own.view());
+            var drops = false;
+            this.formRow(mut ui, colorTitle(i));
+            if (this.config.hasOwnColor(light, own.view())) {
+                drops = formButton(mut ui, c, String.format($"form-usual-{name}").view(), "The Theme's", false);
+            }
+            ui.open(
+                Style.box().w(Size.fixed(26.0)).h(Size.fixed(26.0)).rounded(Radius.Md).bg(value).border(1.0, c.quiet),
+            );
+            ui.close();
+            let next = this.formText(mut ui, metrics, name.view(), colorWord(value).view(), "#rrggbb", 120.0);
+            ui.close();
+            this.formWrong(mut ui, name.view());
+            if (drops) {
+                this.formChanged(name.view(), configText(), dropLine(name.view()));
+            } else if (next is Some(text)) {
+                this.formChanged(name.view(), configText(), keepLine(name.view(), text.view()));
+            } else {
+                continue;
+            }
+            ui.requestFrame();
+        }
+    }
+
+    fn formFile(borrow mut this, ui: borrow mut Ui) {
+        let c = this.colors;
+        let path = configPath() ?? String.create();
+        ui.label("All of this is in one file of yours:", look(14.0, c.ink));
+        formNote(mut ui, c, path.view());
+        formNote(
+            mut ui,
+            c,
+            "The form changes only the lines that it has to, and keeps the file from before a change beside it, as config.before.",
+        );
+        formNote(
+            mut ui,
+            c,
+            "Commands of your own, conditions, modes, keys that follow one another and what is done at events are written there.",
+        );
+        ui.open(Style.row().w(Size.grow()).minH(44.0).gap(8.0).items(Items.Center));
+        let edits = formButton(mut ui, c, "form-edit", "Open the File", false);
+        let copies = formButton(mut ui, c, "form-path", "Copy Its Path", false);
+        ui.close();
+        if (this.config.problems.length == 0) { formNote(mut ui, c, "Nothing is wrong in it."); }
+        for (i in 0..this.config.problems.length) {
+            let line = this.config.problems[i].line;
+            let what = this.config.problems[i].what.clone();
+            ui.label(String.format($"Line {line}: {what}").view(), TextStyle.of().size(13.0).color(c.alarm));
+        }
+        if (copies) { this.copied = Some(path); }
+        if (edits) {
+            this.closeField();
+            this.editFile();
+            ui.requestFrame();
+        }
+    }
+
+    /// What the query finds, from all sections.
+    fn formFound(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        let query = String.from(this.fieldText());
+        let found = settingsFor(query.view(), ui.usesCommand());
+        for (one in found) { this.formSetting(mut ui, metrics, one); }
+        if (rankOf("Theme Look Colours", query.view()) is Some(rank)) { if (rank < 2) { this.formThemes(mut ui); } }
+        this.formKeys(mut ui, metrics, query.view());
+    }
+}
+
+fn holdsWord(words: StringView, word: StringView) -> bool {
+    for (one in words.split(" ")) { if (one == word) { return true; } }
+    return false;
+}
+
+fn withPlainWord(words: StringView, word: StringView, there: bool) -> String {
+    var out = String.create();
+    for (one in words.split(" ")) {
+        if (one.length == 0 || one == word) { continue; }
+        if (out.length > 0) { out.append(" "); }
+        out.append(one);
+    }
+    if (there) {
+        if (out.length > 0) { out.append(" "); }
+        out.append(word);
+    }
+    return out;
+}
+
+/// As `withPlainWord`, where no words are `none`.
+fn withWord(words: StringView, word: StringView, there: bool) -> String {
+    let out = withPlainWord(if (words == "none") "" else words, word, there);
+    return if (out.length > 0) out else String.from("none");
+}

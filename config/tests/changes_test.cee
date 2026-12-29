@@ -1,0 +1,65 @@
+fn begin(name: StringView, text: StringView) -> String {
+    let folder = Environment.variable("TMPDIR") ?? "/tmp";
+    let id = Process.id();
+    let path = String.format($"{folder}/rexcee-form-{id}-{name}");
+    let _ = Environment.setVariable("REXCEE_CONFIG", path.view());
+    if (File.create(path.view()) is Ok(file)) {
+        var out = file;
+        let _ = out.write(text.bytes());
+    }
+    return path;
+}
+
+fn finish(path: String) {
+    let _ = File.remove(path.view());
+    let _ = File.remove(String.format($"{path}.before").view());
+    let _ = Environment.removeVariable("REXCEE_CONFIG");
+}
+
+/// One test, since they have the environment between them.
+@test
+fn theFormChangesTheFile() -> Result<void, TestFailure> {
+    let first = "# mine\nkey ctrl-alt-x = split-right\nfont-size = 14\nif system is \"none\"\npadding = 4\nend\ndark.paper = #101010\n";
+    let path = begin("a", first);
+    // What is wrong is not written.
+    Check.isTrue(keepLine("dark.paper", "#12").isErr() && keepLine("theme", "Nothing").isErr() && keepLine("a", "b").isErr(), "wrong")?;
+    Check.isTrue(keepLine("theme", "dark\nshell = x").isErr(), "two lines")?;
+    Check.equalText(first, configText().view())?;
+    // One value, in its place; and the file as it was is beside.
+    Check.isTrue(keepLine("dark.paper", "#202020").isOk(), "a colour")?;
+    Check.isTrue(configText().view().endsWith("dark.paper = #202020\n") && configText().view().startsWith("# mine\n"), "its place")?;
+    Check.equalText(first, (textOf(String.format($"{path}.before").view()) ?? String.create()).view())?;
+    Check.isTrue(Config.load().hasOwnColor(false, "paper") && !Config.load().hasOwnColor(true, "paper"), "of the dark theme")?;
+    let left = configText();
+    Check.isTrue(putBack("another", first).isErr() && putBack(left.view(), first).isOk(), "put back")?;
+    Check.equalText(first, configText().view())?;
+    // Usual again; what a condition sets is not touched.
+    Check.isTrue(dropLine("font-size").isOk() && dropLine("padding").isErr(), "usual")?;
+    Check.isTrue(!configText().view().contains("font-size") && configText().view().contains("padding = 4"), "the rest")?;
+    // Keys.
+    Check.equalText("cmd-d", usualKey("split-right", true).view())?;
+    Check.isTrue(keepKey("split-right", "d", false, true).isErr(), "a plain key")?;
+    Check.isTrue(keepKey("split-right", "cmd-t", false, true).isErr(), "taken")?;
+    Check.isTrue(keepKey("split-right", "Cmd-Alt-Y", false, true).isOk(), "new keys")?;
+    let changed = Config.load();
+    Check.equalText("cmd-alt-y", changed.keyFor("split-right", true).view())?;
+    Check.equalText("", changed.doneBy("cmd-d", true).view())?;
+    Check.isTrue(!configText().view().contains("ctrl-alt-x"), "the ones before are gone")?;
+    Check.isTrue(keepKey("split-right", "cmd-t", true, true).isOk(), "taken over")?;
+    Check.equalText("split-right", Config.load().doneBy("cmd-t", true).view())?;
+    Check.isTrue(keepKey("window-new", "", false, true).isOk(), "one without keys has none")?;
+    Check.equalText("split-right", Config.load().doneBy("cmd-t", true).view())?;
+    Check.isTrue(keepKey("split-right", "cmd-d", false, true).isOk(), "the usual ones")?;
+    Check.isTrue(!configText().view().contains("cmd-d"), "need no line")?;
+    Check.isTrue(keepKey("split-right", "cmd-=", true, true).isOk(), "the key =")?;
+    Check.equalText("split-right", Config.load().doneBy("cmd-=", true).view())?;
+    Check.isTrue(keepKey("split-right", "", false, true).isOk() && Config.load().keyFor("split-right", true).length == 0, "none")?;
+    Check.isTrue(Config.load().problems.length == 0, configText().view())?;
+    finish(path);
+    // A file with something wrong can still be changed, but not made worse.
+    let bad = begin("b", "nonsense = 1\nkey ctrl-alt-s r = split-right\n");
+    Check.isTrue(keepLine("light.1", "#ff0000").isOk(), "the old mistake stays")?;
+    Check.isTrue(keepKey("window-new", "ctrl-alt-s", false, true).isErr(), "begins others")?;
+    finish(bad);
+    return Ok();
+}

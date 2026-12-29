@@ -211,12 +211,18 @@ the sessions without that, `keep-sessions = nothing` keeps nothing and removes w
 
 ### Settings
 
-"Settings" at the window's upper right (⌘, or Ctrl+comma) lists them with their values: Up and Down choose one, Left and Right change it, Return
-enters a name or a path. Each change is written into the configuration file, and all else in that stays. They are the font, its size and
-the height of its lines, the least contrast, the cursor, the space around terminals, what sets the block with the keys apart, whether the
-keys follow the pointer, copying what is selected at once, Option as Alt on a Mac, the wheel's speed, the rows kept of the past, whether
-closing is asked about, the folder of new sessions, and the shell. `font` is a name such as `JetBrains Mono`, or a font's file, and counts once
-the window is opened anew. The file may be changed by hand as well: the window sees that within a second while it is used.
+"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all of them, in sections: appearance, terminal, windows, programs,
+sessions, other computers, keys and colours. The field at the top finds a setting or a command by its name.
+
+- Each value has a control that takes only what it may be. What is wrong is said beside it, and not written.
+- A change counts at once, in all windows. "Undo" takes back one after another, and "Usual" gives a single value back.
+- Keys: choose a command, then its keys. Keys that do something else are taken over only when you press once more.
+- A text counts at Return, or when you leave the field. Escape leaves it as it was.
+
+All of it is in one text file, of which "The File" shows the place and what is wrong in it. The form changes only the lines that it has to: your
+comments, conditions and own commands stay. The file from before the last change is beside it, as `config.before`. You can change the
+file by hand as well, and for conditions, modes and commands of your own you have to ([docs/CONFIGURATION.md](docs/CONFIGURATION.md)). The window
+sees that within a second while it is used. A font counts once the window is opened anew.
 
 ### Copy mode
 

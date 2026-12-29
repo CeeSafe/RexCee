@@ -1,4 +1,4 @@
-// The list of settings, which writes the user's file; the question before something closes; and the font of the user's own.
+// Which settings a query finds; the user's file; the question before something closes; and the font of the user's own.
 
 import ceeui;
 import ceeui_desktop;
@@ -57,64 +57,6 @@ fn lean(raster: borrow mut Raster, id: u32, upright: u32) {
 }
 
 impl App {
-    /// The rows of the settings below the field: Left and Right change the chosen one, Return the next value or a text.
-    fn listSettings(borrow mut this, ui: borrow mut Ui, entered: bool) {
-        let all = settingsFor(this.fieldText(), ui.usesCommand());
-        let found = all.length;
-        if (found == 0) { return; }
-        this.chosen = this.chosen.min(found - 1);
-        if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found; }
-        if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found - 1) % found; }
-        let back = ui.keyHit(Key.Left);
-        var taken = entered || back || ui.keyHit(Key.Right);
-        let from = if (this.chosen >= MOST_ROWS) this.chosen + 1 - MOST_ROWS else 0;
-        for (own in from..found.min(from + MOST_ROWS)) {
-            let one = all[own];
-            let value = this.config.valueOf(one.name);
-            let shown: StringView = if (value.length > 0) value.view() else "usual";
-            let row = String.format("setting-{}", one.name);
-            if (choiceRow(mut ui, this.colors, row.view(), one.title, shown, own == this.chosen)) {
-                this.chosen = own;
-                taken = true;
-            }
-        }
-        ui.label("Left and Right change a value. Return enters a name or a path.", look(12.0, this.colors.quiet));
-        if (!taken) { return; }
-        ui.requestFrame();
-        let one = all[this.chosen];
-        if (one.kind is SettingKind.Text) {
-            if (back) { return; }
-            this.changing = String.from(one.name);
-            this.openField(Asking.Value);
-            this.fillField(this.config.valueOf(one.name).view());
-            return;
-        }
-        let next = this.config.stepOf(one, back) ?? { return; };
-        this.keepValue(one.name, next.view());
-    }
-
-    /// Writes a value into the user's file, which all windows read again.
-    fn keepValue(borrow mut this, name: StringView, value: StringView) {
-        match (keepSetting(name, value)) {
-            Ok(_) => { this.readAgain(); }
-            Err(why) => { this.say(why.view()); }
-        }
-    }
-
-    /// The text that was entered for a setting; one that is wrong can be put right.
-    fn keepEntered(borrow mut this) {
-        let name = this.changing.clone();
-        let value = String.from(this.fieldText());
-        match (keepSetting(name.view(), value.view())) {
-            Ok(_) => {
-                this.openField(Asking.Setting);
-                this.readAgain();
-                if (name.view() == "font") { this.say("The font shows once the window is opened anew"); }
-            }
-            Err(why) => { this.say(why.view()); }
-        }
-    }
-
     fn fillField(borrow mut this, text: StringView) {
         let bytes = text.bytes();
         // One that is longer than the field stays out of it, rather than to be cut.

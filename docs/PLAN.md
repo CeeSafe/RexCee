@@ -41,7 +41,8 @@ github.com/CeeSafe.
 | 19 | Activity: what programs say they are doing | done; not tried: the sounds by ear, the number in a real Dock |
 | 20 | Other computers: all connected, ports and sockets both ways, the ssh agent, folders and files | done; not tried: with a second real computer |
 | 21 | Values, conditions, own commands and reactions in the configuration | done |
-| 22 | New versions, a move-in from other terminals, Finder's service, the server at login on all systems | done; not tried: Finder's menu itself, and login on Linux |
+| 22 | New versions, a move-in from other terminals, Finder's service, the server at login on all systems | done; not tried: login on Linux |
+| 23 | A form for the settings, with keys, computers and colours, that checks each change | done; not tried by hand, nor in a window on Windows |
 
 AppleScript, Shortcuts and Finder services need Objective-C classes, which CeeSafe cannot declare in a package without C or
 Objective-C files; whether the runtime can offer them is to be asked there. The same holds for a GPU renderer: CeeUI's own is used.
@@ -87,7 +88,7 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   Linux has none, as CeeSafe has none there (CEESAFE_FINDINGS.md, 31).
 - The installer's own test (`setup/tests/live.ps1`) was not run since the icon came: removing it with the icon there is untried.
 - Removing RexCee on Windows ends its server first. If its window is open then, it asks for that to be closed and to begin again.
-- The configuration is a list of lines and no program: it has no conditions and no keys that run more than one command. A font that
+- A font that
   is chosen counts once the window is opened anew. The window sees that the file changed while it is used, not in the background.
 - Completion for fish and the marks for bash and PowerShell were never run in those shells.
 - `rexcee do` does what the app's commands do, by their names. It takes no arguments for them and runs no scripts.
@@ -96,7 +97,7 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
   in it for a day yet, on Windows only its start and its first terminal were seen on a real screen, and on Linux it had
   an X server without a screen.
 - On Linux the window needs X11 (`libX11`); under Wayland it should come by way of XWayland, which was not tried. There is no package, so
-  no entry among the desktop's programs and no `rexcee://` addresses, and the server does not start at login.
+  no entry among the desktop's programs and no `rexcee://` addresses.
 - Where systemd is set to end what a login started (`KillUserProcesses=yes`), a server started over ssh ends with it. Ubuntu is not.
 
 ## How it is checked
@@ -113,4 +114,5 @@ Objective-C files; whether the runtime can offer them is to be asked there. The 
 | `cli/tests/hosts.sh` | ports, sockets and the ssh agent, with an sshd of its own |
 | `cli/tests/pair.sh` | paired devices and those that only watch, with an sshd of its own |
 | `app/tests/again.sh`, on macOS | connections that end under the window and are made again |
+| `app/tests/form.sh`, on macOS | the form for the settings, by clicks and typing, and what the file has then |
 | `app/tests/linux.sh FOLDER`, on Linux | the window with real keys and clicks, on a display that nobody sees |

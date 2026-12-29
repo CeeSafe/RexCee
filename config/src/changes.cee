@@ -1,0 +1,227 @@
+// Changes to the user's file, as the window's form makes them. Each is tried on the whole text first: one that would leave more wrong
+// than before is not written. All else in the file stays, comments and conditions too.
+
+/// The user's file as text, the usual one when there is none yet.
+fn textToChange(path: StringView) -> Result<String, String> {
+    if (!isThere(path)) { return Ok(sample()); }
+    let text = textOf(path) ?? { return Err(String.format($"{path} cannot be read as text")); };
+    return Ok(text);
+}
+
+fn pathToChange() -> Result<String, String> {
+    let path = configPath() ?? { return Err(String.from("there is no folder for it")); };
+    return Ok(path);
+}
+
+/// Writes a changed text, unless more is wrong in it than in the one before.
+fn writeChecked(path: String, before: StringView, made: StringView) -> Result<String, String> {
+    let was = Config.read(before).problems.length;
+    let now = Config.read(made);
+    if (now.problems.length > was) {
+        // The one that is new is said, and not one that the user has had all along.
+        let old = Config.read(before);
+        for (i in 0..now.problems.length) {
+            var known = false;
+            for (k in 0..old.problems.length) {
+                if (old.problems[k].what.view() == now.problems[i].what.view()) { known = true; }
+            }
+            if (!known) { return Err(now.problems[i].what.clone()); }
+        }
+        return Err(now.problems[now.problems.length - 1].what.clone());
+    }
+    return writeWhole(path, made);
+}
+
+/// Whether a line under a condition sets this after the last one that always counts.
+fn isSetLater(text: StringView, name: StringView) -> bool {
+    var depth: usize = 0;
+    var later = false;
+    for (line in text.split("\n")) {
+        let bare = line.trim();
+        depth = depthAfter(bare, depth);
+        if (setsThis(bare, name)) { later = depth > 0; }
+    }
+    return later;
+}
+
+/// Puts lines `name = value` into the user's file, each in place of the one that sets the same. The file's path.
+public fn keepLines(lines: Slice<String>) -> Result<String, String> {
+    let path = pathToChange()?;
+    let before = textToChange(path.view())?;
+    var made = before.clone();
+    for (line in lines) {
+        let halves = line.view().splitOnce(" = ") ?? { continue; };
+        if (line.view().contains("\n")) { return Err(String.from("a value is one line")); }
+        // By itself first, which tells what is wrong with it and not with another.
+        let alone = Config.read(line.view());
+        if (alone.problems.length > 0) { return Err(alone.problems[0].what.clone()); }
+        made = withLine(made.view(), halves.left, halves.right);
+        if (isSetLater(made.view(), halves.left)) { addLast(mut made, halves.left, halves.right); }
+    }
+    return writeChecked(path, before.view(), made.view());
+}
+
+/// Puts one value into the user's file.
+public fn keepLine(name: StringView, value: StringView) -> Result<String, String> =>
+    keepLines([String.format("{} = {}", name, value.trim())][..]);
+
+/// Takes the lines out that set this, so that it is as usual again. Those under a condition stay, and are told of.
+public fn dropLine(name: StringView) -> Result<String, String> {
+    let path = pathToChange()?;
+    let before = textToChange(path.view())?;
+    let made = linesWithout(before.view(), (line) => setsThis(line, name));
+    if (isSetLater(made.view(), name)) {
+        return Err(String.from("a condition in the file sets this: change it there"));
+    }
+    return writeChecked(path, before.view(), made.view());
+}
+
+/// The text without the lines that are meant, among those that always count.
+fn linesWithout(text: StringView, isMeant: borrow fn(StringView) -> bool) -> String {
+    var out = String.create();
+    var depth: usize = 0;
+    var rest = text;
+    while (rest.length > 0) {
+        let end = match (rest.indexOf("\n")) { Some(n) => n + 1, null => rest.length };
+        let bare = rest[..end].trim();
+        depth = depthAfter(bare, depth);
+        if (depth > 0 || !isMeant(bare)) { out.append(rest[..end]); }
+        rest = rest[end..];
+    }
+    return out;
+}
+
+/// Puts a text back that the file had before, unless the file is another than this window left it.
+public fn putBack(left: StringView, before: StringView) -> Result<String, String> {
+    if (configText().view() != left) {
+        return Err(String.from("the file was changed elsewhere since: it is left as it is"));
+    }
+    return writeWhole(pathToChange()?, before);
+}
+
+// ---- keys ----------------------------------------------------------------------------------------------------------
+
+/// Whether a line of the file gives these keys something to do. The key may be `=`, so only one that stands alone parts them.
+fn givesKeys(line: StringView, keys: StringView) -> bool {
+    if (!line.startsWith("key ")) { return false; }
+    let halves = line["key ".length..].splitOnce(" = ") ?? { return false; };
+    let given = keysOf(halves.left.trim()) ?? { return false; };
+    return given.view() == keys;
+}
+
+/// The key that a command has without the user's file, or "".
+public fn usualKey(command: StringView, mac: bool) -> String => Config.usual().keyFor(command, mac);
+
+impl Config {
+    /// What keys do now: a command's name, or "" for nothing.
+    public fn doneBy(borrow this, keys: StringView, mac: bool) -> String {
+        let all = this.bindings(mac);
+        for (i in 0..all.length) { if (all[i].keys.view() == keys) { return all[i].command.clone(); } }
+        return String.create();
+    }
+
+    /// The user's own line for these keys: its command, "none" among them; null without one.
+    fn givenTo(borrow this, keys: StringView) -> String? {
+        for (i in 0..this.keys.length) {
+            if (this.keys[i].keys.view() == keys) { return Some(this.keys[i].command.clone()); }
+        }
+        return null;
+    }
+
+    /// Whether a line of the user's own sets this colour.
+    public fn hasOwnColor(borrow this, light: bool, name: StringView) -> bool {
+        for (i in 0..this.own.length) {
+            if (this.own[i].light == light && this.own[i].name.view() == name) { return true; }
+        }
+        return false;
+    }
+
+    /// Whether `theme` names one theme, which then shows whatever the system does.
+    public fn hasOneTheme(borrow this) -> bool => this.named.length > 0;
+
+    public fn lookWord(borrow this) -> StringView<static> => match (this.look) {
+        Look.System => "system",
+        Look.Dark => "dark",
+        Look.Light => "light",
+    };
+}
+
+/// Gives a command these keys in place of those that it has, "" for none. Keys that do something else are taken from that only when
+/// `takes` says so.
+public fn keepKey(command: StringView, given: StringView, takes: bool, mac: bool) -> Result<String, String> {
+    let path = pathToChange()?;
+    let before = textToChange(path.view())?;
+    let now = Config.read(before.view());
+    var keys = String.create();
+    if (given.length > 0) {
+        keys = keysOf(given) ?? { return Err(String.format($"no key, or one without cmd, ctrl or alt: {given}")); };
+        let other = now.doneBy(keys.view(), mac);
+        if (!takes && other.length > 0 && other.view() != command) {
+            return Err(String.format($"{keys} does something else already: {other}"));
+        }
+    }
+    let usual = usualKey(command, mac);
+    var made = before.clone();
+    let all = now.bindings(mac);
+    for (i in 0..all.length) {
+        if (all[i].command.view() != command) { continue; }
+        made = linesWithout(made.view(), (line) => givesKeys(line, all[i].keys.view()));
+    }
+    if (keys.length > 0) { made = linesWithout(made.view(), (line) => givesKeys(line, keys.view())); }
+    if (usual.length > 0 && usual.view() != keys.view()) {
+        // Where the user gave the usual key to another command, that keeps it.
+        let holder = now.givenTo(usual.view()) ?? String.from("none");
+        if (holder.view() == "none" || holder.view() == command) {
+            made = linesWithout(made.view(), (line) => givesKeys(line, usual.view()));
+            addLast(mut made, String.format($"key {usual}").view(), "none");
+        }
+    }
+    if (keys.length > 0 && keys.view() != usual.view()) {
+        addLast(mut made, String.format($"key {keys}").view(), command);
+    }
+    if (Config.read(made.view()).keyFor(command, mac).view() != keys.view()) {
+        return Err(String.from("other lines of the file give this command its keys: change them there"));
+    }
+    return writeChecked(path, before.view(), made.view());
+}
+
+// ---- colours -------------------------------------------------------------------------------------------------------
+
+public const ALL_COLORS: usize = 26;
+
+/// What each colour is, for the form: its name in the file, and in words.
+public fn colorTitle(at: usize) -> StringView<static> => [
+    "Background", "Bars", "Behind What Is Chosen", "Lines", "Text", "Quiet Text", "Accent", "Alarm", "Selection", "Found Text",
+    "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Bright Black", "Bright Red", "Bright Green",
+    "Bright Yellow", "Bright Blue", "Bright Magenta", "Bright Cyan", "Bright White",
+][at];
+
+public fn colorNameAt(at: usize) -> String {
+    let names = colorNames();
+    if (at < names.length) { return String.from(names[at]); }
+    let number = at - names.length;
+    return String.format($"{number}");
+}
+
+impl Colors {
+    /// The colour with this name, or with a number from 0 to 15.
+    public fn named(borrow this, name: StringView) -> u32 => match (name) {
+        "paper" => this.paper,
+        "side" => this.side,
+        "raised" => this.raised,
+        "edge" => this.edge,
+        "ink" => this.ink,
+        "quiet" => this.quiet,
+        "accent" => this.accent,
+        "alarm" => this.alarm,
+        "selected" => this.selected,
+        "found" => this.found,
+        _ => this.numbered[(name.parseInt<usize>() ?? 0).min(15)],
+    };
+}
+
+/// A colour as the file has it.
+public fn colorWord(value: u32) -> String {
+    let short = value >> 8;
+    return if ((value & 0xFF) == 0xFF) String.format($"#{short:06x}") else String.format($"#{value:08x}");
+}
