@@ -1,6 +1,12 @@
 // Whether there is a newer RexCee. The system's own curl asks where the page of the latest release leads; nothing else is sent.
 
 public const RELEASES: StringView<static> = "https://github.com/CeeSafe/RexCee/releases/latest";
+/// Lists all releases, also those that are marked as to be tried first.
+const FEED: StringView<static> = "https://github.com/CeeSafe/RexCee/releases.atom";
+
+/// Where a version tells of itself.
+public fn pageOf(version: StringView) -> String =>
+    String.format($"https://github.com/CeeSafe/RexCee/releases/tag/v{version}");
 
 /// The three numbers of a version such as `v1.2.0`; null when it is none.
 fn versionNumbers(text: StringView) -> [u32; 3]? {
@@ -30,8 +36,20 @@ fn versionIn(address: StringView) -> String? {
     return Some(String.from(if (tag.startsWith("v")) tag[1..] else tag));
 }
 
-/// The latest version there is. It takes as long as the network does, at most 15 seconds: not for a window's thread.
-public fn latestVersion() -> Result<String, String> {
+/// The newest version that the list of releases names.
+fn newestIn(feed: StringView) -> String? {
+    var best: String? = null;
+    for (part in feed.split("/releases/tag/")) {
+        let tag = part[..part.indexOf("\"") ?? 0];
+        if (!tag.startsWith("v") || versionNumbers(tag).isNull()) { continue; }
+        let better = match (borrow best) { Some(b) => isNewer(tag, b.view()), null => true };
+        if (better) { best = Some(String.from(tag[1..])); }
+    }
+    return best;
+}
+
+/// The latest version there is, with `previews` also of those that are to be tried first. It takes as long as the network does, at most 15 seconds: not for a window's thread.
+public fn latestVersion(previews: bool) -> Result<String, String> {
     var program = String.from("curl");
     if (onWindows()) {
         let root = Environment.variable("SystemRoot") ?? "C:\\Windows";
@@ -40,28 +58,21 @@ public fn latestVersion() -> Result<String, String> {
     }
     var words = Vector<StringView>.create();
     // Not the user's own settings for curl, and no address but one of https.
-    for (word in [
-        "-q",
-        "-sS",
-        "-I",
-        "--proto",
-        "=https",
-        "-m",
-        "15",
-        "-o",
-        if (onWindows()) "NUL" else "/dev/null",
-        "-w",
-        "%{redirect_url}",
-    ]) {
-        words.push(word);
+    for (word in ["-q", "-sS", "--proto", "=https", "-m", "15"]) { words.push(word); }
+    if (previews) {
+        for (word in ["-f", "--max-filesize", "4000000", FEED]) { words.push(word); }
+    } else {
+        for (word in ["-I", "-o", if (onWindows()) "NUL" else "/dev/null", "-w", "%{redirect_url}", RELEASES]) {
+            words.push(word);
+        }
     }
-    words.push(RELEASES);
     let Ok(said) = Process.capture(program.view(), words, null) else {
         return Err(String.from("curl cannot be started"));
     };
     if (said.status != 0) { return Err(String.from("GitHub cannot be reached")); }
-    let found = versionIn(
-        StringView.fromUtf8(said.stdout[..]) ?? "",
-    ) ?? { return Err(String.from("GitHub names no release")); };
+    let text = StringView.fromUtf8(said.stdout[..]) ?? "";
+    let found = (if (previews) newestIn(text) else versionIn(text)) ?? {
+        return Err(String.from("GitHub names no release"));
+    };
     return Ok(found);
 }

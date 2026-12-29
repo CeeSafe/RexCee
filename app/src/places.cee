@@ -129,6 +129,18 @@ impl App {
                 }
             }
         }
+        if (onlyWindows) { return out; }
+        for (id in this.state.loose()[..]) {
+            let b = this.state.blockAt(id) ?? { continue; };
+            let inside = shortFolder(this.state.blocks[b].folder.view());
+            out.push(Goal {
+                title: String.from(this.blockTitle(b)),
+                beside: String.format($"background  {inside}"),
+                session: 0,
+                window: 0,
+                block: id,
+            });
+        }
         return out;
     }
 
@@ -198,7 +210,14 @@ impl App {
 
     /// Shows a block, and gives it the keys.
     fn showBlock(borrow mut this, block: u64) {
-        let spot = this.state.spotOf(block) ?? { return; };
+        let spot = this.state.spotOf(block) ?? {
+            if (this.state.blockAt(block).isNull()) { return; }
+            // It runs in the background: it gets a window here.
+            var params = blockParams(block);
+            if (this.shownSession().isSome()) { params.insert("session", JsonValue.fromU64(this.session)); }
+            this.line.ask("block.bring", params);
+            return;
+        };
         this.session = this.state.sessions[spot.session].id;
         this.keyed = 0;
         this.line.ask("block.focus", blockParams(block));
@@ -313,6 +332,7 @@ impl App {
             "push-right" => { this.push(Way.Right, "right"); }
             "push-up" => { this.push(Way.Up, "up"); }
             "push-down" => { this.push(Way.Down, "down"); }
+            "block-aside" => { if (block != 0) { this.line.ask("block.aside", blockParams(block)); } }
             "block-apart" => { if (block != 0) { this.line.ask("block.apart", blockParams(block)); } }
             "block-to" => {
                 if (this.allGoals(true).length == 0) {

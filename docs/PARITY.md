@@ -2,7 +2,7 @@
 
 What Rex says that it does and RexCee does not yet, and in which order that is to come. The source is what Rex 1.0.2 tells of itself:
 the help of its commands, and the lists of actions, methods and kinds of blocks that its command line prints. Its window lists 239
-actions, of which about 90 are single settings. RexCee's has 113 commands, 4 more that take a text or a number, and 52 settings; before phase 14 it had 47 commands.
+actions, of which about 90 are single settings. RexCee's has 114 commands, 4 more that take a text or a number, and 54 settings; before phase 14 it had 47 commands.
 
 | Phase | What comes | State |
 |---|---|---|
@@ -34,7 +34,7 @@ A third comparison, after 1.3.0, found these. They compare lists, not how each t
 | 30 | **Programs that start again.** A program tells the command that brings it back after the server was restarted; the user allows it | done: `rexcee resume`. It waits at the prompt, unless the user wants it run |
 | 31 | **Addresses and entries.** `rexcee://` on Windows and Linux, and an entry among Linux's programs | done; the installer's part for Windows was not run |
 | 32 | **Smaller things.** Folders used lately, a chosen socket of the ssh agent, colour and strength of the active block's edge, block headers and a toolbar that hide, icons of windows | done; the icons are letters on a colour, not the logos of programs |
-| 33 | **Command line.** A terminal type of RexCee's own for other computers, names for connected windows, blocks without a window, a channel for updates | |
+| 33 | **Command line.** A terminal type of RexCee's own for other computers, names for connected windows, blocks without a window, a channel for updates | done; no version was put into the channel yet |
 
 These wait for CeeUI or CeeSafe: ligatures, space between letters, the pace of the cursor's blinking, smooth scrolling, trackpad
 gestures, animations, and an icon in Linux's tray.

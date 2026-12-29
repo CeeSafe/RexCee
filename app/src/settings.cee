@@ -157,7 +157,7 @@ impl App {
         }
         if (this.installs()) {
             this.closing = null;
-            if (answer == 0) { this.fetchNewer(true); } else if (!openOutside(RELEASES)) { this.say(RELEASES); }
+            if (answer == 0) { this.fetchNewer(true); } else { this.showRelease(); }
             return;
         }
         // Its end is seen as any other, but this one is not waited for.

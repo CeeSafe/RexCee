@@ -122,6 +122,7 @@ AppleScript and Shortcuts need more Objective-C classes than Finder's service, w
 | `app/tests/again.sh`, on macOS | connections that end under the window and are made again |
 | `app/tests/form.sh`, on macOS | the form for the settings, by clicks and typing, and what the file has then |
 | `app/tests/floats.sh`, on macOS | floating blocks that are put away, keys with words, focus around the edges |
+| `app/tests/apart.sh`, on macOS | blocks in the background, names of connected windows, the terminal type |
 | `app/tests/small.sh`, on macOS | folders used lately, the chosen ssh agent |
 | `app/tests/runs.sh`, on macOS | ports and programs of blocks, the server started anew, the diagnosis, the guide for agents |
 | `deploy/macos/updates.sh IMAGE`, on macOS | that RexCee.app replaces itself by a newer one that is signed and notarized, and by nothing else |

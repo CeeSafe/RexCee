@@ -93,6 +93,11 @@ impl App {
         }
     }
 
+    fn showRelease(borrow mut this) {
+        let page = pageOf(this.updates.newer.view());
+        if (!openOutside(page.view())) { this.say(page.view()); }
+    }
+
     /// `updates`: shows the newer version's page, or looks for one.
     fn lookForUpdate(borrow mut this) {
         // The Store has its own.
@@ -114,7 +119,7 @@ impl App {
                 this.closing = Some(Closing { method: String.from(INSTALL), params: JsonValue.object() });
                 return;
             }
-            if (!openOutside(RELEASES)) { this.say(RELEASES); }
+            this.showRelease();
             return;
         }
         this.updates.wanted = true;
@@ -126,8 +131,9 @@ impl App {
         if (this.updates.asks) { return; }
         let waker = this.waker ?? { return; };
         let shared = this.updates.shared.clone();
+        let previews = this.config.takesPreviews;
         this.updates.asks = Thread.service("rexcee-updates", move () => {
-            let found = latestVersion();
+            let found = latestVersion(previews);
             {
                 var guard = shared.get().lock();
                 guard.data().found = Some(found);

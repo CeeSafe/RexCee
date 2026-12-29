@@ -187,7 +187,8 @@ It takes the font, sizes, colours, the cursor, the shell and how the mouse and t
 Linux, and your part of the registry on Windows. On Linux `loginctl enable-linger` has it run from the computer's start on.
 
 "Look for a New Version" in the window, or `rexcee updates`, asks GitHub for the latest version. With `look-for-updates = on` the window does it once a day. It is off
-unless you want it, tells you and installs nothing. The Store's RexCee is kept up to date by the Store.
+unless you want it, tells you and installs nothing. The Store's RexCee is kept up to date by the Store. `update-channel = preview`, or
+`rexcee updates --preview`, also tells of versions that are marked on GitHub as to be tried first.
 
 On a Mac, "New Version" then asks whether to install it, and so does `rexcee updates --install` without asking. With `install-updates = on` the window looks
 once a day and fetches it by itself; it takes RexCee.app's place the next time that a server or a window starts while no server runs, so that no program ends for
@@ -212,6 +213,13 @@ Files that you drop on a terminal are written there as paths; on another compute
 from the clipboard, if there is no text in it (macOS and Windows). Links that programs open, such as a login page, open where the window is: `BROWSER` is set
 for them on macOS and Linux, and a link from another computer asks first. `links-to-window = off` leaves that alone.
 
+`rexcee clients` lists the windows that are connected, each by its computer's name. `rexcee rename c3 desk` gives one another name for as long as it is
+connected, and `rexcee do -C desk …` has that one do something.
+
+Programs take RexCee for `xterm-256color`, which every computer knows. `rexcee terminfo --install` makes `xterm-rexcee` known, which says exactly
+what RexCee can, and `rexcee terminfo --install --host laptop` does so there, for when you use ssh from a terminal. With
+`terminal-type = xterm-rexcee` new terminals say so; where it is not known they go on as before.
+
 `ssh-agent-for = laptop` lets programs on that computer use the keys of your ssh agent while the window is connected. It is off for all others: whoever
 rules such a computer can log in elsewhere as you in that time. `ssh-agent = ~/.agent/agent.sock` chooses another agent than the system's, such as a
 password manager's, for RexCee's own connections and for your terminals. Not on Windows, where ssh has its own way to choose one.
@@ -235,6 +243,17 @@ finds windows by name or folder, a click on the arrow folds a session, and `wind
 `tab-bar = hover` and `block-headers = hover` hide the bar with the tabs and the lines above blocks until the pointer is there, and
 `window-icons = on` gives each window a sign for its program. The block with the keys has an edge with `active-edge = on`, whose
 colour and width are yours to choose.
+
+### In the background
+
+```sh
+rexcee run --background --label build -- make   # in no window; also with --wait
+rexcee background -b build                      # takes a block out of its window; its program goes on
+rexcee bring build                              # gives it a window
+```
+
+The sidebar tells how many there are, and a click lists them. They can be read, typed to and waited for as others can, but do not come back after
+a restart of the server.
 
 ### After a restart
 

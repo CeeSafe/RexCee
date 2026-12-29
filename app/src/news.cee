@@ -28,6 +28,8 @@ fn shortened(text: StringView, most: usize) -> StringView {
 fn shownParams(session: u64, whole: bool) -> JsonValue {
     var params = JsonValue.object();
     params.insert("session", JsonValue.fromU64(session));
+    // So that `rexcee clients` can tell windows apart, also those of other computers.
+    params.insert("name", JsonValue.string(computerName().view()));
     if (whole) {
         var names = JsonValue.array();
         for (one in allCommands()) { names.push(JsonValue.string(one.name)); }

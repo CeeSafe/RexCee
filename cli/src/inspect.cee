@@ -12,7 +12,15 @@ fn aboutOf(server: borrow mut Caller, state: borrow State, found: Found) -> Resu
     out.insert("kind", JsonValue.string(kindName(found.kind)));
     out.insert("id", number(found.id));
     let block = blockIn(state, found)?;
-    let at = state.spotOf(block) ?? { return Err(text("no such block")); };
+    let at = state.spotOf(block) ?? {
+        let b = borrow state.blocks[state.blockAt(block) ?? { return Err(text("no such block")); }];
+        out.insert("label", JsonValue.string(b.label.view()));
+        out.insert("program", JsonValue.string(b.title.view()));
+        out.insert("folder", JsonValue.string(b.folder.view()));
+        out.insert("background", JsonValue.fromBool(true));
+        out.insert("running", JsonValue.fromBool(b.running));
+        return Ok(out);
+    };
     let session = borrow state.sessions[at.session];
     let window = borrow session.windows[at.window];
     match (found.kind) {
@@ -111,7 +119,9 @@ fn printClients(clients: borrow JsonValue) {
             all[i],
             "idle",
         ) is Some(time)) String.format($"  used {time} s ago") else String.create();
-        Console.writeLine($"{id}  {where}{idle}{limited}");
+        let name = textAt(all[i], "name");
+        let called = if (name.length > 0) String.format($"{name}  ") else String.create();
+        Console.writeLine($"{id}  {called}{where}{idle}{limited}");
     }
 }
 

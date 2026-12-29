@@ -2,6 +2,10 @@
 
 import rex_wire;
 
+/// What programs take the terminal for, and the type that says it more exactly. `rexcee terminfo` describes that.
+public const USUAL_TERMINAL: StringView<static> = "xterm-256color";
+public const OWN_TERMINAL: StringView<static> = "xterm-rexcee";
+
 public enum SettingKind<region r> {
     Switch,
     /// From, to, and how far one step goes.
@@ -88,7 +92,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 52;
+public const SETTINGS: usize = 54;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -145,6 +149,8 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("session-folder", "Folder of New Sessions", SettingKind.Text),
     setting("recent-folders", "Remember Folders Used Lately", SettingKind.Switch),
     setting("ssh-agent", "Socket of Your SSH Agent", SettingKind.Text),
+    setting("update-channel", "Which New Versions", SettingKind.Choice("stable preview")),
+    setting("terminal-type", "What Terminals Say They Are", SettingKind.Text),
     setting("shell", "Shell", SettingKind.Text),
 ];
 
@@ -204,6 +210,8 @@ impl Config {
         "window-icons" => wordOf(this.windowIcons),
         "recent-folders" => wordOf(this.recentFolders),
         "ssh-agent" => this.sshAgent.clone(),
+        "update-channel" => String.from(if (this.takesPreviews) "preview" else "stable"),
+        "terminal-type" => this.terminalType.clone(),
         "focus-follows-mouse" => wordOf(this.followsMouse),
         "copy-on-select" => wordOf(this.copiesSelected),
         "option-key" => String.from(if (this.optionIsAlt) "alt" else "text"),
@@ -311,6 +319,15 @@ impl Config {
             "tab-bar" => { this.hidesTabs = value == "hover"; }
             "window-icons" => { this.windowIcons = on; }
             "recent-folders" => { this.recentFolders = on; }
+            "update-channel" => { this.takesPreviews = value == "preview"; }
+            "terminal-type" => {
+                for (b in value.bytes()) {
+                    let fits = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' ||
+                        b == '_' || b == '+' || b == '.';
+                    if (!fits) { return Some(String.format($"{name} is a name, such as {OWN_TERMINAL}")); }
+                }
+                this.terminalType = String.from(if (value.length > 0) value else USUAL_TERMINAL);
+            }
             "ssh-agent" => { this.sshAgent = String.from(value); }
             "focus-follows-mouse" => { this.followsMouse = on; }
             "copy-on-select" => { this.copiesSelected = on; }

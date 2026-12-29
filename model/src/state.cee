@@ -297,6 +297,23 @@ public struct State {
         }
     }
 
+    /// The blocks that are in no window: their programs run on in the background.
+    public fn loose(borrow this) -> Vector<u64> {
+        var out = Vector<u64>.create();
+        for (b in 0..this.blocks.length) {
+            if (this.spotOf(this.blocks[b].id).isNull()) { out.push(this.blocks[b].id); }
+        }
+        return out;
+    }
+
+    /// Takes a block out of its window, into the background. False when it is there already.
+    public fn setAside(borrow mut this, block: u64) -> bool {
+        if (this.spotOf(block).isNull()) { return false; }
+        this.takeOut(block);
+        this.touch();
+        return true;
+    }
+
     public fn closeBlock(borrow mut this, block: u64) -> bool {
         let i = this.blockAt(block) ?? { return false; };
         this.takeOut(block);
@@ -387,7 +404,7 @@ public struct State {
 
     /// Moves a block next to another, which may be in another window. Its program goes on.
     public fn moveBlock(borrow mut this, block: u64, anchor: u64, way: Way, ratio: f64) -> bool {
-        if (block == anchor || this.spotOf(block).isNull() || this.spotOf(anchor).isNull()) { return false; }
+        if (block == anchor || this.blockAt(block).isNull() || this.spotOf(anchor).isNull()) { return false; }
         this.takeOut(block);
         return this.split(anchor, block, way, ratio, true);
     }
@@ -480,29 +497,39 @@ public struct State {
 
     /// The blocks whose programs say what they are doing, but for muted ones: the most urgent first, or as the sessions have them.
     public fn activity(borrow this, byUrgency: bool) -> Vector<u64> {
-        var out = Vector<u64>.create();
-        var weights = Vector<u32>.create();
+        var all = Vector<u64>.create();
         for (s in 0..this.sessions.length) {
             for (w in 0..this.sessions[s].windows.length) {
                 if (this.sessions[s].windows[w].muted) { continue; }
-                for (id in this.sessions[s].windows[w].blocks()[..]) {
-                    let weight = this.blocks[this.blockAt(id) ?? { continue; }].report.doing.weight();
-                    if (weight == 0) { continue; }
-                    var at = out.length;
-                    if (byUrgency) { while (at > 0 && weights[at - 1] < weight) { at -= 1; } }
-                    out.insert(at, id);
-                    weights.insert(at, weight);
-                }
+                all.extend(this.sessions[s].windows[w].blocks()[..]);
             }
+        }
+        all.extend(this.loose()[..]);
+        var out = Vector<u64>.create();
+        var weights = Vector<u32>.create();
+        for (id in all[..]) {
+            let weight = this.blocks[this.blockAt(id) ?? { continue; }].report.doing.weight();
+            if (weight == 0) { continue; }
+            var at = out.length;
+            if (byUrgency) { while (at > 0 && weights[at - 1] < weight) { at -= 1; } }
+            out.insert(at, id);
+            weights.insert(at, weight);
         }
         return out;
     }
 
-    public fn toJson(borrow this) -> JsonValue {
+    public fn toJson(borrow this) -> JsonValue => this.jsonWith(true);
+
+    /// `toJson` without the blocks in the background.
+    public fn windowsJson(borrow this) -> JsonValue => this.jsonWith(false);
+
+    fn jsonWith(borrow this, loose: bool) -> JsonValue {
         var sessions = JsonValue.array();
         for (i in 0..this.sessions.length) { sessions.push(sessionJson(this.sessions[i])); }
         var blocks = JsonValue.array();
-        for (i in 0..this.blocks.length) { blocks.push(blockJson(this.blocks[i])); }
+        for (i in 0..this.blocks.length) {
+            if (loose || this.spotOf(this.blocks[i].id).isSome()) { blocks.push(blockJson(this.blocks[i])); }
+        }
         var out = JsonValue.object();
         out.insert("revision", JsonValue.fromU64(this.revision));
         out.insert("sessions", sessions);

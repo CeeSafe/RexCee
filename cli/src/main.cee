@@ -100,6 +100,7 @@ fn commandLine() -> Result<Command, ArgError> {
     run.option(sessionOption())?;
     run.option(named("name", "NAME", "The window's name").short('n'))?;
     run.option(flagOf("wait", "Wait for the program, and end as it does"))?;
+    run.option(flagOf("background", "In no window, until `bring` gives it one or the program ends"))?;
     starting(mut run)?;
     all.subcommand(run)?;
 
@@ -168,6 +169,17 @@ fn commandLine() -> Result<Command, ArgError> {
     moving.argument(Arg.named("beside").required().help("The other block"))?;
     all.subcommand(moving)?;
 
+    var aside = Command.create("background", "Take a block out of its window; its program goes on in the background")?;
+    targets(mut aside)?;
+    aside.option(jsonOption())?;
+    all.subcommand(aside)?;
+
+    var bring = Command.create("bring", "Give a block of the background a window")?;
+    bring.option(sessionOption())?;
+    bring.option(jsonOption())?;
+    bring.argument(Arg.named("what").required().help("The block's number or name"))?;
+    all.subcommand(bring)?;
+
     var place = Command.create("place", "Put a window or a session in another place")?;
     place.option(jsonOption())?;
     place.option(named("in", "SESSION", "Another session for the window"))?;
@@ -219,7 +231,7 @@ fn commandLine() -> Result<Command, ArgError> {
     resize.argument(Arg.named("percent").defaultValue("5").help("How far"))?;
     all.subcommand(resize)?;
 
-    var rename = Command.create("rename", "Name a session, a window or a block")?;
+    var rename = Command.create("rename", "Name a session, a window, a block, or a connected window (c3)")?;
     rename.option(jsonOption())?;
     rename.argument(Arg.named("what").required().help("Its number or name"))?;
     rename.argument(Arg.named("name").required().help("The new name"))?;
@@ -368,7 +380,15 @@ fn commandLine() -> Result<Command, ArgError> {
     desktop.argument(Arg.named("what").required().choices(["install", "uninstall"][..]))?;
     all.subcommand(desktop)?;
 
+    var terminfo = Command.create(
+        "terminfo",
+        "Print what describes RexCee's terminal, xterm-rexcee, to other programs",
+    )?;
+    terminfo.option(flagOf("install", "Make it known to this computer, or with --host to that one"))?;
+    all.subcommand(terminfo)?;
+
     var updates = Command.create("updates", "Ask GitHub whether there is a newer RexCee")?;
+    updates.option(flagOf("preview", "Also versions that are to be tried before all get them"))?;
     updates.option(flagOf("install", "On a Mac: put it in the place of this one"))?;
     updates.option(named("from", "FILE", "With --install: a disk image of RexCee that you have already"))?;
     all.subcommand(updates)?;
@@ -762,6 +782,7 @@ fn isLocal(name: StringView) -> bool {
         "pair",
         "import",
         "desktop", "updates",
+        "terminfo",
         "diagnose",
         "guide",
     ]) { if (one == name) { return true; } }
@@ -769,10 +790,10 @@ fn isLocal(name: StringView) -> bool {
 }
 
 /// Fetches the latest version, or takes a file, and puts it in this one's place.
-fn installUpdate(from: StringView) -> Result<i32, String> {
+fn installUpdate(from: StringView, previews: bool) -> Result<i32, String> {
     var version = String.create();
     if (from.length == 0) {
-        version = latestVersion()?;
+        version = latestVersion(previews)?;
         if (!isNewer(version.view(), VERSION)) {
             Console.writeLine($"RexCee {VERSION} is the latest");
             return Ok(0);
@@ -807,6 +828,20 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         "config" => whatServer == "reload",
         _ => !isLocal(name),
     };
+    if (name == "terminfo") {
+        if (!m.flag("install")) {
+            describeTerminal();
+            return Ok(0);
+        }
+        var address: String? = null;
+        if (m.value("host") is Some(host)) {
+            let config = Config.load();
+            config.chooseAgent();
+            address = Some(hostNamed(config, host)?.address);
+        }
+        Console.writeLine(installTerminal(match (borrow address) { Some(a) => Some(a.view()), null => null })?.view());
+        return Ok(0);
+    }
     if (isAway && !answersAway) { return Err(text("this is for this computer only: leave out --host")); }
     if (name == "marks") {
         Console.writeLine(marksOf(m.value("shell") ?? "") ?? "");
@@ -815,11 +850,13 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
     match (name) {
         "import" => { return importFrom(m); }
         "updates" => {
-            if (m.flag("install")) { return installUpdate(m.value("from") ?? ""); }
+            let previews = m.flag("preview") || Config.load().takesPreviews;
+            if (m.flag("install")) { return installUpdate(m.value("from") ?? "", previews); }
             if (m.value("from").isSome()) { return Err(text("--from goes with --install")); }
-            let latest = latestVersion()?;
+            let latest = latestVersion(previews)?;
             if (isNewer(latest.view(), VERSION)) {
-                Console.writeLine($"RexCee {latest} is there, this is {VERSION}: {RELEASES}");
+                let page = pageOf(latest.view());
+                Console.writeLine($"RexCee {latest} is there, this is {VERSION}: {page}");
             } else {
                 Console.writeLine($"RexCee {VERSION} is the latest");
             }
@@ -1024,7 +1061,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             for (one in names[..]) {
                 var params = JsonValue.object();
                 params.insert("address", JsonValue.string(openable(one, isAway)?.view()));
-                putClient(m, mut params)?;
+                putClient(mut server, m, mut params)?;
                 tell(m, server.call("client.open", params)?);
             }
             return Ok(0);
@@ -1044,6 +1081,16 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
     match (name) {
         "run" => {
             var params = startOf(m, isAway)?;
+            if (m.flag("background")) {
+                for (one in ["session", "name"]) {
+                    if (m.value(one).isSome()) {
+                        return Err(String.format($"--{one} is for a window, and this has none"));
+                    }
+                }
+                let made = server.call("block.run", params)?;
+                printMade(m, made);
+                return waitIfAsked(mut server, m, made);
+            }
             var session: u64 = 0;
             if (m.value("session") is Some(given)) {
                 let found = find(state, given)?;
@@ -1096,6 +1143,27 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             let made = server.call("window.float", params)?;
             printMade(m, made);
             return waitIfAsked(mut server, m, made);
+        }
+        "background" => {
+            tell(m, server.call("block.aside", blockParams(targetFor(state, m)?))?);
+            return Ok(0);
+        }
+        "bring" => {
+            let found = find(state, m.value("what") ?? "")?;
+            if (!(found.kind is Kind.Block)) { return Err(text("that is no block")); }
+            var params = blockParams(found.id);
+            var beside: u64? = null;
+            if (m.value("session") is Some(given)) {
+                beside = Some(blockFor(state, Some(given))?);
+            } else if (state.sessions.length > 0) {
+                beside = Some(blockFor(state, null)?);
+            }
+            if (beside is Some(other)) {
+                let at = state.spotOf(other) ?? { return Err(text("which session? Give one with -s")); };
+                params.insert("session", JsonValue.fromU64(state.sessions[at.session].id));
+            }
+            printMade(m, server.call("block.bring", params)?);
+            return Ok(0);
         }
         "place" => {
             let found = find(state, m.value("what") ?? "")?;
@@ -1165,7 +1233,18 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             }
         }
         "rename" => {
-            let found = find(state, m.value("what") ?? "")?;
+            let what = m.value("what") ?? "";
+            if (what.startsWith("c") && what[1..].parseInt<u64>() is Some(client)) {
+                // A session, window or block that is called so comes first.
+                if (find(state, what).isErr()) {
+                    var named = JsonValue.object();
+                    named.insert("client", JsonValue.fromU64(client));
+                    named.insert("name", JsonValue.string(m.value("name") ?? ""));
+                    tell(m, server.call("client.rename", named)?);
+                    return Ok(0);
+                }
+            }
+            let found = find(state, what)?;
             var params = JsonValue.object();
             params.insert(kindName(found.kind), JsonValue.fromU64(found.id));
             params.insert("name", JsonValue.string(m.value("name") ?? ""));
@@ -1315,10 +1394,20 @@ fn waitOn(server: borrow mut Caller, m: borrow Matches, method: StringView, abou
 }
 
 /// Which window is to do it, where one is named.
-fn putClient(m: borrow Matches, params: borrow mut JsonValue) -> Result<void, String> {
+fn putClient(server: borrow mut Caller, m: borrow Matches, params: borrow mut JsonValue) -> Result<void, String> {
     let given = m.value("client") ?? { return Ok(); };
-    params.insert("client", JsonValue.fromU64(given.parseInt<u64>() ?? { return Err(text("a client is a number")); }));
-    return Ok();
+    if (given.parseInt<u64>() is Some(id)) {
+        params.insert("client", JsonValue.fromU64(id));
+        return Ok();
+    }
+    let clients = allClients(mut server)?;
+    let all = clients.asArray() ?? { return Err(text("the server does not say who is connected")); };
+    for (i in 0..all.length) {
+        if (textAt(all[i], "name") != given) { continue; }
+        params.insert("client", JsonValue.fromU64(numberAt(all[i], "client") ?? 0));
+        return Ok();
+    }
+    return Err(String.format($"no window that is connected is called {given}"));
 }
 
 fn placeOf(given: StringView) -> Result<u64, String> {
@@ -1363,6 +1452,14 @@ fn printState(state: borrow State) {
                 Console.writeLine($"      {here} b{id}  {b.label}  {b.title}  {b.folder}{more}{where}{news}{does}");
             }
         }
+    }
+    let loose = state.loose();
+    if (loose.length > 0) { Console.writeLine("in the background"); }
+    for (id in loose[..]) {
+        let b = borrow state.blocks[state.blockAt(id) ?? { continue; }];
+        let more =
+            if (!b.running) "  (ended)" else if (b.alert) "  (wants you)" else if (b.unread) "  (unread)" else "";
+        Console.writeLine($"        b{id}  {b.label}  {b.title}  {b.folder}{more}");
     }
 }
 

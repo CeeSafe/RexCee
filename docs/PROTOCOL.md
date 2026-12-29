@@ -30,8 +30,8 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | server.stop | forget (nothing is kept, and what was is taken away) | |
 | config.reload | | the server reads the configuration again, and those who watch get `{"event": "config"}` |
 | state.undo | | block: the first of what was closed last with `undo` and is back |
-| client.show | session (that the user has before them, or 0), commands (a list of names) | |
-| client.list | all | the clients that gave commands, or all: client, session, commands, shows (blocks), idle (seconds since it was used), limited, asks (it is the one that asks) |
+| client.show | session (that the user has before them, or 0), commands (a list of names), name (of the client, taken the first time) | |
+| client.list | all | the clients that gave commands, or all: client, session, commands, shows (blocks), idle (seconds since it was used), limited, asks (it is the one that asks), name |
 | client.do | name, client | that client, else the one used last, is told to do it |
 | client.do, with the name of one of the user's own commands | args, block | as script.run; no window is needed |
 | client.visit | address, client | the window chosen in the same way shows what a `rexcee://` address names |
@@ -40,6 +40,10 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | script.run | text (the steps, docs/CONFIGURATION.md), name, line (of the first step, for mistakes), values, args, block | at its end: said (a list), result |
 | event.watch | | from now on `{"event": "happened", "what"}` for each thing that happens |
 | agent.lend | path: the socket of an ssh agent, for blocks that start while the connection holds. They get `SSH_AUTH_SOCK=<socket>.agent`, which leads there | |
+| block.run | as for window.create, without session and name | block. It is in no window; `state.get` lists it among the blocks alone |
+| block.aside | block | takes it out of its window, into the background |
+| block.bring | block, session; without one a new session is made | session, window, block |
+| client.rename | client, name: not a number alone | |
 | folder.recent | | folders: the whole paths of those that blocks stayed in lately, the last first |
 | folder.list | path, `~` for the home folder | path, windows (true there), folders, files: names without control characters |
 | file.begin | name | path of an empty file in `<socket>.files`, windows |

@@ -92,6 +92,9 @@ fn versionsAreCompared() -> Result<void, TestFailure> {
     Check.isTrue(isNewer("1.2.0", "1.1.9") && isNewer("2.0.0", "1.9.9") && isNewer("1.10.0", "1.9.0"), "newer")?;
     Check.isTrue(!isNewer("1.1.1", "1.1.1") && !isNewer("1.1.0", "1.1.1") && !isNewer("nonsense", "1.0.0"), "not newer")?;
     Check.equalText("1.2.0", (versionIn("https://github.com/CeeSafe/RexCee/releases/tag/v1.2.0\n") ?? String.create()).view())?;
+    let feed = "<a href=\"https://x/releases/tag/v1.9.0\"/> <a href=\"https://x/releases/tag/v1.10.0\"/> /releases/tag/nightly\"";
+    Check.equalText("1.10.0", (newestIn(feed) ?? String.create()).view())?;
+    Check.isTrue(newestIn("<feed/>").isNull(), "an empty list")?;
     return Check.isTrue(versionIn("https://github.com/CeeSafe/RexCee/releases").isNull() && versionIn("/tag/v1.2.x").isNull(), "none");
 }
 

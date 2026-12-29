@@ -88,7 +88,35 @@ fn isOthers(name: StringView) -> bool =>
     name.startsWith("REX_") || name.startsWith("REXCEE_") || name.startsWith("GHOSTTY_") || name.startsWith("TERM") ||
         name == "COLORTERM" || name == "PWD" || name == "OLDPWD" || name == "SHLVL";
 
-fn environmentFor(block: u64, socket: StringView, folder: StringView, ourLinks: bool) -> Vector<String> {
+/// Whether this computer has a description of that terminal. Without one, programs would not know how to draw.
+fn knowsTerminal(name: StringView) -> bool {
+    if (name.length == 0) { return false; }
+    let home = homeOf();
+    var places = Vector<String>.create();
+    places.push(String.from(Environment.variable("TERMINFO") ?? ""));
+    places.push(String.format($"{home}/.terminfo"));
+    for (one in (Environment.variable("TERMINFO_DIRS") ?? "").split(":")) { places.push(String.from(one)); }
+    for (one in [
+        "/etc/terminfo",
+        "/lib/terminfo",
+        "/usr/share/terminfo",
+        "/usr/lib/terminfo",
+        "/usr/local/share/terminfo",
+    ]) {
+        places.push(String.from(one));
+    }
+    let first = name.bytes()[0];
+    let letter = name[..1];
+    for (place in places[..]) {
+        // In a folder by the first letter, on a Mac by its number.
+        if (!place.view().startsWith("/")) { continue; }
+        if (isThere(String.format($"{place}/{letter}/{name}").view())) { return true; }
+        if (isThere(String.format($"{place}/{first:02x}/{name}").view())) { return true; }
+    }
+    return false;
+}
+
+fn environmentFor(block: u64, socket: StringView, folder: StringView, rules: borrow Config) -> Vector<String> {
     var out = Vector<String>.create();
     var tongue = false;
     if (Environment.variables() is Ok(var all)) {
@@ -101,7 +129,8 @@ fn environmentFor(block: u64, socket: StringView, folder: StringView, ourLinks: 
             out.push(String.format($"{name}={value}"));
         }
     }
-    out.push(String.from("TERM=xterm-256color"));
+    let kind = if (knowsTerminal(rules.terminalType.view())) rules.terminalType.view() else USUAL_TERMINAL;
+    out.push(String.format($"TERM={kind}"));
     out.push(String.from("COLORTERM=truecolor"));
     out.push(String.from("TERM_PROGRAM=RexCee"));
     if (!tongue) { out.push(String.from(if (onMac()) "LANG=en_US.UTF-8" else "LANG=C.UTF-8")); }
@@ -111,7 +140,7 @@ fn environmentFor(block: u64, socket: StringView, folder: StringView, ourLinks: 
         // One of a RexCee that the server was started in is not ours.
         var i: usize = 0;
         while (i < out.length) { if (out[i].view().startsWith("BROWSER=")) { let _ = out.remove(i); } else { i += 1; } }
-        if (ourLinks && isThere(opener.view())) { out.push(String.format($"BROWSER={opener}")); }
+        if (rules.linksToWindow && isThere(opener.view())) { out.push(String.format($"BROWSER={opener}")); }
     }
     out.push(String.format($"PWD={folder}"));
     out.push(String.format($"REXCEE_BLOCK={block}"));

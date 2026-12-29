@@ -1,0 +1,48 @@
+// The terminal that RexCee is, as other programs look it up: what `xterm-256color` promises, without what RexCee does not do and with what
+// it does beyond that. The system's `tic` puts it where programs find it, here or on another computer.
+
+import rex_config;
+import rex_wire;
+
+/// What ends in `@` is taken out of xterm's: a palette that programs change, printing, a screen that flashes, a locked memory.
+const TERMINAL: StringView<static> = """
+    xterm-rexcee|RexCee,
+    	Tc, XF, ccc@, km@, mc5i@,
+    	initc@, oc@, flash@, mc0@, mc4@, mc5@, meml@, memu@, smm@, rmm@,
+    	smxx=\E[9m, rmxx=\E[29m, E3=\E[3J,
+    	Ss=\E[%p1%d q, Se=\E[0 q,
+    	Sync=\E[?2026%?%p1%{1}%-%tl%eh%;,
+    	BE=\E[?2004h, BD=\E[?2004l, PS=\E[200~, PE=\E[201~,
+    	fe=\E[?1004h, fd=\E[?1004l, kxIN=\E[I, kxOUT=\E[O,
+    	kmous=\E[<, XM=\E[?1006;1000%?%p1%{1}%=%th%el%;,
+    	setrgbf=\E[38;2;%p1%d;%p2%d;%p3%dm, setrgbb=\E[48;2;%p1%d;%p2%d;%p3%dm,
+    	use=xterm-256color,
+
+    """;
+
+fn describeTerminal() { Console.write(TERMINAL); }
+
+/// Has `tic` take it, here or at an address. For the user alone: no administrator is needed.
+fn installTerminal(address: StringView?) -> Result<String, String> {
+    var words = Vector<StringView>.create();
+    var program: StringView = "tic";
+    if (address is Some(to)) {
+        program = sshProgram();
+        words.push("-T");
+        words.push("--");
+        words.push(to);
+        words.push("tic -x -");
+    } else {
+        if (onWindows()) { return Err(text("Windows has no list of terminals; give another computer with --host")); }
+        words.push("-x");
+        words.push("-");
+    }
+    let Ok(said) = Process.capture(program, words, Some(TERMINAL.bytes())) else {
+        return Err(String.format($"{program} cannot be started"));
+    };
+    if (said.status != 0) {
+        let why = (StringView.fromUtf8(said.stderr[..]) ?? "").trim();
+        return Err(if (why.length > 0) String.format($"it was not taken: {why}") else text("it was not taken"));
+    }
+    return Ok(String.format($"{OWN_TERMINAL} is known there"));
+}

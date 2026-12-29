@@ -177,6 +177,8 @@ impl Server {
         var sizes = JsonValue.array();
         var blocks = Vector<u64>.create();
         for (i in 0..this.runners.length) {
+            // What runs in the background does not come back: there would be a shell that nobody sees.
+            if (this.state.spotOf(this.runners[i].block).isNull()) { continue; }
             blocks.push(this.runners[i].block);
             var one = JsonValue.object();
             one.insert("block", JsonValue.fromU64(this.runners[i].block));
@@ -190,7 +192,7 @@ impl Server {
         }
         var out = JsonValue.object();
         out.insert("version", JsonValue.fromU64(1));
-        out.insert("state", this.state.toJson());
+        out.insert("state", this.state.windowsJson());
         out.insert("sizes", sizes);
         if (this.recent.all.length > 0) { out.insert("folders", this.recent.toJson()); }
         let Ok(bytes) = Json.encode(out) else { return; };
@@ -201,6 +203,7 @@ impl Server {
     fn keepPast(borrow mut this, i: usize, now: u64) {
         this.runners[i].keptAt = now;
         this.runners[i].kept = this.runners[i].terminal.version;
+        if (this.state.spotOf(this.runners[i].block).isNull()) { return; }
         if (!this.keeper.prepare()) { return; }
         let shown = this.runners[i].terminal.recording(this.past, MOST_KEPT);
         let file = String.format("b{}", this.runners[i].block);
@@ -271,7 +274,7 @@ impl Server {
             block,
             shell.view(),
             shellArguments(shell.view(), [][..])[..],
-            environmentFor(block, this.socket.view(), folder.view(), this.rules.linksToWindow)[..],
+            environmentFor(block, this.socket.view(), folder.view(), this.rules)[..],
             folder.view(),
             truncate<usize>(columns),
             truncate<usize>(rows),

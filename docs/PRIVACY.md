@@ -19,6 +19,8 @@ for updates by itself unless you have it do so.
 - **The last 30 folders that your terminals stayed in**, to open a window there again. They are kept in the same way, and forgotten with
   `recent-folders = off`.
 - **Your configuration**, if you make one: a text file in your own folder, with the addresses of other computers if you add any.
+- **Your computer's name**, which a window tells the RexCee servers that it is connected to, your own and those of the computers that you
+  added. `rexcee clients` lists it there. It is not written to a file.
 - **Keys of devices**, if you use `rexcee pair`: the public key goes into the file that your computer's ssh reads. You see it before.
 
 Programs that you run in a terminal do what they do anywhere else. This policy is not about them.

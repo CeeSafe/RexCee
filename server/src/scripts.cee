@@ -279,7 +279,7 @@ impl Server {
             }, event: JsonValue.Null,
             block: numberAt(params, "block") ?? this.blockBefore(client), session: 0, window: 0, deep: 0,
         };
-        if (given.block != 0 && this.state.spotOf(given.block).isNull()) { return refused("no such block"); }
+        if (given.block != 0 && this.state.blockAt(given.block).isNull()) { return refused("no such block"); }
         if (own is Some(i)) {
             given.text = this.rules.commands[i].text.clone();
             given.line = this.rules.commands[i].line;

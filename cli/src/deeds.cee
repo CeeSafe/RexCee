@@ -61,7 +61,7 @@ fn doAll(m: borrow Matches, server: borrow mut Caller) -> Result<i32, String> {
             if (!m.flag("eval")) { steps = stepsFrom(name.view())?; }
             params.insert("text", JsonValue.string(steps.view()));
         } else {
-            putClient(m, mut params)?;
+            putClient(server, m, mut params)?;
         }
         params.insert("name", JsonValue.string(name.view()));
         let answer = server.call(method, params)?;

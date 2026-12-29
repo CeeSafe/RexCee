@@ -31,6 +31,16 @@ fn programTold(one: borrow Program) -> JsonValue {
     return out;
 }
 
+/// A number would be taken for a client's own.
+fn isClientName(name: StringView) -> bool {
+    var plain = false;
+    for (c in name.chars()) {
+        if (c.value < 0x20 || (c.value >= 0x7F && c.value < 0xA0)) { return false; }
+        if (c.value < '0' || c.value > '9') { plain = true; }
+    }
+    return plain && name.length <= 64;
+}
+
 fn portTold(one: borrow Listening) -> JsonValue {
     var out = JsonValue.object();
     out.insert("port", JsonValue.fromU64(one.port as u64));
@@ -200,6 +210,12 @@ impl Server {
                 let window = this.state.newWindow(session, textAt(params, "name"), made, focus) ?? 0;
                 return madeOf(session, window, made);
             }
+            // In no window: it runs in the background, until it is brought into one or ends.
+            "block.run" => {
+                let made = match (this.start(params, 0)) { Ok(b) => b, Err(why) => { return Answer.Refused(why); } };
+                this.state.touch();
+                return one("block", made);
+            }
             "block.split" => {
                 let spot = this.state.spotOf(block) ?? { return refused("no such block"); };
                 let to = way ?? Way.Right;
@@ -230,6 +246,9 @@ impl Server {
                 // What a client's user has before them, and what that client does by name.
                 this.clients[client].session = numberAt(params, "session") ?? 0;
                 this.clients[client].used = Timer.now();
+                if (this.clients[client].name.length == 0) {
+                    this.clients[client].name = this.freeName(textAt(params, "name"));
+                }
                 if (params.get("commands") is Some(given)) {
                     if (this.clients[client].commands.length == 0) { this.happened.push(happening("client-new", 0)); }
                     this.clients[client].commands.clear();
@@ -252,6 +271,7 @@ impl Server {
                     each.insert("client", JsonValue.fromU64(this.clients[c].id));
                     each.insert("session", JsonValue.fromU64(this.clients[c].session));
                     each.insert("commands", commands);
+                    each.insert("name", JsonValue.string(this.clients[c].name.view()));
                     var shows = JsonValue.array();
                     for (b in this.clients[c].shows[..]) { shows.push(JsonValue.fromU64(b)); }
                     each.insert("shows", shows);
@@ -262,6 +282,23 @@ impl Server {
                     out.push(each);
                 }
                 return Answer.Now(out);
+            }
+            "client.rename" => {
+                let name = textAt(params, "name").trim();
+                if (!isClientName(name)) {
+                    return refused("a name has 1 to 64 characters, one of them no digit, and no control characters");
+                }
+                var at: usize? = null;
+                for (c in 0..this.clients.length) {
+                    if (Some(this.clients[c].id) == numberAt(params, "client")) {
+                        at = Some(c);
+                    } else if (this.clients[c].name.view() == name) {
+                        return refused("another one is called that");
+                    }
+                }
+                let c = at ?? { return refused("no such client"); };
+                this.clients[c].name = String.from(name);
+                return done();
             }
             "client.do" => {
                 // The user's own need no window.
@@ -395,7 +432,28 @@ impl Server {
                 if (this.exits[i].block == block) { return exitOf(this.exits[i].status); }
             }
         }
-        let spot = this.state.spotOf(block) ?? { return refused("no such block"); };
+        if (this.state.blockAt(block).isNull()) { return refused("no such block"); }
+        if (method == "block.bring") {
+            if (this.state.spotOf(block).isSome()) { return refused("it is in a window"); }
+            let session = numberAt(params, "session") ?? 0;
+            if (session != 0 && this.state.sessionAt(session).isNull()) { return refused("no such session"); }
+            let to = if (session != 0) session else this.state.newSession("");
+            let window = this.state.newWindow(to, "", block, focus) ?? 0;
+            return madeOf(to, window, block);
+        }
+        let place = this.state.spotOf(block);
+        if (place.isNull()) {
+            for (one in ["focus", "zoom", "swap", "widen", "apart", "aside", "float", "away", "lower", "place"]) {
+                if (method[6..] == one) { return refused("it is in no window: bring it into one first"); }
+            }
+            if (method == "block.close") {
+                if (flagAt(params, "others")) { return refused("there is no other block"); }
+                this.close(block);
+                return done();
+            }
+        }
+        // For one in the background nothing below asks for its place.
+        let spot = place ?? Spot { session: 0, window: 0 };
         let i = this.runnerOf(block) ?? { return refused("no such block"); };
         match (method) {
             "block.focus" => {
@@ -452,6 +510,10 @@ impl Server {
             "block.apart" => {
                 let window = this.state.moveOut(block) ?? { return refused("it has a window to itself"); };
                 return one("window", window);
+            }
+            "block.aside" => {
+                this.state.setAside(block);
+                return done();
             }
             "block.clear" => {
                 this.clearBlock(i, flagAt(params, "whole"));
@@ -683,6 +745,18 @@ impl Server {
 }
 
 impl Server {
+    /// The name, or with a number behind it when another client has it already.
+    fn freeName(borrow this, wanted: StringView) -> String {
+        if (!isClientName(wanted)) { return String.create(); }
+        for (n in 1..1000) {
+            let name = if (n == 1) String.from(wanted) else String.format($"{wanted} {n}");
+            var taken = false;
+            for (c in 0..this.clients.length) { if (this.clients[c].name.view() == name.view()) { taken = true; } }
+            if (!taken) { return name; }
+        }
+        return String.create();
+    }
+
     fn waitFor(
         borrow mut this,
         client: usize,

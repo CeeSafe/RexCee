@@ -96,6 +96,10 @@ public struct Config {
     public recentFolders: bool;
     /// The socket of the ssh agent to use in place of the system's.
     public sshAgent: String;
+    /// Also versions that are to be tried before all get them.
+    public takesPreviews: bool;
+    /// TERM in new blocks.
+    public terminalType: String;
     public followsMouse: bool;
     public copiesSelected: bool;
     /// On a Mac, Option with a letter is Alt for the programs, and writes no sign of its own.
@@ -184,6 +188,8 @@ impl Config {
         windowIcons: false,
         recentFolders: true,
         sshAgent: String.create(),
+        takesPreviews: false,
+        terminalType: String.from(USUAL_TERMINAL),
         followsMouse: false,
         copiesSelected: false,
         optionIsAlt: false,
@@ -716,6 +722,10 @@ public fn sample() -> String {
         # recent-folders = on
         # The socket of the ssh agent to use, such as a password manager's, in place of the system's.
         # ssh-agent = ~/.agent/agent.sock
+        # preview also tells of versions that are to be tried before all get them.
+        # update-channel = stable
+        # TERM in new terminals. `rexcee terminfo --install` makes xterm-rexcee known; what a computer does not know is not used.
+        # terminal-type = xterm-256color
         # sidebar = on
         # Whether what programs tell may become a notification while the window is in the background.
         # notices = on
