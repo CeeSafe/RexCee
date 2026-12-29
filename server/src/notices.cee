@@ -133,3 +133,14 @@ fn plain(text: StringView) -> String {
     }
     return out;
 }
+
+/// The longest title that a program gives a block.
+const MOST_HEADING: usize = 200;
+
+/// A title as it can be shown in one line.
+fn headingOf(title: StringView) -> String {
+    let clean = plain(title);
+    var end = clean.length.min(MOST_HEADING);
+    while (end > 0 && end < clean.length && (clean.view().bytes()[end] & 0xC0) == 0x80) { end -= 1; }
+    return String.from(clean.view()[..end].trim());
+}

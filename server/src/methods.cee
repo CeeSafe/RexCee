@@ -356,9 +356,11 @@ impl Server {
                 )) done() else refused("no such session");
             }
             "session.close" => {
-                let blocks = this.state.blocksOfSession(numberAt(params, "session") ?? 0);
-                if (blocks.length == 0) { return refused("no such session"); }
+                let session = numberAt(params, "session") ?? 0;
+                if (this.state.sessionAt(session).isNull()) { return refused("no such session"); }
+                let blocks = this.state.blocksOfSession(session);
                 this.closeAll(blocks[..], flagAt(params, "undo"));
+                let _ = this.state.dropEmpty(session);
                 return done();
             }
             "window.rename" => {

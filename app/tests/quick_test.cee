@@ -1,0 +1,52 @@
+import ceeui_desktop;
+import json;
+import rex_config;
+import rex_model;
+
+fn placed(settings: StringView) -> WindowArea =>
+    placeQuick(WindowArea { x: 100.0, y: 25.0, width: 1000.0, height: 800.0 }, Config.read(settings));
+
+fn sits(at: WindowArea, x: f32, y: f32, width: f32, height: f32) -> bool =>
+    at.x == x && at.y == y && at.width == width && at.height == height;
+
+@test
+fn theQuickTerminalStandsAtAnEdge() -> Result<void, TestFailure> {
+    Check.isTrue(sits(placed(""), 100.0, 25.0, 1000.0, 360.0), "usually the whole top")?;
+    Check.isTrue(
+        sits(placed("quick-edge = bottom\nquick-width = 50\nquick-height = 50"), 350.0, 425.0, 500.0, 400.0), "the middle of the bottom",
+    )?;
+    Check.isTrue(
+        sits(placed("quick-edge = right\nquick-width = 40\nquick-height = 100"), 700.0, 25.0, 400.0, 800.0), "the right",
+    )?;
+    return Check.isTrue(sits(placed("quick-edge = left\nquick-width = 40"), 100.0, 245.0, 400.0, 360.0), "the left");
+}
+
+@test
+fn anEmptyQuickSessionHidesAndIsUsedAgain() -> Result<void, TestFailure> {
+    var app = App.createQuick();
+    app.known = true;
+    app.state.keepsEmpty = true;
+    let block = app.state.newBlock("", "/");
+    app.session = app.state.newSession("Quick");
+    let _ = app.state.newWindow(app.session, "", block, true);
+    app.knowQuick();
+    Check.isTrue(!app.isOver, "it stays while a program runs")?;
+    let _ = app.state.closeAll([block][..]);
+    app.knowQuick();
+    Check.isTrue(app.isOver && app.session == 0, "it goes with the last one")?;
+    app.isOver = false;
+    app.findQuick();
+    return Check.isTrue(app.session != 0 && app.awaited != 0, "the next has a window made in the same session");
+}
+
+@test
+fn blocksAreCalledAsTheUserWants() -> Result<void, TestFailure> {
+    var state = State.create();
+    let _ = state.newBlock("", "/");
+    state.blocks[0].title = String.from("zsh");
+    state.blocks[0].heading = String.from("me: ~/x");
+    Check.equalText("zsh", blockName(state.blocks[0], false))?;
+    Check.equalText("me: ~/x", blockName(state.blocks[0], true))?;
+    state.blocks[0].label = String.from("mine");
+    return Check.equalText("mine", blockName(state.blocks[0], true));
+}

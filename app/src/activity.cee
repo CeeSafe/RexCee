@@ -93,7 +93,11 @@ impl App {
             ui.label("muted", look(11.0, this.colors.quiet));
             return;
         }
-        this.drawSign(mut ui, this.doingIn(window), this.newsColor(window));
+        this.drawSign(
+            mut ui,
+            if (this.config.tabSigns) this.doingIn(window) else Doing.Nothing,
+            this.newsColor(window),
+        );
     }
 
     fn drawSign(borrow this, ui: borrow mut Ui, doing: Doing, news: u32) {

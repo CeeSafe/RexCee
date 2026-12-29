@@ -42,7 +42,10 @@ fn newsBetween(old: borrow State, next: borrow State, host: StringView) -> Vecto
         var line = one.report.line();
         if (one.report.app.length > 0) { line = String.format("{}: {}", one.report.app, line); }
         out.push(News {
-            host: String.from(host), block: one.id, title: titleFrom(host, blockName(one)), text: line, doing: doing,
+            host: String.from(host), block: one.id, title: titleFrom(
+                host,
+                blockName(one, false),
+            ), text: line, doing: doing,
         });
     }
     return out;
@@ -193,7 +196,13 @@ impl App {
                 if (this.parked[p].state.isMuted(block)) { return; }
                 let given = textAt(message, "title");
                 let host = this.parked[p].host.view();
-                let title = titleFrom(host, if (given.length > 0) given else blockName(this.parked[p].state.blocks[b]));
+                let title = titleFrom(
+                    host,
+                    if (given.length > 0) given else blockName(
+                        this.parked[p].state.blocks[b],
+                        this.config.programTitles,
+                    ),
+                );
                 this.news.push(News {
                     host: this.parked[p].host.clone(), block: block, title: title, text: String.from(
                         textAt(message, "text"),

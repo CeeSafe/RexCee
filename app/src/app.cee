@@ -150,6 +150,7 @@ struct App {
     refusedUntil: u64;
     /// What programs had for the clipboard, or wanted of it, until the next frame.
     clips: Vector<Clip>;
+    doubted: Kept?;
     /// Whether this is the quick terminal, which shows a session of its own.
     isQuick: bool;
     /// Whether this is a window beside the main one.
@@ -283,6 +284,7 @@ impl App {
         refused: 0,
         refusedUntil: 0,
         clips: Vector<Clip>.create(),
+        doubted: null,
         isQuick: false,
         isOther: false,
         begins: null,
@@ -671,6 +673,9 @@ impl App {
                 if (this.asking == Asking.Form) { this.closeField(); } else { this.openForm(); }
             }
             "config-edit" => { this.editFile(); }
+            "settings-general" | "settings-appearance" | "settings-terminal" | "settings-windows" | "settings-quick" | "settings-notices" | "settings-links" | "settings-sessions" | "settings-computers" | "settings-keys" | "settings-colors" | "settings-file" => {
+                this.openPage(settingsPage(name) ?? 0);
+            }
             "window-new" => {
                 if (this.shownSession().isNull()) {
                     this.newSession();
@@ -913,7 +918,16 @@ impl WindowApp for App {
             }
             var bytes = Vector<u8>.create();
             bytes.extend(held.view().bytes());
-            this.tiles[i].view.agreed = Some(bytes);
+            let asks = match (this.config.asksToPaste) {
+                PasteAsks.Auto => !this.tiles[i].terminal.bracketsPaste,
+                PasteAsks.Always => true,
+                PasteAsks.Never => false,
+            };
+            if (asks && linesPasted(bytes[..]) > 1) {
+                this.doubtPaste(this.tiles[i].block, bytes);
+            } else {
+                this.tiles[i].view.agreed = Some(bytes);
+            }
             ui.requestFrame();
         }
     }

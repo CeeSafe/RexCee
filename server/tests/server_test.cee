@@ -81,7 +81,7 @@ fn onlyASoundStateComesBack() -> Result<void, TestFailure> {
     back.goOn();
     Check.isTrue(back.newBlock("", "/") > second.max(session), "numbers go on")?;
     let _ = state.newSession("empty");
-    return Check.isTrue(soundState(state.toJson()).isNull(), "a session without a window");
+    return Check.isTrue(soundState(state.toJson()).isSome(), "a session may be empty");
 }
 
 @test

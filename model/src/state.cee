@@ -124,6 +124,8 @@ public struct Block {
     public label: String;
     /// What its program calls it, or the program that has the terminal now.
     public title: String;
+    /// The title that programs gave the terminal, or "".
+    public heading: String;
     public folder: String;
     public running: bool;
     /// How its program ended; 1000 and more for a signal.
@@ -153,9 +155,11 @@ public struct State {
     next: u64;
     /// Goes up with every change.
     public revision: u64;
+    /// A session stays when its last window went.
+    public keepsEmpty: bool;
 
     public fn create() -> State => State {
-        sessions: Vector<Session>.create(), blocks: Vector<Block>.create(), next: 1, revision: 0,
+        sessions: Vector<Session>.create(), blocks: Vector<Block>.create(), next: 1, revision: 0, keepsEmpty: false,
     };
 
     fn number(borrow mut this) -> u64 {
@@ -220,7 +224,7 @@ public struct State {
         this.blocks.push(Block {
             id: id,
             label: String.from(label),
-            title: String.create(),
+            heading: String.create(), title: String.create(),
             folder: String.from(folder),
             running: true,
             exit: 0,
@@ -291,10 +295,20 @@ public struct State {
         let gone = this.sessions[s].windows.remove(w);
         let left = this.sessions[s].windows.length;
         if (left == 0) {
-            let _ = this.sessions.remove(s);
+            this.sessions[s].active = 0;
+            if (!this.keepsEmpty) { let _ = this.sessions.remove(s); }
         } else if (this.sessions[s].active == gone.id) {
             this.sessions[s].active = this.sessions[s].windows[w.min(left - 1)].id;
         }
+    }
+
+    /// Takes away a session that has no windows. False when it is none.
+    public fn dropEmpty(borrow mut this, id: u64) -> bool {
+        let s = this.sessionAt(id) ?? { return false; };
+        if (this.sessions[s].windows.length > 0) { return false; }
+        let _ = this.sessions.remove(s);
+        this.touch();
+        return true;
     }
 
     /// The blocks that are in no window: their programs run on in the background.
@@ -580,6 +594,7 @@ public struct State {
                 id: numberAt(from, "id") ?? { return null; },
                 label: String.from(textAt(from, "label")),
                 title: String.from(textAt(from, "title")),
+                heading: String.from(textAt(from, "heading")),
                 folder: String.from(textAt(from, "folder")),
                 running: flagAt(from, "running"),
                 exit: match (from.get("exit")) { Some(v) => v.asI64() ?? 0, null => 0 },
@@ -628,6 +643,7 @@ public fn blockJson(block: borrow Block) -> JsonValue {
     out.insert("id", JsonValue.fromU64(block.id));
     out.insert("label", JsonValue.string(block.label.view()));
     out.insert("title", JsonValue.string(block.title.view()));
+    if (block.heading.length > 0) { out.insert("heading", JsonValue.string(block.heading.view())); }
     out.insert("folder", JsonValue.string(block.folder.view()));
     out.insert("running", JsonValue.fromBool(block.running));
     out.insert("exit", JsonValue.fromI64(block.exit));

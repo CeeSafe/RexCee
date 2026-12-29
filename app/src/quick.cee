@@ -1,9 +1,32 @@
-// The quick terminal: a window without a frame at the top of the screen, which a key shows from any program. It is an App of its
+// The quick terminal: a window without a frame at an edge of the screen, which a key shows from any program. It is an App of its
 // own with its own connection, and shows the session called "Quick", which the server keeps as it does any other.
 
+import ceeui_desktop;
 import json;
+import rex_config;
 
 const QUICK: StringView<static> = "Quick";
+
+/// Where it stands: in the middle of an edge, with its parts of the room in percent.
+fn placeQuick(all: WindowArea, config: borrow Config) -> WindowArea {
+    let width = round<f32>((all.width as f64 * config.quickWidth / 100.0).round());
+    let height = round<f32>((all.height as f64 * config.quickHeight / 100.0).round());
+    let (right, bottom) = (all.width - width, all.height - height);
+    return WindowArea {
+        x: all.x + (match (config.quickEdge) {
+            ScreenEdge.Left => 0.0,
+            ScreenEdge.Right => right,
+            _ => (right / 2.0).round(),
+        }),
+        y: all.y + (match (config.quickEdge) {
+            ScreenEdge.Top => 0.0,
+            ScreenEdge.Bottom => bottom,
+            _ => (bottom / 2.0).round(),
+        }),
+        width: width,
+        height: height,
+    };
+}
 
 impl App {
     fn createQuick() -> App {
@@ -12,12 +35,23 @@ impl App {
         return app;
     }
 
+    /// The computer that the quick terminal is to be on; this one when the configuration has none of that name.
+    fn quickHostName(borrow mut this) -> String {
+        let name = this.config.quickHost.clone();
+        if (name.length == 0 || this.hostFor(name.view()).isSome()) { return name; }
+        this.say(String.format($"The quick terminal is on this computer: no host is called {name}").view());
+        return String.create();
+    }
+
     /// Finds the quick terminal's session, or has one made.
     fn findQuick(borrow mut this) {
         if (!this.known || this.awaited != 0 || this.shownSession().isSome()) { return; }
         for (i in 0..this.state.sessions.length) {
             if (this.state.sessions[i].label.view() == QUICK) {
                 this.session = this.state.sessions[i].id;
+                if (this.state.sessions[i].windows.length == 0) {
+                    this.awaited = this.line.ask("window.create", sessionParams(this.session));
+                }
                 return;
             }
         }
@@ -28,7 +62,8 @@ impl App {
 
     /// The state changed. A session that ended takes the window with it; the next is made when it is shown again.
     fn knowQuick(borrow mut this) {
-        if (this.session != 0 && this.shownSession().isNull()) {
+        let empty = match (this.shownSession()) { Some(s) => this.state.sessions[s].windows.length == 0, null => true };
+        if (this.session != 0 && this.awaited == 0 && empty) {
             this.session = 0;
             this.isOver = true;
         } else if (!this.isOver) {

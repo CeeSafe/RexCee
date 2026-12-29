@@ -108,6 +108,40 @@ public struct Config {
     /// How many rows of its past a terminal keeps.
     public scrollback: usize;
     public asksToClose: Asks;
+    public fontBold: String;
+    public fontItalic: String;
+    public fontBoldItalic: String;
+    public letterSpacing: f32;
+    public showsBold: bool;
+    public showsItalic: bool;
+    public drawsLines: bool;
+    public commandMarks: bool;
+    public caretWidth: f32;
+    public caretAway: CaretAway;
+    public altWheelSpeed: f32;
+    public wheelZooms: bool;
+    public altClickMoves: bool;
+    public middlePastes: bool;
+    public asksToPaste: PasteAsks;
+    public noticePlace: String;
+    public tabsBelow: bool;
+    public sidebarRight: bool;
+    public tabSigns: bool;
+    public outsideCommands: bool;
+    /// A session stays when its last window closed.
+    public keepsEmpty: bool;
+    /// Blocks are called as their programs and shells say (OSC 0 and 2), not by the program's name.
+    public programTitles: bool;
+    /// Where the floating blocks that are put away stand; else at the bottom, and at the right.
+    public awayAtTop: bool;
+    public awayAtLeft: bool;
+    public quickEdge: ScreenEdge;
+    /// Its parts of the screen, in percent.
+    public quickWidth: f64;
+    public quickHeight: f64;
+    public quickHides: bool;
+    /// One of `hosts` by its name, or "" for this computer.
+    public quickHost: String;
     /// For how many seconds what was closed can come back.
     public undoTime: u32;
     /// Links such as ssh://, which another program than a browser opens; and which of them need no question.
@@ -204,6 +238,35 @@ impl Config {
         wheelSpeed: 1.0,
         scrollback: 10000,
         asksToClose: Asks.Busy,
+        fontBold: String.create(),
+        fontItalic: String.create(),
+        fontBoldItalic: String.create(),
+        letterSpacing: 0.0,
+        showsBold: true,
+        showsItalic: true,
+        drawsLines: true,
+        commandMarks: true,
+        caretWidth: 2.0,
+        caretAway: CaretAway.Outline,
+        altWheelSpeed: 5.0,
+        wheelZooms: false,
+        altClickMoves: false,
+        middlePastes: false,
+        asksToPaste: PasteAsks.Auto,
+        noticePlace: String.from("bottom-left"),
+        tabsBelow: false,
+        sidebarRight: false,
+        tabSigns: true,
+        outsideCommands: true,
+        keepsEmpty: false,
+        programTitles: false,
+        awayAtTop: false,
+        awayAtLeft: false,
+        quickEdge: ScreenEdge.Top,
+        quickWidth: 100.0,
+        quickHeight: 45.0,
+        quickHides: false,
+        quickHost: String.create(),
         undoTime: 15,
         appLinks: Allows.Ask,
         trustedLinks: String.create(),
@@ -703,6 +766,38 @@ public fn sample() -> String {
         # focus-wraps = off
         # What the window does after the last session: stay or close
         # last-window = stay
+        # A session goes with its last window, unless this is on.
+        # empty-sessions = off
+        # Blocks are called by the program that runs in them, or by the title that it gives itself, as many shells do.
+        # titles-by-programs = off
+        # floats-corner = bottom-right
+
+        # More of how it looks and works; the settings in the window say what each does.
+        # Other fonts for bold and italic text, by name or file; else the font's own faces.
+        # font-bold = JetBrains Mono
+        # font-italic = JetBrains Mono
+        # font-bold-italic = JetBrains Mono
+        # In points.
+        # letter-spacing = 0
+        # Which of the two programs may use.
+        # bold-and-italic = both
+        # draw-lines = on
+        # command-marks = on
+        # cursor-width = 2
+        # cursor-without-keys = outline
+        # alt-wheel-speed = 5
+        # With Command on a Mac, else with Ctrl.
+        # wheel-zooms = off
+        # alt-click-moves = off
+        # middle-click-pastes = off
+        # auto asks where the program would run each line at once.
+        # ask-before-paste = auto
+        # notice-place = bottom-left
+        # tabs-at = top
+        # sidebar-at = left
+        # tab-signs = on
+        # `rexcee do`, and `do` in reactions, may operate the window.
+        # outside-commands = on
         # wide-tabs = off
         # sidebar-text-size = 13
         # sidebar-width = 216
@@ -770,6 +865,13 @@ public fn sample() -> String {
 
         # A key that shows and hides the quick terminal from any program (macOS). There is none unless you name one.
         # quick-key = ctrl-alt-space
+        # Where it stands, how much of the screen it takes in percent, and whether it hides once you go to another window.
+        # quick-edge = top
+        # quick-width = 100
+        # quick-height = 45
+        # quick-hides = off
+        # Its session is on this computer, or on one of the hosts above.
+        # quick-host = laptop
 
         # Links that programs open go to the computer where the window is: BROWSER is set in new blocks, unless it was set. Not on Windows.
         # links-to-window = on

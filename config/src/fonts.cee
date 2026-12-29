@@ -103,3 +103,73 @@ public fn fontFaceFile(name: StringView, style: StringView) -> String? {
 
 /// The file of a font by its name, or null when there is none.
 public fn fontFile(name: StringView) -> String? => fontFaceFile(name, "");
+
+/// Whether two names are of one font.
+public fn isSameFont(a: StringView, b: StringView) -> bool => bareName(a).view() == bareName(b).view();
+
+/// The most fonts that a list has.
+const MOST_FONTS: usize = 80;
+
+/// The names of the installed fonts whose letters are of one width, as far as their files' names tell, in order.
+public fn codeFonts() -> Vector<String> {
+    var out = Vector<String>.create();
+    for (folder in fontFolders()[..]) { gatherFonts(folder.view(), mut out, DEEPEST); }
+    out.sortBy((a, b) => a.view().compareIgnoreAsciiCase(b.view()));
+    return out;
+}
+
+fn gatherFonts(folder: StringView, out: borrow mut Vector<String>, depth: usize) {
+    let entries = Directory.list(folder).ok() ?? { return; };
+    let mark: StringView = if (onWindows()) "\\" else "/";
+    for (i in 0..entries.length) {
+        if (out.length >= MOST_FONTS) { return; }
+        let file = entries[i].view();
+        if (stemOf(file) is Some(stem)) {
+            if (codeFontName(stem) is Some(name)) {
+                var known = false;
+                for (one in out[..]) { if (isSameFont(one.view(), name.view())) { known = true; } }
+                if (!known) { out.push(name); }
+            }
+            continue;
+        }
+        if (depth == 0 || file.contains(".")) { continue; }
+        gatherFonts(String.format($"{folder}{mark}{file}").view(), mut out, depth - 1);
+    }
+}
+
+/// A font's name by the file of its plain face; null for another face, or one that does not seem to be for code.
+fn codeFontName(stem: StringView) -> String? {
+    let bare = bareName(stem);
+    let all = bare.view();
+    match (all) {
+        "consola" => { return Some(String.from("Consolas")); }
+        "cour" => { return Some(String.from("Courier New")); }
+        "lucon" => { return Some(String.from("Lucida Console")); }
+        _ => {}
+    }
+    for (other in [
+        "bold", "italic", "oblique", "light", "thin", "medium", "black", "heavy", "semi", "retina", "book", "condensed", "emoji", "propo", "unicode",
+        "wght",
+    ]) { if (all.contains(other)) { return null; } }
+    var fits = false;
+    for (part in [
+        "mono",
+        "code",
+        "courier",
+        "consol",
+        "menlo",
+        "monaco",
+        "hack",
+        "iosevka",
+        "terminus",
+        "typewriter",
+    ]) {
+        if (all.contains(part)) { fits = true; }
+    }
+    if (!fits) { return null; }
+    var name = stem;
+    for (end in ["-Regular", " Regular", "Regular"]) {
+        if (name.endsWith(end)) { name = name[..name.length - end.length]; }
+    }
+    return if (name.length == 0 || name.startsWith(".")) null else Some(String.from(name));
+}

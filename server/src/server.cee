@@ -660,6 +660,11 @@ impl Server {
                 this.state.blocks[at].title = title;
                 changed = true;
             }
+            let heading = headingOf(this.runners[i].terminal.title.view());
+            if (heading.view() != this.state.blocks[at].heading.view()) {
+                this.state.blocks[at].heading = heading;
+                changed = true;
+            }
             if (folder.length > 0 && folder.view() != this.state.blocks[at].folder.view()) {
                 this.state.blocks[at].folder = folder;
                 this.runners[i].folderAt = Timer.now();

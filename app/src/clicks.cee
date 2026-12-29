@@ -25,6 +25,8 @@ enum Doubt {
     Program,
     /// Opening it may run it.
     Runs,
+    /// Several lines are to be pasted.
+    Pastes,
     /// The program of this block wants to read the clipboard.
     Reads(u64),
 }
@@ -33,6 +35,12 @@ enum Doubt {
 struct Clip {
     block: u64;
     copied: String?;
+}
+
+/// What is to be pasted once the user agrees.
+struct Kept {
+    block: u64;
+    bytes: Vector<u8>;
 }
 
 /// The longest text of the clipboard that a program gets.
@@ -198,6 +206,7 @@ fn answersTo(doubt: borrow Doubt) -> Vector<StringView<static>> {
     var out = Vector<StringView<static>>.create();
     match (doubt) {
         Doubt.Reads(_) => { out.push("Let It Read Once"); }
+        Doubt.Pastes => { out.push("Paste It"); }
         Doubt.Away => { out.push("Open It Here"); }
         Doubt.Program => {
             out.push("Open It");
@@ -278,6 +287,13 @@ impl App {
         if (this.inDoubt == Doubt.Program) { this.chosen = 2; }
     }
 
+    /// Asks before several lines are pasted.
+    fn doubtPaste(borrow mut this, block: u64, bytes: Vector<u8>) {
+        let count = linesPasted(bytes[..]);
+        this.doubt(String.format($"{count} lines").view(), Doubt.Pastes);
+        if (this.inDoubt == Doubt.Pastes) { this.doubted = Some(Kept { block: block, bytes: bytes }); }
+    }
+
     /// The answer to a doubt, by its place.
     fn settle(borrow mut this, doubt: Doubt, address: StringView, answer: usize) {
         if (doubt is Doubt.Reads(block)) {
@@ -290,7 +306,14 @@ impl App {
             }
             return;
         }
+        let paste = this.doubted.take();
         if (answer + 1 == answersTo(doubt).length) { return; }
+        if (doubt == Doubt.Pastes) {
+            if (paste is Some(kept)) {
+                if (this.tileOf(kept.block) is Some(i)) { this.tiles[i].view.agreed = Some(kept.bytes); }
+            }
+            return;
+        }
         if (answer == 1) {
             var scheme = String.create();
             for (b in (schemeOf(address) ?? "").bytes()) {

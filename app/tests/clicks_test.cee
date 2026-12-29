@@ -92,3 +92,32 @@ fn linksToProgramsAreAskedAbout() -> Result<void, TestFailure> {
     app.openLink("nosuchprogram://x");
     return Check.isTrue(app.inDoubt == Doubt.Nothing, "nor is any when they are off");
 }
+
+@test
+fn severalLinesAreAskedAboutBeforeTheyArePasted() -> Result<void, TestFailure> {
+    var app = atWork();
+    let block = app.focusedBlock();
+    var lines = Vector<u8>.create();
+    lines.extend("one\ntwo\n".bytes());
+    app.doubtPaste(block, lines);
+    Check.isTrue(app.inDoubt == Doubt.Pastes && app.chosen == 1, "a question, with no as its answer")?;
+    Check.equalText("2 lines", app.opening.view())?;
+    app.closeField();
+    app.settle(Doubt.Pastes, "", 0);
+    Check.isTrue(app.tiles[0].view.agreed.isSome() && app.doubted.isNull(), "agreed to")?;
+    app.tiles[0].view.agreed = null;
+    var others = Vector<u8>.create();
+    others.extend("a\nb".bytes());
+    app.doubtPaste(block, others);
+    app.closeField();
+    app.settle(Doubt.Pastes, "", 1);
+    return Check.isTrue(app.tiles[0].view.agreed.isNull() && app.doubted.isNull(), "or not");
+}
+
+@test
+fn commandsFromOutsideCanBeOff() -> Result<void, TestFailure> {
+    var app = atWork();
+    Check.isTrue(app.mayDo("palette"), "usually they do something")?;
+    app.config = Config.read("outside-commands = off");
+    return Check.isTrue(!app.mayDo("palette"), "but not when the user does not want it");
+}

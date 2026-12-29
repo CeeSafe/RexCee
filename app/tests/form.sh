@@ -35,26 +35,28 @@ try() {
 changes() { printf '%s\n' "$first" | diff - "$dir/config" | sed -n 's/^> //p; s/^< /-/p' | tr '\n' '|' | sed 's/|$//'; }
 
 "$bin" new -n here >/dev/null
-try "a theme from the list" "dark-theme = Abyss" 80:click:860,150 100:key:down 120:key:enter
-try "a look" "theme = light" 80:click:950,108
-try "a number by its button" "font-size = 14" 80:click:958,288
-try "a number that is written" "font-size = 17" 80:click:900,288 95:key:backspace 100:key:backspace 110:type:17 125:key:enter
-try "one that is wrong is not kept" "" 80:click:900,288 95:key:backspace 100:key:backspace 110:type:99 125:key:enter
-try "a text counts when it is left, also with Done" "font-size = 17" 80:click:900,288 95:key:backspace 100:key:backspace 110:type:17 125:click:950,55
-try "but not with Escape" "" 80:click:900,288 95:key:backspace 100:key:backspace 110:type:17 125:key:escape
-try "a switch" "cursor-blink = on" 80:click:946,468
-try "a choice" "cursor = bar" 80:click:871,426
-try "a change is undone" "" 80:click:871,426 110:click:889,55
-try "a key" "key ctrl-shift-d = none|key ctrl-alt-shift-d = split-right" 80:type:split_right 100:click:500,104 115:click:351,150 130:click:568,150
+try "a theme from the list" "dark-theme = Abyss" 70:click:190,134 85:click:860,190 100:key:down 120:key:enter
+try "a look" "theme = light" 70:click:190,134 85:click:950,148
+try "a number by its button" "font-size = 14" 70:click:190,166 85:click:958,202
+try "a number that is written" "font-size = 17" 70:click:190,166 85:click:900,202 95:key:backspace 100:key:backspace 110:type:17 125:key:enter
+try "one that is wrong is not kept" "" 70:click:190,166 85:click:900,202 95:key:backspace 100:key:backspace 110:type:99 125:key:enter
+try "a text counts when it is left, also with Done" "font-size = 17" 70:click:190,166 85:click:900,202 95:key:backspace 100:key:backspace 110:type:17 125:click:950,55
+try "but not with Escape" "" 70:click:190,166 85:click:900,202 95:key:backspace 100:key:backspace 110:type:17 125:key:escape
+try "a switch" "cursor-blink = on" 70:type:cursor 85:click:946,312
+try "a choice" "cursor = bar" 70:type:cursor 85:click:871,270
+try "a table of states" "sounds-for = blocked" 70:click:190,262 85:click:943,190
+try "the tabs at the bottom" "tabs-at = bottom" 70:type:tabs_at 85:click:940,108
+try "a change is undone" "" 70:type:cursor 85:click:871,270 110:click:889,55
+try "a key" "key ctrl-shift-d = none|key ctrl-alt-shift-d = split-right" 80:type:split_right 100:click:500,104 115:click:370,150 130:click:586,150
 try "one that is taken is not taken over at once" "" \
-    80:type:split_right 100:click:500,104 115:click:490,150 125:key:backspace 135:type:t 150:click:568,150
+    80:type:split_right 100:click:500,104 115:click:508,150 125:key:backspace 135:type:t 150:click:586,150
 try "but when that is wanted" "key ctrl-shift-d = none|key ctrl-shift-t = split-right" \
-    80:type:split_right 100:click:500,104 115:click:490,150 125:key:backspace 135:type:t 150:click:568,150 175:click:568,150
+    80:type:split_right 100:click:500,104 115:click:508,150 125:key:backspace 135:type:t 150:click:586,150 175:click:586,150
 try "another computer" "host mini = me@mini" \
-    80:click:162,262 100:click:380,226 110:type:mini 125:click:600,226 135:type:me@mini 150:click:775,226
-try "one is not removed at once" "" 80:click:162,262 100:click:937,124
-try "but at the second press" "-host laptop = me@laptop.local" 80:click:162,262 100:click:937,124 120:click:937,124
-try "a colour" "dark.paper = #202020" 80:click:152,326 100:click:920,166 110:key:end \
+    70:click:190,358 100:click:396,226 110:type:mini 125:click:634,226 135:type:me@mini 150:click:793,226
+try "one is not removed at once" "" 70:click:190,358 100:click:937,124
+try "but at the second press" "-host laptop = me@laptop.local" 70:click:190,358 100:click:937,124 120:click:937,124
+try "a colour" "dark.paper = #202020" 80:click:190,422 100:click:920,166 110:key:end \
     112:key:backspace 114:key:backspace 116:key:backspace 118:key:backspace 120:key:backspace 122:key:backspace 135:type:202020 150:key:enter
 [ -s "$dir/config.before" ] && [ "$(cat "$dir/config.before")" = "$first" ] && echo "ok   the file from before is beside it" ||
     { echo "FAIL the file from before is beside it"; failed=1; }

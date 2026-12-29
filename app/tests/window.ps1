@@ -72,7 +72,7 @@ $null = $script:app.WaitForExit(8000); Is "and ends with the last of them" True 
 Is "without a fault" 0 $script:app.ExitCode
 
 "-- the form"
-Open @("60:key:f5", "80:click:958,288")
+Open @("60:key:f5", "75:click:190,166", "95:click:958,202")
 Until "a setting is changed by its button" "font-size = 14" { (Get-Content "$d\config" | Where-Object { $_ -match "^font-size" }) }
 Picture "form"; Shut
 "font-size = 13`nwindow-icons = on`ntab-bar = hover`nblock-headers = always`nactive-edge = on`nactive-edge-width = 4`nkey f6 = folder-recent`nkey f7 = block-aside`nkey f8 = split-right" | Set-Content -Encoding ascii "$d\config"

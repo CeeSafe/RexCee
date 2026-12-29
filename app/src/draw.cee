@@ -33,9 +33,17 @@ fn shades(c: Colors, dark: bool, bright: bool) -> TerminalShades {
     return s;
 }
 
-/// What a block is called: by its label, else by its program.
-fn blockName(block: borrow Block) -> StringView =>
-    if (block.label.length > 0) block.label.view() else if (block.title.length > 0) block.title.view() else "shell";
+/// The faces for plain, italic and bold text, and for both, when only some of them are wanted.
+fn facesFor(bold: bool, italic: bool) -> [u32; 4] {
+    let strong = if (bold) FONT_MONO_BOLD else FONT_MONO;
+    let leaning = if (italic) FONT_MONO_ITALIC else FONT_MONO;
+    return [FONT_MONO, leaning, strong, if (bold && italic) FONT_MONO_BOLD_ITALIC else if (bold) strong else leaning];
+}
+
+/// What a block is called: by its label, else by the title that its program gave it when these are wanted, else by the program.
+fn blockName(block: borrow Block, headings: bool) -> StringView =>
+    if (block.label.length > 0) block.label.view() else if (headings && block.heading.length > 0) block.heading.view()
+        else if (block.title.length > 0) block.title.view() else "shell";
 
 /// The last part of a path, with ~ for the home folder.
 fn shortFolder(folder: StringView) -> StringView {
@@ -57,11 +65,15 @@ impl App {
         // Before a terminal draws, which would have the keys of this frame else.
         if (this.fieldFocus && this.asking == Asking.Reading) { ui.setFocus(hashId("reading")); }
         if (this.fieldFocus && this.asking == Asking.Following) { ui.setFocus(hashId("following")); }
-        if (this.sidebar) { this.drawSide(mut ui, metrics); }
+        let right = this.config.sidebarRight;
+        if (this.sidebar && !right) { this.drawSide(mut ui, metrics); }
         ui.open(Style.column().id("main").w(Size.grow()).h(Size.grow()));
-        if (this.config.hidesTabs) { this.drawHiddenTabs(mut ui); } else { this.drawTabs(mut ui, null); }
+        let below = this.config.tabsBelow;
+        if (this.config.hidesTabs) { this.drawHiddenTabs(mut ui); } else if (!below) { this.drawTabs(mut ui, null); }
         this.drawBlocks(mut ui, metrics);
+        if (below && !this.config.hidesTabs) { this.drawTabs(mut ui, null); }
         ui.close();
+        if (this.sidebar && right) { this.drawSide(mut ui, metrics); }
         this.drawNotice(mut ui);
         if (this.asking == Asking.Find) {
             this.drawFind(mut ui, metrics);
@@ -84,7 +96,7 @@ impl App {
         return this.blockTitle(b);
     }
 
-    fn blockTitle(borrow this, b: usize) -> StringView => blockName(this.state.blocks[b]);
+    fn blockTitle(borrow this, b: usize) -> StringView => blockName(this.state.blocks[b], this.config.programTitles);
 
     /// The sidebar's text and rows, as large as the user wants them.
     fn sideLook(borrow this, size: f32, color: u32) -> TextStyle =>
@@ -100,8 +112,11 @@ impl App {
         ui.open(
             Style.column().id("side").w(
                 Size.fixed(this.config.sideWidth),
-            ).h(Size.grow()).bg(c.side).borderR(1.0, c.edge).p(8.0).gap(2.0)
-                .clip(),
+            ).h(Size.grow()).bg(c.side).p(8.0).gap(2.0)
+                .clip().when(this.config.sidebarRight, (s) => s.borderL(1.0, c.edge)).when(
+                !this.config.sidebarRight,
+                (s) => s.borderR(1.0, c.edge),
+            ),
         );
         this.drawHosts(mut ui);
         if (this.asking == Asking.Filter) { this.drawFilter(mut ui, metrics); }
@@ -205,7 +220,7 @@ impl App {
             return;
         };
         let p = ui.pointer();
-        let y = p.position.y - box.y;
+        let y = if (this.config.tabsBelow) box.y + box.h - p.position.y else p.position.y - box.y;
         let inside = p.position.x >= box.x && p.position.x < box.x + box.w && y >= 0.0;
         // Not in the middle of a selection.
         let begins = inside && y < REVEAL && !p.down;
@@ -218,13 +233,19 @@ impl App {
         let c = this.colors;
         var show: usize? = null;
         var close: u64 = 0;
+        let below = this.config.tabsBelow;
         ui.open(
             Style.row().id("tabs").w(Size.grow()).h(
                 Size.fixed(TABS_HEIGHT),
-            ).bg(c.side).borderB(1.0, c.edge).px(6.0).gap(4.0)
+            ).bg(c.side).when(below, (s) => s.borderT(1.0, c.edge)).when(
+                !below,
+                (s) => s.borderB(1.0, c.edge),
+            ).px(6.0).gap(4.0)
                 .alignXY(AxisAlign.Start, AxisAlign.Center).clip().when(
                 over.isSome(),
-                (s) => s.absolute().left(0.0).top(0.0).z(40).w(Size.fixed(over ?? 0.0)),
+                (s) => (if (below) s.absolute().left(0.0).bottom(0.0) else s.absolute().left(0.0).top(0.0)).z(40).w(
+                    Size.fixed(over ?? 0.0),
+                ),
             ),
         );
         let wide = this.config.wideTabs && this.shownSession().isSome();
@@ -310,6 +331,9 @@ impl App {
         } else if (!this.line.isOpen()) {
             ui.label("The server is not running", look(15.0, c.ink));
             if (plainButton(mut ui, this.colors, "empty-connect", "Start It")) { this.connectNow(); }
+        } else if (this.known && this.awaited == 0 && this.shownSession().isSome()) {
+            ui.label("No windows in this session", look(15.0, c.ink));
+            if (plainButton(mut ui, this.colors, "empty-window", "New Window")) { this.perform("window-new"); }
         } else if (this.known && this.awaited == 0) {
             ui.label("No sessions", look(15.0, c.ink));
             if (plainButton(mut ui, this.colors, "empty-new", "New Session")) { this.newSession(); }
@@ -405,12 +429,15 @@ impl App {
         this.dragEdges(mut ui, box, window, edges[..]);
     }
 
-    /// The floating blocks that are put away, at the lower right: a click brings one back.
+    /// The floating blocks that are put away, in the corner that the user wants: a click brings one back.
     fn drawAwayFloats(borrow mut this, ui: borrow mut Ui, all: Slice<u64>) {
         if (all.length == 0) { return; }
         let c = this.colors;
         var to: u64 = 0;
-        ui.open(Style.row().absolute().right(10.0).bottom(8.0).z(28).gap(6.0));
+        var place = Style.row().absolute().z(28).gap(6.0);
+        place = if (this.config.awayAtLeft) place.left(10.0) else place.right(10.0);
+        // Under the line that a block may have there.
+        ui.open(if (this.config.awayAtTop) place.top(HEAD_HEIGHT + 8.0) else place.bottom(8.0));
         for (block in all) {
             let b = this.state.blockAt(block) ?? { continue; };
             let name = String.format($"away-{block}");
@@ -589,6 +616,24 @@ impl App {
         tile.view.contrast = this.config.contrast;
         tile.view.wheelShare = this.config.wheelSpeed;
         tile.view.copies = this.config.copiesSelected;
+        tile.view.apart = this.config.letterSpacing;
+        tile.view.drawsLines = this.config.drawsLines;
+        tile.view.marks = this.config.commandMarks;
+        tile.view.thick = this.config.caretWidth;
+        tile.view.fast = this.config.altWheelSpeed;
+        tile.view.zooms = this.config.wheelZooms;
+        tile.view.altMoves = this.config.altClickMoves;
+        tile.view.idle = match (this.config.caretAway) {
+            CaretAway.Outline => IdleCaret.Outline,
+            CaretAway.Same => IdleCaret.Shape(tile.terminal.caretShape),
+            CaretAway.Nothing => IdleCaret.None,
+        };
+        tile.view.pasteAsk = match (this.config.asksToPaste) {
+            PasteAsks.Auto => PasteAsk.Auto,
+            PasteAsks.Always => PasteAsk.Always,
+            PasteAsks.Never => PasteAsk.Never,
+        };
+        tile.view.faces = facesFor(this.config.showsBold, this.config.showsItalic);
         let shape = match (this.config.caret) {
             CaretLook.Block => CaretShape.Block,
             CaretLook.Bar => CaretShape.Bar,
@@ -616,6 +661,9 @@ impl App {
         }
         ui.close();
         if (tile.view.copied.take() is Some(text)) { this.copied = Some(text); }
+        let doubted = tile.view.doubted.take();
+        let turned = replace(mut tile.view.zoomed, 0.0);
+        let middled = replace(mut tile.view.middled, false);
         if (tile.out.length > 0) {
             this.line.typeInto(block, tile.out[..]);
             tile.out.clear();
@@ -629,6 +677,11 @@ impl App {
             params.insert("rows", JsonValue.fromU64(tile.rows as u64));
             this.line.ask("block.size", params);
         }
+        if (doubted is Some(bytes)) { this.doubtPaste(block, bytes); }
+        if (turned != 0.0) {
+            this.font = (this.font + (if (turned > 0.0) 1.0 else -1.0)).max(LEAST_FONT).min(MOST_FONT);
+        }
+        if (middled && focused && this.config.middlePastes) { this.pastes = true; }
         this.seekLinks(i);
         if (types && this.onlyWatches) { this.say("You may only watch here"); }
     }
@@ -671,10 +724,19 @@ impl App {
         let now = Timer.now();
         if (now >= this.noticeUntil) { return; }
         ui.requestFrameAfter(round<f64>(this.noticeUntil - now) / 1000.0);
+        let place = this.config.noticePlace.view();
+        let screen = ui.screenSize();
+        let side = if (this.sidebar) this.config.sideWidth else 0.0;
+        // As wide as it was in the frame before, for what is not at the left.
+        let wide = match (ui.boxOfHash(hashId("notice"))) { Some(box) => box.w, null => 0.0 };
+        let from = if (this.config.sidebarRight) 16.0 else side + 16.0;
+        let to = screen.w - wide - (if (this.config.sidebarRight) side + 16.0 else 16.0);
+        let left = if (place.endsWith("left")) from else if (place.endsWith("right")) to else (from + to) / 2.0;
+        let bar = if (this.config.hidesTabs) 0.0 else TABS_HEIGHT;
+        let top = if (place.startsWith("top")) (if (this.config.tabsBelow) 12.0 else bar + 12.0)
+            else screen.h - 52.0 - (if (this.config.tabsBelow) bar else 0.0);
         ui.open(
-            Style.row().id("notice").absolute().left(
-                if (this.sidebar) this.config.sideWidth + 16.0 else 16.0,
-            ).top(ui.screenSize().h - 52.0).z(60).bg(c.raised)
+            Style.row().id("notice").absolute().left(left.max(8.0)).top(top).z(60).bg(c.raised)
                 .border(1.0, c.alarm).rounded(Radius.Md).px(14.0).py(8.0),
         );
         ui.label(this.notice.view(), look(13.0, c.ink));
@@ -723,6 +785,7 @@ impl App {
             Asking.Sure =>
                 if (this.inDoubt == Doubt.Away) "The other computer wants this opened"
                     else if (this.inDoubt == Doubt.Program) "Open this with another program?"
+                    else if (this.inDoubt == Doubt.Pastes) "Paste this? Each line may be run"
                     else if (this.inDoubt == Doubt.Runs) "Open this file? That may run it"
                     else if (this.inDoubt != Doubt.Nothing) "The program here wants to read the clipboard"
                     else if (this.installs()) "Install the new version?"

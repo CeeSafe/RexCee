@@ -1,0 +1,25 @@
+import rex_config;
+
+@test
+fn everySettingIsInOneGroup() -> Result<void, TestFailure> {
+    for (one in allSettings()) {
+        var count: usize = 0;
+        for (each in allGroups()) { for (name in each.names.split(" ")) { if (name == one.name) { count += 1; } } }
+        Check.equalText("", if (count == 1) "" else one.name)?;
+    }
+    for (each in allGroups()) {
+        for (name in each.names.split(" ")) { Check.isTrue(settingOfName(name).isSome(), name)?; }
+        Check.isTrue(each.page < PAGES, "a page")?;
+    }
+    return Ok();
+}
+
+@test
+fn eachPageHasItsCommand() -> Result<void, TestFailure> {
+    var app = App.create();
+    for (i in 0..PAGES) {
+        app.perform(PAGE_COMMANDS[i]);
+        Check.isTrue(app.asking == Asking.Form && app.form.section == i, PAGE_COMMANDS[i])?;
+    }
+    return Ok();
+}

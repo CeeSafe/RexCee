@@ -1094,10 +1094,12 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             var session: u64 = 0;
             if (m.value("session") is Some(given)) {
                 let found = find(state, given)?;
-                let block = blockFor(state, Some(given))?;
-                let at = state.spotOf(block) ?? { return Err(text("no such session")); };
-                let _ = found;
-                session = state.sessions[at.session].id;
+                session = found.id;
+                // One of its windows or blocks names it too. It may have none.
+                if (!(found.kind is Kind.Session)) {
+                    let at = state.spotOf(blockFor(state, Some(given))?) ?? { return Err(text("no such session")); };
+                    session = state.sessions[at.session].id;
+                }
             } else {
                 let at = state.spotOf(blockFor(state, null)?) ?? { return Err(text("no such session")); };
                 session = state.sessions[at.session].id;

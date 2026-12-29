@@ -10,8 +10,6 @@ import rex_wire;
 
 const WIDTH: u32 = 1100;
 const HEIGHT: u32 = 720;
-/// How much of the screen's height the quick terminal has.
-const QUICK_PART: f32 = 0.45;
 /// How long fewer blocks are drawn after a frame that was too much.
 const SPARSE_MS: u64 = 2000;
 /// How many elements a frame may have in the quick terminal and in the windows beside the main one. Each takes 3 KiB from the start.
@@ -99,11 +97,11 @@ fn onMac(window: borrow Window) -> bool => match (window.nativeHandle()) {
 fn openQuick() -> Window? =>
     Window.openStyled("RexCee Quick Terminal", WIDTH, 320, WindowSurface.Frames, WindowStyle.Frameless).ok();
 
-/// The top of the screen that the main window is on.
-fn quickArea(main: borrow Window) -> WindowArea? {
+/// Its place on the screen that the main window is on.
+fn quickArea(main: borrow Window, config: borrow Config) -> WindowArea? {
     let all = main.workArea();
     if (all.width < 1.0) { return null; }
-    return Some(WindowArea { x: all.x, y: all.y, width: all.width, height: round<f32>(all.height * QUICK_PART) });
+    return Some(placeQuick(all, config));
 }
 
 /// Has the system catch the key that the configuration names. It is said when that cannot be.
@@ -184,6 +182,8 @@ fn runWindows() -> i32 {
     var shows = true;
     var quickShows = false;
     var quickRuns = false;
+    // It had the keys since it was shown.
+    var quickHad = false;
     var others = Vector<Other>.create();
     // The configuration's text that all windows were told of.
     var told = app.fileText.clone();
@@ -243,6 +243,13 @@ fn runWindows() -> i32 {
             }
         }
         let quickFocused = quickShows && quick.hasKeys(quickPane.ui);
+        quickHad = quickShows && (quickHad || quickFocused);
+        if (quickHad && !quickFocused && app.config.quickHides) {
+            // The user went elsewhere, so nobody is given the keys.
+            if (borrow mut quickWindow is Some(w)) { w.setVisible(false); }
+            quickShows = false;
+            before = null;
+        }
         let focused = focusedOther(others);
         if (quickFocused) {
             takeMenuChoices(mut window, menus, mut quickPane.platform);
@@ -309,7 +316,7 @@ fn runWindows() -> i32 {
             if (quickWindow.isNull()) { quickWindow = openQuick(); }
             if (borrow mut quickWindow is Some(w)) {
                 w.setVisible(false);
-                if (quickArea(window) is Some(area)) { let _ = w.setFrame(area); }
+                if (quickArea(window, app.config) is Some(area)) { let _ = w.setFrame(area); }
                 w.setVisible(true);
                 // The system does not always let a program that is not in front come there by showing a window.
                 if (!isFront() && thisProgram() is Some(own)) { giveFront(own); }
@@ -317,8 +324,11 @@ fn runWindows() -> i32 {
                 tools.share.setWindows(2);
                 quickShows = true;
                 quick.isOver = false;
+                let there = app.quickHostName();
+                if (quickRuns) { quick.showHost(there.view()); }
                 if (!quickRuns) {
                     quickRuns = true;
+                    quick.host = there.clone();
                     quick.start(mut quickPane.ui, mut w, mut raster);
                 }
                 quick.findQuick();

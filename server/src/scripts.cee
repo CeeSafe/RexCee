@@ -95,6 +95,7 @@ impl Server {
     }
 
     fn takeRules(borrow mut this, config: Config) {
+        this.state.keepsEmpty = config.keepsEmpty;
         this.rules = config;
         this.paces.clear();
         for (_ in 0..this.rules.reactions.length) { this.paces.push(Pace { since: 0, count: 0, stopped: false }); }

@@ -30,6 +30,10 @@ fn settingsFor(query: StringView, mac: bool) -> Vector<Preference<static>> {
 
 /// Loads the font that the file names in place of the system's, of which the first loaded counts. What is wrong with it.
 fn loadOwnFont(raster: borrow mut Raster, config: borrow Config) -> String? {
+    // The first that is loaded for a face counts.
+    loadFace(mut raster, FONT_MONO_BOLD, config.fontBold.view());
+    loadFace(mut raster, FONT_MONO_ITALIC, config.fontItalic.view());
+    loadFace(mut raster, FONT_MONO_BOLD_ITALIC, config.fontBoldItalic.view());
     let name = config.font.view();
     if (name.length == 0) { return null; }
     let path = fontFile(name) ?? { return Some(String.format($"There is no font {name}")); };
@@ -37,19 +41,25 @@ fn loadOwnFont(raster: borrow mut Raster, config: borrow Config) -> String? {
         return Some(String.format($"The font {name} cannot be used"));
     }
     // A face that it lacks is drawn as the nearest that it has, and not in another font, whose letters are of another width.
-    if (fontFaceFile(name, "Bold") is Some(bold)) {
+    if (fontFaceFile(name, "Bold") is Some(bold) && !raster.hasFont(FONT_MONO_BOLD)) {
         let _ = raster.loadFont(FONT_MONO_BOLD, readFile(bold.view()).view());
     }
     if (!raster.hasFont(FONT_MONO_BOLD)) { let _ = raster.shareFont(FONT_MONO_BOLD, FONT_MONO); }
-    if (fontFaceFile(name, "Italic") is Some(italic)) {
+    if (fontFaceFile(name, "Italic") is Some(italic) && !raster.hasFont(FONT_MONO_ITALIC)) {
         let _ = raster.loadFont(FONT_MONO_ITALIC, readFile(italic.view()).view());
     }
     if (!raster.hasFont(FONT_MONO_ITALIC)) { lean(mut raster, FONT_MONO_ITALIC, FONT_MONO); }
-    if (fontFaceFile(name, "Bold Italic") is Some(both)) {
+    if (fontFaceFile(name, "Bold Italic") is Some(both) && !raster.hasFont(FONT_MONO_BOLD_ITALIC)) {
         let _ = raster.loadFont(FONT_MONO_BOLD_ITALIC, readFile(both.view()).view());
     }
     if (!raster.hasFont(FONT_MONO_BOLD_ITALIC)) { lean(mut raster, FONT_MONO_BOLD_ITALIC, FONT_MONO_BOLD); }
     return null;
+}
+
+/// Loads a font of its own for a face, when the user named one.
+fn loadFace(raster: borrow mut Raster, id: u32, name: StringView) {
+    if (name.length == 0) { return; }
+    if (fontFile(name) is Some(path)) { let _ = raster.loadFont(id, readFile(path.view()).view()); }
 }
 
 fn lean(raster: borrow mut Raster, id: u32, upright: u32) {

@@ -73,6 +73,32 @@ public enum Headers {
     Never,
 }
 
+/// The cursor of a block without the keys.
+@derive(Equal)
+public enum CaretAway {
+    Outline,
+    Same,
+    Nothing,
+}
+
+/// When a question comes before several lines are pasted.
+@derive(Equal)
+public enum PasteAsks {
+    /// Where the program does not take them as one text.
+    Auto,
+    Always,
+    Never,
+}
+
+/// A side of the screen.
+@derive(Equal)
+public enum ScreenEdge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
 /// Whether the user is asked before something closes.
 @derive(Equal)
 public enum Asks {
@@ -119,7 +145,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 60;
+public const SETTINGS: usize = 87;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -127,6 +153,29 @@ fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKin
 public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("font", "Font", SettingKind.Text),
     setting("font-size", "Text Size", SettingKind.Number(7.0, 40.0, 1.0)),
+    setting("font-bold", "Font of Bold Text", SettingKind.Text),
+    setting("font-italic", "Font of Italic Text", SettingKind.Text),
+    setting("font-bold-italic", "Font of Both", SettingKind.Text),
+    setting("letter-spacing", "Space Between Letters", SettingKind.Number(0.0, 10.0, 0.5)),
+    setting("bold-and-italic", "Bold and Italic Text", SettingKind.Choice("both bold italic neither")),
+    setting("draw-lines", "Lines and Frames Drawn by RexCee", SettingKind.Switch),
+    setting("command-marks", "Marks Beside Commands", SettingKind.Switch),
+    setting("cursor-width", "Width of the Bar Cursor", SettingKind.Number(0.5, 8.0, 0.5)),
+    setting("cursor-without-keys", "Cursor Without the Keys", SettingKind.Choice("outline same none")),
+    setting("alt-wheel-speed", "Speed of the Wheel with Alt", SettingKind.Number(1.0, 20.0, 1.0)),
+    setting("wheel-zooms", "Wheel Changes the Text Size", SettingKind.Switch),
+    setting("alt-click-moves", "Click with Alt Moves the Cursor", SettingKind.Switch),
+    setting("middle-click-pastes", "Middle Button Pastes", SettingKind.Switch),
+    setting("ask-before-paste", "Ask Before Several Lines Are Pasted", SettingKind.Choice("auto always never")),
+    setting(
+        "notice-place",
+        "Where Notices Show",
+        SettingKind.Choice("bottom-left bottom-center bottom-right top-left top-center top-right"),
+    ),
+    setting("tabs-at", "Tabs at the", SettingKind.Choice("top bottom")),
+    setting("sidebar-at", "Sidebar at the", SettingKind.Choice("left right")),
+    setting("tab-signs", "State of Programs on Tabs", SettingKind.Switch),
+    setting("outside-commands", "Commands from Outside the Window", SettingKind.Switch),
     setting("line-height", "Line Height", SettingKind.Number(0.8, 2.0, 0.1)),
     setting("contrast", "Least Contrast of Text", SettingKind.Number(1.0, 21.0, 0.5)),
     setting("cursor", "Cursor", SettingKind.Choice("block bar underline")),
@@ -153,6 +202,18 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("keep-sessions", "Keep for a Restart of the Server", SettingKind.Choice("all layout nothing")),
     setting("resume-programs", "Programs That Can Start Again", SettingKind.Choice("ask always never")),
     setting("last-window", "After the Last Session Closed", SettingKind.Choice("stay close")),
+    setting("empty-sessions", "Keep Sessions Without Windows", SettingKind.Switch),
+    setting("titles-by-programs", "Titles That Programs Give Themselves", SettingKind.Switch),
+    setting(
+        "floats-corner",
+        "Where Floating Blocks Are Put Away",
+        SettingKind.Choice("bottom-right bottom-left top-right top-left"),
+    ),
+    setting("quick-edge", "Quick Terminal at the Edge", SettingKind.Choice("top bottom left right")),
+    setting("quick-width", "Its Width, in Percent of the Screen", SettingKind.Number(20.0, 100.0, 5.0)),
+    setting("quick-height", "Its Height, in Percent of the Screen", SettingKind.Number(20.0, 100.0, 5.0)),
+    setting("quick-hides", "It Hides When Another Window Has the Keys", SettingKind.Switch),
+    setting("quick-host", "Computer That It Is On", SettingKind.Text),
     setting("even-splits", "Blocks Always Share Equally", SettingKind.Switch),
     setting("focus-wraps", "Focus Goes Around the Edges", SettingKind.Switch),
     setting("wide-tabs", "Tabs Fill the Width", SettingKind.Switch),
@@ -255,6 +316,59 @@ impl Config {
             Asks.Busy => "busy",
             Asks.Always => "always",
         }),
+        "empty-sessions" => wordOf(this.keepsEmpty),
+        "titles-by-programs" => wordOf(this.programTitles),
+        "floats-corner" => {
+            let height: StringView = if (this.awayAtTop) "top" else "bottom";
+            let side: StringView = if (this.awayAtLeft) "left" else "right";
+            String.format($"{height}-{side}")
+        }
+        "quick-edge" => String.from(match (this.quickEdge) {
+            ScreenEdge.Top => "top",
+            ScreenEdge.Bottom => "bottom",
+            ScreenEdge.Left => "left",
+            ScreenEdge.Right => "right",
+        }),
+        "quick-width" => numberText(this.quickWidth),
+        "quick-height" => numberText(this.quickHeight),
+        "quick-hides" => wordOf(this.quickHides),
+        "quick-host" => this.quickHost.clone(),
+        "font-bold" => this.fontBold.clone(),
+        "font-italic" => this.fontItalic.clone(),
+        "font-bold-italic" => this.fontBoldItalic.clone(),
+        "letter-spacing" => numberText(this.letterSpacing as f64),
+        "bold-and-italic" => String.from(
+            if (this.showsBold && this.showsItalic) "both"
+                else if (this.showsBold) "bold"
+                else if (this.showsItalic) "italic"
+                else "neither",
+        ),
+        "draw-lines" => wordOf(this.drawsLines),
+        "command-marks" => wordOf(this.commandMarks),
+        "cursor-width" => numberText(this.caretWidth as f64),
+        "cursor-without-keys" => String.from(
+            match (this.caretAway) {
+                CaretAway.Outline => "outline",
+                CaretAway.Same => "same",
+                CaretAway.Nothing => "none",
+            },
+        ),
+        "alt-wheel-speed" => numberText(this.altWheelSpeed as f64),
+        "wheel-zooms" => wordOf(this.wheelZooms),
+        "alt-click-moves" => wordOf(this.altClickMoves),
+        "middle-click-pastes" => wordOf(this.middlePastes),
+        "ask-before-paste" => String.from(
+            match (this.asksToPaste) {
+                PasteAsks.Auto => "auto",
+                PasteAsks.Always => "always",
+                PasteAsks.Never => "never",
+            },
+        ),
+        "notice-place" => this.noticePlace.clone(),
+        "tabs-at" => String.from(if (this.tabsBelow) "bottom" else "top"),
+        "sidebar-at" => String.from(if (this.sidebarRight) "right" else "left"),
+        "tab-signs" => wordOf(this.tabSigns),
+        "outside-commands" => wordOf(this.outsideCommands),
         "undo-time" => numberText(this.undoTime as f64),
         "app-links" => allowsWord(this.appLinks),
         "trusted-links" => this.trustedLinks.clone(),
@@ -384,6 +498,67 @@ impl Config {
                 this.asksToClose = if (value == "always" || old == Some(true)) Asks.Always
                     else if (value == "never" || old == Some(false)) Asks.Never else Asks.Busy;
             }
+            "empty-sessions" => { this.keepsEmpty = on; }
+            "titles-by-programs" => { this.programTitles = on; }
+            "floats-corner" => {
+                this.awayAtTop = value.startsWith("top");
+                this.awayAtLeft = value.endsWith("left");
+            }
+            "quick-edge" => {
+                this.quickEdge = if (value == "bottom") ScreenEdge.Bottom else if (value == "left") ScreenEdge.Left
+                    else if (value == "right") ScreenEdge.Right else ScreenEdge.Top;
+            }
+            "quick-width" => { this.quickWidth = number; }
+            "quick-height" => { this.quickHeight = number; }
+            "quick-hides" => { this.quickHides = on; }
+            "quick-host" => { this.quickHost = String.from(value); }
+            "font-bold" => {
+                if (value.length > 0 && fontFile(value).isNull()) {
+                    return Some(String.format($"no such font: {value}"));
+                }
+                this.fontBold = String.from(value);
+            }
+            "font-italic" => {
+                if (value.length > 0 && fontFile(value).isNull()) {
+                    return Some(String.format($"no such font: {value}"));
+                }
+                this.fontItalic = String.from(value);
+            }
+            "font-bold-italic" => {
+                if (value.length > 0 && fontFile(value).isNull()) {
+                    return Some(String.format($"no such font: {value}"));
+                }
+                this.fontBoldItalic = String.from(value);
+            }
+            "letter-spacing" => { this.letterSpacing = round<f32>(number); }
+            "bold-and-italic" => {
+                this.showsBold = value == "both" || value == "bold";
+                this.showsItalic = value == "both" || value == "italic";
+            }
+            "draw-lines" => { this.drawsLines = on; }
+            "command-marks" => { this.commandMarks = on; }
+            "cursor-width" => { this.caretWidth = round<f32>(number); }
+            "cursor-without-keys" => {
+                this.caretAway =
+                    if (value == "same") CaretAway.Same
+                        else if (value == "none") CaretAway.Nothing
+                        else CaretAway.Outline;
+            }
+            "alt-wheel-speed" => { this.altWheelSpeed = round<f32>(number); }
+            "wheel-zooms" => { this.wheelZooms = on; }
+            "alt-click-moves" => { this.altClickMoves = on; }
+            "middle-click-pastes" => { this.middlePastes = on; }
+            "ask-before-paste" => {
+                this.asksToPaste =
+                    if (value == "always") PasteAsks.Always
+                        else if (value == "never") PasteAsks.Never
+                        else PasteAsks.Auto;
+            }
+            "notice-place" => { this.noticePlace = String.from(value); }
+            "tabs-at" => { this.tabsBelow = value == "bottom"; }
+            "sidebar-at" => { this.sidebarRight = value == "right"; }
+            "tab-signs" => { this.tabSigns = on; }
+            "outside-commands" => { this.outsideCommands = on; }
             "undo-time" => { this.undoTime = truncate<u32>(number); }
             "app-links" => { this.appLinks = allowsOf(value); }
             "trusted-links" => {

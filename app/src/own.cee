@@ -55,6 +55,7 @@ impl App {
 
     /// Whether the server that shows may have the window do this.
     fn mayDo(borrow this, name: StringView) -> bool {
+        if (!this.config.outsideCommands) { return false; }
         if (this.host.length == 0) { return true; }
         for (one in this.deeds[..]) { if (one.view() == name) { return true; } }
         return false;

@@ -92,7 +92,8 @@ rexcee desktop install      # `uninstall` takes it away again
 
 - **Quick terminal.** `quick-key = ctrl-alt-space` in the configuration names a key that shows and hides a terminal at the top of the
   screen from any program. Its session is called `Quick`. While there is such a key, closing the main window leaves RexCee running; ⌘Q
-  quits it. Without a key, and on other systems, `rexcee do quick` and the command "Show or Hide Quick Terminal" do the same.
+  quits it. Without a key, and on other systems, `rexcee do quick` and the command "Show or Hide Quick Terminal" do the same. Settings →
+  Quick Terminal has its edge and size, whether it hides when another window has the keys, and which of your computers it is on.
 - **At login.** `rexcee server install` has the server start then, `rexcee server uninstall` no longer. Neither touches the server that
   runs. The command line is in the bundle: `RexCee.app/Contents/MacOS/rexcee`. Move the app before you install, not after.
 
@@ -300,12 +301,16 @@ looks for such; any other folder of skills will do. It writes nothing but `rexce
 
 ### Settings
 
-"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all of them, in sections: appearance, terminal, windows, programs,
-sessions, other computers, keys and colours. The field at the top finds a setting or a command by its name.
+"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 87 of them, on pages: general, appearance, terminal,
+windows, quick terminal, notifications, links and clipboard, sessions, computers, keys, colours, and the file. On a Mac the menu "Settings"
+opens each page; everywhere the list of commands does ("Settings: Terminal"). The field at the top finds a setting or a command by its name.
 
 - Each value has a control that takes only what it may be. What is wrong is said beside it, and not written.
 - A change counts at once, in all windows. "Undo" takes back one after another, and "Usual" gives a single value back.
 - Keys: choose a command, then its keys. Keys that do something else are taken over only when you press once more.
+- Fonts: the installed ones for code are in a list, as far as their files' names tell; any other goes in by its name or file.
+- Notifications: for each state of a program, whether it notifies, sounds, and on a Mac counts in the Dock.
+- Before several lines are pasted into a program that would run each at once, RexCee asks. `ask-before-paste = never` has it as before.
 - A text counts at Return, or when you leave the field. Escape leaves it as it was.
 
 All of it is in one text file, of which "The File" shows the place and what is wrong in it. The form changes only the lines that it has to: your

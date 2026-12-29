@@ -73,15 +73,15 @@ AppleScript and Shortcuts need more Objective-C classes than Finder's service, w
 - A connection that broke is made again by the window, but not by a command: `rexcee -H laptop run` or `wait` ends with an error. The
   window notices a silent end after 15 to 20 seconds, and shows nothing of the host meanwhile. A host that it never reached is not tried
   again by itself. This was tried on macOS alone.
-- The quick terminal and addresses are this computer's only.
+- The quick terminal can be on another computer; addresses are this computer's only.
 - The way was tried from macOS to Windows 11 and to Ubuntu 24.04, not to another Mac, nor from Linux.
 - `rexcee pair` was tried on macOS and Linux with OpenSSH. On Windows it shows an administrator the line to add; for other users it was
   never tried there. A device that is removed keeps the connection that it has.
 - RexCee.app is signed for the Mac it was made on. For others it needs a Developer ID (`rexcee_pack --identity`) and Apple's
   notaries: `deploy/macos/release.sh` does that. Apple accepted 0.3.1; nobody opened it on another Mac yet. It is for Apple silicon
   alone. It tells of a newer version, and installs it on a Mac only.
-- The quick terminal's key is macOS's only; elsewhere the command `quick` shows it. It appears at once and does not slide, always at
-  the top, 45 % of the screen high. The key is taken by its place on an American keyboard.
+- The quick terminal's key is macOS's only; elsewhere the command `quick` shows it. It appears at once and does not slide, on
+  the screen of the main window. That it hides when another window has the keys was not tried on a real screen. The key is taken by its place on an American keyboard.
 - `rexcee server install` was tried up to what it writes, not with a login.
 - RexCee-Setup.exe is not signed: a downloaded one is stopped by SmartScreen until the user says otherwise. It is for x86-64 alone.
   The package for the Microsoft Store (deploy/windows) was tried on one computer and passed Microsoft's kit, but was not handed in.

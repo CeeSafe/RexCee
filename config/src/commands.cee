@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 114;
+public const COMMANDS: usize = 126;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -47,6 +47,18 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("sidebar", "Show or Hide Sidebar", "cmd-b", "ctrl-shift-b"),
     command("themes", "Choose Theme", "", ""),
     command("settings", "Settings", "cmd-,", "ctrl-,"),
+    command("settings-general", "Settings: General", "", ""),
+    command("settings-appearance", "Settings: Appearance", "", ""),
+    command("settings-terminal", "Settings: Terminal", "", ""),
+    command("settings-windows", "Settings: Windows", "", ""),
+    command("settings-quick", "Settings: Quick Terminal", "", ""),
+    command("settings-notices", "Settings: Notifications", "", ""),
+    command("settings-links", "Settings: Links and Clipboard", "", ""),
+    command("settings-sessions", "Settings: Sessions", "", ""),
+    command("settings-computers", "Settings: Computers", "", ""),
+    command("settings-keys", "Settings: Keys", "", ""),
+    command("settings-colors", "Settings: Colours", "", ""),
+    command("settings-file", "Settings: The File", "", ""),
     command("config-edit", "Edit Configuration File", "", ""),
     command("font-larger", "Larger Text", "cmd-=", "ctrl-="),
     command("font-smaller", "Smaller Text", "cmd--", "ctrl--"),

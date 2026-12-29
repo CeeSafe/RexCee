@@ -251,3 +251,26 @@ fn aBlockGetsItsOwnWindow() -> Result<void, TestFailure> {
     Check.isTrue(!state.sessions[0].windows[0].contains(2), "it is there no more")?;
     return Check.isTrue(state.moveOut(2).isNull(), "alone it stays");
 }
+
+@test
+fn aSessionMayStayWithoutWindows() -> Result<void, TestFailure> {
+    var state = State.create();
+    let session = state.newSession("one");
+    let block = state.newBlock("", "/");
+    let _ = state.newWindow(session, "", block, true);
+    state.keepsEmpty = true;
+    let closed = state.closeAll([block][..]) ?? { return Check.isTrue(false, "it is closed"); };
+    Check.isTrue(state.sessions.length == 1 && state.sessions[0].windows.length == 0, "the session stays")?;
+    Check.isTrue(State.fromJson(state.toJson()).isSome(), "and can be told of")?;
+    Check.isTrue(state.restore(closed).isSome(), "its window comes back")?;
+    Check.isTrue(state.sessions.length == 1 && state.activeWindow(0) == Some(0), "as the active one")?;
+    Check.isTrue(!state.dropEmpty(session), "one with windows is not dropped")?;
+    let _ = state.closeAll([block][..]);
+    Check.isTrue(state.dropEmpty(session) && state.sessions.length == 0, "an empty one is")?;
+    state.keepsEmpty = false;
+    let next = state.newSession("two");
+    let other = state.newBlock("", "/");
+    let _ = state.newWindow(next, "", other, true);
+    let _ = state.closeAll([other][..]);
+    return Check.isTrue(state.sessions.length == 0, "usually it goes with its last window");
+}
