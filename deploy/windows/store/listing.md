@@ -48,15 +48,17 @@ Free, in all markets, without a trial, for the public. A submission that passed 
 > - For other computers, ssh has to be set up on them, with a key.
 > - RexCee runs the shells you have, such as PowerShell and Command Prompt. It does not bring its own.
 
-**What's new in this version** (up to 1500), for 1.4.0. Leave it empty while no version was published.
+**What's new in this version** (up to 1500), for 1.5.0. It has what 1.4.0 brought too, which the Store did not have. Leave it empty while no version was published.
 
+> - Terminals of another computer beside those of this one. They go on when the connection drops, and connect again
+> - A list of files beside a terminal, which shows text, tables, JSON, pictures and what is in archives
+> - Settings on pages, with a search field and many more of them
+> - Links and names of files open with Ctrl and a click. Links to other programs ask first
+> - RexCee asks before it closes a terminal whose program is at work, and before it pastes several lines
+> - Colours from iTerm2, Windows Terminal and others, and a window that lets through what is behind it
 > - Several RexCee windows at once, and sessions that move from one to another
 > - Programs in the background: they need no tab, and get one when you want to see them
-> - A program can tell which command brings it back after a restart. RexCee puts it at the prompt, and you decide
-> - Links that begin with rexcee:// open a session, tab or terminal
 > - Open a tab in a folder you used lately
-> - Tabs and headings that hide until you need them, signs for programs, and an edge around the active terminal in your colour
-> - Each window takes less memory
 
 **Product features** (up to 20, each up to 200)
 
@@ -74,6 +76,8 @@ Free, in all markets, without a trial, for the public. A submission that passed 
 12. A form for all settings, and themes of your own
 13. Sessions come back after a restart, each with a new shell
 14. A list of the ports that your programs listen on
+15. Terminals of other computers beside your own, in one window
+16. A list of files and a viewer for text, tables, JSON and pictures
 
 **Screenshots** (PNG, at least 1366 × 768; these are 1920 × 1080, taken on Windows)
 

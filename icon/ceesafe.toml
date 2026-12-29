@@ -1,6 +1,6 @@
 [package]
 name = "rex_icon"
-version = "1.4.0"
+version = "1.5.0"
 kind = "library"
 out-of-memory = "panic"
 ceesafec = ">=0.95.127"
