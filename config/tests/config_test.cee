@@ -237,3 +237,18 @@ fn aThemeOfTheUsersOwn() -> Result<void, TestFailure> {
     Check.isTrue(c.problems.length == 0 && c.dark.selectedInk == 0x010203FF && !c.programsShapeCaret, "the others")?;
     return Check.isTrue(c.padding[0] == 6.0 && c.padding[1] == 2.0, "one for both directions, and one for one");
 }
+
+@test
+fn commandsHaveWords() -> Result<void, TestFailure> {
+    let c = Config.read(
+        "command greet \"Greet\"\n  say args.name\nend\nkey cmd-up = scroll -5\nkey ctrl-alt-l = send-key ctrl-l up\nkey f5 = send-text \"ls -l\"\nkey f6 = greet name=you\nkey f7 = use-theme Abyss",
+    );
+    Check.isTrue(c.problems.length == 0, "all are well")?;
+    Check.equalText("Greet: name=you", c.titleOf("greet name=you").view())?;
+    Check.equalText("Scroll Lines: -5", c.titleOf("scroll -5").view())?;
+    for (wrong in ["scroll", "scroll up", "send-key nonsense", "send-text", "find me", "use-theme", "nothing x"]) {
+        Check.isTrue(Config.read(String.format($"key f5 = {wrong}").view()).problems.length == 1, wrong)?;
+    }
+    let bytes = pressedKeys("ctrl-c alt+x") ?? Vector<u8>.create();
+    return Check.isTrue(bytes[..] == [3u8, 0x1B, 'x'][..], "keys in both spellings");
+}

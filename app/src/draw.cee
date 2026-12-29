@@ -294,6 +294,7 @@ impl App {
         var placed = Vector<Placed>.create();
         var edges = Vector<Seam>.create();
         var over = Vector<Placed>.create();
+        var away = Vector<u64>.create();
         let held = this.held;
         let moved = if (held != 0) this.heldTo(mut ui, box) else whole;
         if (zoomed != 0) {
@@ -303,6 +304,10 @@ impl App {
             edges = this.state.sessions[at.session].windows[at.window].layout.edges(whole);
             let floats = borrow this.state.sessions[at.session].windows[at.window].floats;
             for (f in 0..floats.length) {
+                if (floats[f].hidden && floats[f].block != focused) {
+                    away.push(floats[f].block);
+                    continue;
+                }
                 // Where it is dragged to: the server hears of that at the end.
                 let part = if (floats[f].block == held) moved else floats[f].area;
                 over.push(Placed {
@@ -352,7 +357,33 @@ impl App {
             }
         }
         for (k in 0..over.length) { this.drawFloating(mut ui, metrics, box, over[..], k, focused); }
+        this.drawAwayFloats(mut ui, away[..]);
         this.dragEdges(mut ui, box, window, edges[..]);
+    }
+
+    /// The floating blocks that are put away, at the lower right: a click brings one back.
+    fn drawAwayFloats(borrow mut this, ui: borrow mut Ui, all: Slice<u64>) {
+        if (all.length == 0) { return; }
+        let c = this.colors;
+        var to: u64 = 0;
+        ui.open(Style.row().absolute().right(10.0).bottom(8.0).z(28).gap(6.0));
+        for (block in all) {
+            let b = this.state.blockAt(block) ?? { continue; };
+            let name = String.format($"away-{block}");
+            ui.open(
+                Style.row().id(name.view()).h(
+                    Size.fixed(24.0),
+                ).px(10.0).gap(6.0).rounded(Radius.Md).bg(c.raised).border(1.0, c.edge)
+                    .alignXY(AxisAlign.Start, AxisAlign.Center).hover(Style.of().bg(c.edge)).cursor(Cursor.Pointer),
+            );
+            ui.label("▴", look(11.0, c.accent));
+            ui.label(this.blockTitle(b), look(12.0, c.ink));
+            ui.close();
+            let _ = ui.access(hashId(name.view()), AccessRole.Button, this.blockTitle(b).bytes());
+            if (ui.clicked(name.view())) { to = block; }
+        }
+        ui.close();
+        if (to != 0) { this.line.ask("block.focus", blockParams(to)); }
     }
 
     /// One that floats: its head moves it, and the corner at its lower right sizes it.
@@ -383,6 +414,24 @@ impl App {
         this.drawHead(mut ui, block, block == focused, false);
         this.drawTile(mut ui, metrics, i, block == focused);
         ui.close();
+        let hides = String.format($"hides-{block}");
+        ui.open(
+            Style.box().id(hides.view()).absolute().left(x + w - HEAD_HEIGHT).top(y + 1.0).z(z + 1).w(
+                Size.fixed(HEAD_HEIGHT - 2.0),
+            )
+                .h(Size.fixed(HEAD_HEIGHT - 2.0)).center().rounded(Radius.Sm).hover(
+                Style.of().bg(c.edge),
+            ).cursor(Cursor.Pointer),
+        );
+        ui.label("–", look(13.0, c.quiet));
+        ui.close();
+        let _ = ui.access(hashId(hides.view()), AccessRole.Button, "Put away".bytes());
+        if (ui.clicked(hides.view())) {
+            var params = blockParams(block);
+            params.insert("on", JsonValue.fromBool(true));
+            this.line.ask("block.away", params);
+            return;
+        }
         ui.open(
             Style.box().id(corner.view()).absolute().left(x + w - CORNER).top(y + h - CORNER).z(z + 1)
                 .w(Size.fixed(CORNER)).h(Size.fixed(CORNER)).rounded(Radius.Sm).bg(c.edge)
@@ -392,8 +441,9 @@ impl App {
         let free = this.asking == Asking.Nothing || this.asking == Asking.Find;
         let p = ui.pointer();
         if (!p.pressed || !free || this.held != 0 || onOne(ui, box, all[k + 1..]) || !within(ui, box, room)) { return; }
-        if (block != focused) { this.line.ask("block.focus", blockParams(block)); }
         let (px, py) = (p.position.x - box.x, p.position.y - box.y);
+        if (py < y + HEAD_HEIGHT && px >= x + w - HEAD_HEIGHT) { return; }
+        if (block != focused) { this.line.ask("block.focus", blockParams(block)); }
         let sizes = px >= x + w - CORNER && py >= y + h - CORNER;
         if (!sizes && py >= y + HEAD_HEIGHT) { return; }
         this.held = block;

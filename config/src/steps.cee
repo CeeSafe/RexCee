@@ -61,7 +61,7 @@ impl Config {
             let given = parts.right.trim();
             return Some(String.format($"no key: {given}"));
         };
-        if (!this.isDeed(command)) { return Some(String.format($"no such command: {command}")); }
+        if (this.deedWrong(command) is Some(wrong)) { return Some(wrong); }
         return this.addStep(String.format($"{MODE}{name}").view(), keys.view(), command);
     }
 

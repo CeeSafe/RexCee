@@ -580,101 +580,6 @@ fn focusedOf(state: borrow State, session: u64) -> Result<u64, String> {
     return Ok(state.sessions[s].windows[w].focused);
 }
 
-/// The bytes of a key by its name, with ctrl+, alt+ and shift+ before it; null for none.
-public fn keyBytes(name: StringView) -> Vector<u8>? {
-    var rest = name;
-    var control = false;
-    var alt = false;
-    var shift = false;
-    loop {
-        if (rest.length > 5 && rest.startsWith("ctrl+")) {
-            control = true;
-            rest = rest[5..];
-        } else if (rest.length > 4 && rest.startsWith("alt+")) {
-            alt = true;
-            rest = rest[4..];
-        } else if (rest.length > 6 && rest.startsWith("shift+")) {
-            shift = true;
-            rest = rest[6..];
-        } else {
-            break;
-        }
-    }
-    var out = Vector<u8>.create();
-    let letter: StringView = match (rest) {
-        "up" => "A",
-        "down" => "B",
-        "right" => "C",
-        "left" => "D",
-        "end" => "F",
-        "home" => "H",
-        "f1" => "P",
-        "f2" => "Q",
-        "f3" => "R",
-        "f4" => "S",
-        _ => "",
-    };
-    let number: StringView = match (rest) {
-        "insert" => "2",
-        "delete" => "3",
-        "pageup" => "5",
-        "pagedown" => "6",
-        "f5" => "15",
-        "f6" => "17",
-        "f7" => "18",
-        "f8" => "19",
-        "f9" => "20",
-        "f10" => "21",
-        "f11" => "23",
-        "f12" => "24",
-        _ => "",
-    };
-    let held = 1 + (if (shift) 1u32 else 0) + (if (alt) 2u32 else 0) + (if (control) 4u32 else 0);
-    if (letter.length > 0) {
-        let made = if (held > 1) String.format($"\u{1B}[1;{held}{letter}")
-            else if (rest.startsWith("f")) String.format($"\u{1B}O{letter}") else String.format($"\u{1B}[{letter}");
-        out.extend(made.view().bytes());
-        return Some(out);
-    }
-    if (number.length > 0) {
-        let made = if (held > 1) String.format($"\u{1B}[{number};{held}~") else String.format($"\u{1B}[{number}~");
-        out.extend(made.view().bytes());
-        return Some(out);
-    }
-    if (rest == "tab" && shift) {
-        out.extend("\u{1B}[Z".bytes());
-        return Some(out);
-    }
-    if (alt) { out.push(0x1B); }
-    let plain: StringView = match (rest) {
-        "enter" => "\r",
-        "return" => "\r",
-        "tab" => "\t",
-        "escape" => "\u{1B}",
-        "esc" => "\u{1B}",
-        "backspace" => "\u{7F}",
-        "space" => " ",
-        _ => "",
-    };
-    if (plain.length > 0 && !(control && rest == "space")) {
-        out.extend(plain.bytes());
-        return Some(out);
-    }
-    if (rest == "space") {
-        out.push(0);
-        return Some(out);
-    }
-    if (rest.length != 1) { return null; }
-    let c = rest.bytes()[0];
-    if (control) {
-        if (c < 0x40 || c > 0x7E) { return null; }
-        out.push(c & 0x1F);
-    } else {
-        out.push(if (shift && c >= 'a' && c <= 'z') c - 32 else c);
-    }
-    return Some(out);
-}
-
 /// The parameters of all that start a program.
 fn startOf(m: borrow Matches, isAway: bool) -> Result<JsonValue, String> {
     var out = JsonValue.object();
@@ -1316,7 +1221,10 @@ fn printState(state: borrow State) {
                 let b = borrow state.blocks[state.blockAt(id) ?? { continue; }];
                 let here = if (id == window.focused) "*" else " ";
                 let more = if (window.zoomed == id) "  (zoomed)" else if (!b.running) "  (ended)" else "";
-                let where = if (window.floatAt(id).isSome()) "  (floating)" else "";
+                let where = if (window.floatAt(id).isSome()) (if (isAway(
+                    window,
+                    id,
+                )) "  (floating, put away)" else "  (floating)") else "";
                 let news = if (b.alert) "  (wants you)" else if (b.unread) "  (unread)" else "";
                 let does = if (b.report.doing != Doing.Nothing) String.format(
                     "  ({})",
@@ -1481,3 +1389,8 @@ fn printKeys(config: borrow Config, json: bool) {
     }
     if (json) { printJson(out); }
 }
+
+fn isAway(window: borrow rex_model.Tab, block: u64) -> bool => match (window.floatAt(block)) {
+    Some(i) => window.floats[i].hidden,
+    null => false,
+};

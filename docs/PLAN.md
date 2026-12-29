@@ -45,8 +45,9 @@ github.com/CeeSafe.
 | 23 | A form for the settings, with keys, computers and colours, that checks each change | done; not tried by hand, nor in a window on Windows |
 | 24 | Dropped files, pictures from the clipboard, links of programs | done; not tried by hand in a real window |
 | 25 | More settings for looks and windows, themes of the user's own | done |
+| 26 | Floating blocks that are put away, commands with words, more of the copy mode | done |
 
-What follows is in docs/PARITY.md, phases 26 to 28.
+What follows is in docs/PARITY.md, phases 27 and 28.
 
 AppleScript and Shortcuts need more Objective-C classes than Finder's service, which is made as the program runs. The same holds for a GPU renderer: CeeUI's own is used.
 

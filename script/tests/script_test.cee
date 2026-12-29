@@ -104,7 +104,7 @@ fn commandsGoTheirWay() -> Result<void, TestFailure> {
 fn wrongCommandsAreToldBeforeTheyRun() -> Result<void, TestFailure> {
     for (one in [
         "say 1\nsay later\nlet later = 1", "if true\nsay 1", "end", "else", "if true\nelse\nelse\nend", "for x\nend", "jump",
-        "call", "call a b", "call a b: 1,", "let 1 = 2", "let is = 2", "do", "do a b", "while true\nelse\nend", "return )",
+        "call", "call a b", "call a b: 1,", "let 1 = 2", "let is = 2", "do", "while true\nelse\nend", "return )",
     ]) {
         if (Run.begin(one, 1, names()).isOk()) { return Check.isTrue(false, one); }
     }

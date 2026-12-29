@@ -372,3 +372,18 @@ fn anotherComputerOnlyAsksToOpen() -> Result<void, TestFailure> {
     app.closeField();
     return Check.isTrue(app.opening.length == 0, "it is forgotten");
 }
+
+@test
+fn copyModeJumpsAndTakesRectangles() -> Result<void, TestFailure> {
+    var app = appWithBlock();
+    readerOf(mut app, "a,b,c,d\r\nabcdef\r\nab\r\nabcdef");
+    Check.equalText("a,b", typed(mut app, "gvfb").view())?;
+    Check.equalText("a,b,c", typed(mut app, "vgv2f,l").view())?;
+    Check.equalText("a,b", typed(mut app, "vgvt,;").view())?;
+    Check.equalText(",c,d", typed(mut app, "v$vF,;").view())?;
+    Check.equalText("a", typed(mut app, "vgvfx").view(), )?;
+    // By columns: a line that is too short has less.
+    Check.equalText("bc\nb\nbc", typed(mut app, "vgjlr2jl").view())?;
+    Check.equalText("bcdef", typed(mut app, "rgjlv$").view())?;
+    return Check.equalText("cdef", typed(mut app, "vgj2lY").view());
+}

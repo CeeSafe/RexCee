@@ -2,13 +2,13 @@
 
 What Rex says that it does and RexCee does not yet, and in which order that is to come. The source is what Rex 1.0.2 tells of itself:
 the help of its commands, and the lists of actions, methods and kinds of blocks that its command line prints. Its window lists 239
-actions, of which about 90 are single settings. RexCee's has 101 commands and 42 settings; before phase 14 it had 47 commands.
+actions, of which about 90 are single settings. RexCee's has 104 commands, 4 more that take a text or a number, and 43 settings; before phase 14 it had 47 commands.
 
 | Phase | What comes | State |
 |---|---|---|
 | 14 | **The window's actions.** A list to go to any session, window or block; back and forward; splits to all sides and where there is room; blocks that move, go to another window or get their own; windows and sessions in another order or place; close all others; scroll, clear, reset; copy a block's number or folder; full screen | done |
 | 15 | **Settings.** Font and its fallbacks, line height, cursor, contrast, padding, copy on select, focus that follows the mouse, dimmed blocks without the keys, the edge of the one with them, ask before closing, folder of new sessions, the Option key; a list of settings in the window; the file read again when it changes | done, but for the fallbacks: CeeUI finds those itself |
-| 16 | **Keys.** Copy mode: move, select, find and copy with the keys alone. Modes, and keys that follow one another, with hints | done; copy mode selects no rectangles |
+| 16 | **Keys.** Copy mode: move, select, find and copy with the keys alone. Modes, and keys that follow one another, with hints | done; rectangles in copy mode came with phase 26 |
 | 17 | **Command line.** capture as HTML or with colours, and without wrapped rows; `--env`, `--shell`, anchors by session and window; wait for a window or a session; order and move windows; inspect; clients; open a file or an address where the window is; logs; several steps in one call with arguments; key press and release | done, but for key press and release, which no terminal protocol here tells programs apart, and files of another computer, which `cp` brings |
 | 18 | **Sessions that outlive the server.** Layout, names, folders and past are kept in a file and come back after a restart; limits; logs of the server | done; no program is started again |
 | 19 | **Activity.** What programs say of their state (working, blocked, failed, done); a list of it in the sidebar; mute, mark as unread, sounds, a number in the Dock; filter the sidebar, fold sessions, choose where tabs stand | done; the number is in a Mac's Dock only, and the volume of sounds is a Mac's only |
@@ -22,7 +22,7 @@ A second comparison of Rex's own lists with RexCee found more that was missing:
 |---|---|---|
 | 24 | **Files, pictures, links.** Files dropped on a block and pictures from the clipboard, to other computers too; links that programs open go to where the window is | done; on Linux no pictures, on Windows no `BROWSER` |
 | 25 | **Looks and window.** Padding by direction, colours of the selection's text and of the cursor, bright bold, a cursor that programs leave alone, the sidebar's text size and width, wide tabs, what the window does after the last session, equal splits, themes from files | done; the pace of the cursor, ligatures and space between letters are CeeUI's |
-| 26 | **Floating blocks and keys.** Put floating blocks away, their order; in copy mode a jump to a character, counts and rectangles; modes for one key; commands with arguments on keys | to do |
+| 26 | **Floating blocks and keys.** Put floating blocks away, their order; in copy mode a jump to a character and rectangles; commands with arguments on keys; focus around the edges | done |
 | 27 | **Server and diagnosis.** The ports that programs listen on, what a block runs, restart of the server from the window, a report to copy, a guide for coding agents | to do |
 | 28 | **Updates that install themselves** on a Mac | to do |
 

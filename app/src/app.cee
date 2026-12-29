@@ -570,7 +570,11 @@ impl App {
 
     fn perform(borrow mut this, name: StringView) {
         if (this.config.commandAt(name) is Some(own)) {
-            this.runOwn(own);
+            this.runOwn(own, "");
+            return;
+        }
+        if (name.contains(" ") && !isMode(name)) {
+            this.performWorded(name);
             return;
         }
         let block = this.focusedBlock();
@@ -622,6 +626,13 @@ impl App {
                 }
             }
             "block-float" => { if (block != 0) { this.line.ask("block.float", blockParams(block)); } }
+            "float-away" => { if (block != 0) { this.line.ask("block.away", blockParams(block)); } }
+            "float-lower" => { if (block != 0) { this.line.ask("block.lower", blockParams(block)); } }
+            "floats-away" => {
+                if (this.shownWindow() is Some(at)) {
+                    this.line.ask("window.away", windowParams(this.state.sessions[at.session].windows[at.window].id));
+                }
+            }
             "focus-next" => { this.toWay("block.focus", "next"); }
             "focus-before" => { this.toWay("block.focus", "before"); }
             "news-next" => { this.toNews(); }
@@ -667,6 +678,7 @@ impl App {
         }
         this.takeFirst(ui);
         this.takeOwnKeys(ui);
+        this.takeWordedKeys(ui);
         for (i in 1u32..10) {
             let name = String.format($"window-{i}");
             if (ui.action(name.view())) { this.showWindow(i as usize - 1); }

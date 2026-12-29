@@ -21,21 +21,27 @@ fn deedsIn(text: StringView) -> Vector<String> {
     for (line in text.split("\n")) {
         let bare = line.trim();
         if (!bare.startsWith("do ")) { continue; }
-        let rest = bare[3..].trim();
-        let name = rest[..rest.indexOf(" ") ?? rest.length];
-        if (isCommand(name)) { out.push(String.from(name)); }
+        // As a whole: a command that may write one text may not write another.
+        let deed = bare[3..].trim();
+        if (Config.usual().deedWrong(deed).isNull()) { out.push(String.from(deed)); }
     }
     return out;
 }
 
 impl App {
-    fn runOwn(borrow mut this, own: usize) {
+    /// `words` are its arguments, `name=value` between spaces.
+    fn runOwn(borrow mut this, own: usize, words: StringView) {
         let routine = borrow this.config.commands[own];
         var params = JsonValue.object();
         params.insert("name", JsonValue.string(routine.title.view()));
         params.insert("text", JsonValue.string(routine.text.view()));
         params.insert("line", JsonValue.fromU64(routine.line as u64));
         params.insert("values", this.config.values.clone());
+        var given = JsonValue.object();
+        for (word in words.split(" ")) {
+            if (word.splitOnce("=") is Some(halves)) { given.insert(halves.left, givenValue(halves.right)); }
+        }
+        params.insert("args", given);
         let deeds = deedsIn(routine.text.view());
         let block = this.focusedBlock();
         if (block != 0) { params.insert("block", JsonValue.fromU64(block)); }
@@ -61,12 +67,57 @@ impl App {
         this.deedsFor = 0;
     }
 
+    /// A command with something after its name.
+    fn performWorded(borrow mut this, deed: StringView) {
+        let words = wordsIn(deed);
+        if (this.config.commandAt(nameIn(deed)) is Some(own)) {
+            this.runOwn(own, words);
+            return;
+        }
+        if (this.config.deedWrong(deed) is Some(why)) {
+            this.say(why.view());
+            return;
+        }
+        let block = this.focusedBlock();
+        match (nameIn(deed)) {
+            "scroll" => {
+                let i = this.tileOf(block) ?? { return; };
+                let rows = words.parseInt<i64>() ?? 0;
+                let tile = borrow mut this.tiles[i];
+                tile.view.scroll(tile.terminal, checkedTruncate<usize>(if (rows < 0) -rows else rows) ?? 0, rows < 0);
+            }
+            "send-key" => {
+                if (block != 0) { if (pressedKeys(words) is Some(bytes)) { this.line.typeInto(block, bytes[..]); } }
+            }
+            "send-text" => { if (block != 0) { this.line.typeInto(block, unquoted(words).bytes()); } }
+            "use-theme" => {
+                if (this.config.themeCalled(words) is Some(theme)) {
+                    this.keep(theme.name.view());
+                } else {
+                    this.say(String.format($"There is no theme {words}").view());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The keys of commands that have something after their name.
+    fn takeWordedKeys(borrow mut this, ui: borrow Ui) {
+        let all = this.config.bindings(ui.usesCommand());
+        for (i in 0..all.length) {
+            let deed = all[i].command.view();
+            if (!deed.contains(" ") || isMode(deed) || !ui.action(deed)) { continue; }
+            if (this.asking == Asking.Following && !isMode(this.after.view())) { this.closeField(); }
+            this.performWorded(deed);
+        }
+    }
+
     /// The keys of the user's own commands.
     fn takeOwnKeys(borrow mut this, ui: borrow Ui) {
         for (i in 0..this.config.commands.length) {
             if (!ui.action(actionOf(this.config, this.config.commands[i].name.view()).view())) { continue; }
             if (this.asking == Asking.Following && !isMode(this.after.view())) { this.closeField(); }
-            this.runOwn(i);
+            this.runOwn(i, "");
         }
     }
 }

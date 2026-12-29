@@ -241,9 +241,11 @@ sees that within a second while it is used. A font counts once the window is ope
 | arrows or `h j k l`, `w b e` | a character or a row; a word |
 | `0 $`, `g G` | the ends of the line, of the text |
 | Ctrl+D, Ctrl+U; Page Down, Page Up | half a page; a page |
-| `v`, `V`, `o` | select signs, or whole lines; go to the selection's other end |
+| `f`, `t` and a character, then `;` `,` | to that character in the line, or up to it; `F` and `T` go back; again, and the other way |
+| `v`, `V`, `r`, `o` | select signs, whole lines, or a rectangle (also Ctrl+V); go to the selection's other end |
 | `/`, `?`, then `n N` | find down or up; the next one, the one before |
 | `y` or Return | copy what is selected, else the line, and leave |
+| `Y` | copy to the end of the line, and leave |
 | Escape or `q` | leave |
 
 A number before a key repeats it: `5j`.
@@ -258,6 +260,22 @@ A number before a key repeats it: `5j`.
 
 After Ctrl+B the window lists what may follow; `key-hints = off` leaves the list out. A mode's keys count until Escape, or until the key
 that led to it. A key that begins others does nothing by itself.
+
+### Keys with something after their command
+
+    key cmd-alt-up = scroll -5
+    key f5 = send-text "git status"
+    key f6 = send-key ctrl-c up enter
+    key f7 = use-theme Abyss
+    key f8 = greet name=you
+
+`send-text` does not press Return: `send-key enter` does. After a command of your own come its values, which it has as `args.name`. `rexcee do 'scroll -5'` does
+the same from a shell.
+
+### Floating blocks
+
+The "–" on a floating block puts it away: its program runs on, and its name waits at the window's lower right, where a click brings it back. "Put Floating
+Blocks Away or Show Them" does that with all of a window, and "Put Floating Block Behind Others" changes their order.
 
 ### Themes
 

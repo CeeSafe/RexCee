@@ -58,6 +58,9 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | block.split | block, way, ratio, focus, and *start* | session, window, block |
 | block.focus | block; with way, its neighbour there, or the `next` or the one `before` | block |
 | block.float | block, on (else it changes) | |
+| block.away | block, on (else it changes): a floating block is put away, or shown | |
+| block.lower | block: a floating one goes under the others | |
+| window.away | window, on (else it changes): all its floating blocks | |
 | block.place | block, x, y, w, h | |
 | block.notify | block, title, text | |
 | block.report | block, state (idle, working, blocked, error, done or clear), message, title, app, kind, id, progress | |

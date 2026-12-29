@@ -31,6 +31,7 @@ fn shownParams(session: u64, whole: bool) -> JsonValue {
     if (whole) {
         var names = JsonValue.array();
         for (one in allCommands()) { names.push(JsonValue.string(one.name)); }
+        for (one in wordedCommands()) { names.push(JsonValue.string(one.name)); }
         params.insert("commands", names);
     }
     return params;

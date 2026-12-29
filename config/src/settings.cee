@@ -68,7 +68,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 42;
+public const SETTINGS: usize = 43;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -96,6 +96,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("keep-sessions", "Keep for a Restart of the Server", SettingKind.Choice("all layout nothing")),
     setting("last-window", "After the Last Session Closed", SettingKind.Choice("stay close")),
     setting("even-splits", "Blocks Always Share Equally", SettingKind.Switch),
+    setting("focus-wraps", "Focus Goes Around the Edges", SettingKind.Switch),
     setting("wide-tabs", "Tabs Fill the Width", SettingKind.Switch),
     setting("sidebar-text-size", "Text Size of the Sidebar", SettingKind.Number(9.0, 24.0, 1.0)),
     setting("sidebar-width", "Width of the Sidebar", SettingKind.Number(140.0, 480.0, 20.0)),
@@ -156,6 +157,7 @@ impl Config {
         "padding-y" => numberText(this.padding[1] as f64),
         "last-window" => String.from(if (this.closesWithLast) "close" else "stay"),
         "even-splits" => wordOf(this.evenSplits),
+        "focus-wraps" => wordOf(this.focusWraps),
         "wide-tabs" => wordOf(this.wideTabs),
         "sidebar-text-size" => numberText(this.sideText as f64),
         "sidebar-width" => numberText(this.sideWidth as f64),
@@ -240,6 +242,7 @@ impl Config {
             "padding-y" => { this.padding[1] = round<f32>(number); }
             "last-window" => { this.closesWithLast = value == "close"; }
             "even-splits" => { this.evenSplits = on; }
+            "focus-wraps" => { this.focusWraps = on; }
             "wide-tabs" => { this.wideTabs = on; }
             "sidebar-text-size" => { this.sideText = round<f32>(number); }
             "sidebar-width" => { this.sideWidth = round<f32>(number); }

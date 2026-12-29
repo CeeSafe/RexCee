@@ -3,7 +3,7 @@
 import ceeui;
 import code_terminal;
 
-const READING_KEYS: [StringView<static>; 4] = ["ctrl-d", "ctrl-u", "ctrl-f", "ctrl-b"];
+const READING_KEYS: [StringView<static>; 5] = ["ctrl-d", "ctrl-u", "ctrl-f", "ctrl-b", "ctrl-v"];
 
 fn bindReading(ui: borrow mut Ui) -> bool {
     var well = true;
@@ -51,6 +51,12 @@ struct Reader {
     anchor: usize?;
     /// The selection is of whole lines.
     lines: bool;
+    /// It is a rectangle between the caret and the anchor, by characters.
+    square: bool;
+    /// f, F, t or T while the character is awaited that it goes to, else 0.
+    awaits: u32;
+    /// The last such key and its character.
+    jump: [u32; 2];
     /// The column that Up and Down keep to.
     column: usize;
     count: usize;
@@ -172,7 +178,64 @@ impl Reader {
         return Some(Span { from: a, to: this.after(b) });
     }
 
+    /// What is selected of each line, for a rectangle.
+    fn rows(borrow this) -> Vector<Span> {
+        var out = Vector<Span>.create();
+        let anchor = this.anchor ?? { return out; };
+        let (from, to) = (anchor.min(this.caret), anchor.max(this.caret));
+        let (one, two) = (this.columnOf(anchor), this.columnOf(this.caret));
+        var line = this.lineOf(from);
+        loop {
+            var a = line.from;
+            for (_ in 0..one.min(two)) { if (a < line.to) { a = this.after(a); } }
+            var b = a;
+            for (_ in 0..one.max(two) - one.min(two) + 1) { if (b < line.to) { b = this.after(b); } }
+            out.push(Span { from: a, to: b });
+            if (line.to >= to || line.to + 1 >= this.bytes().length) { return out; }
+            line = this.lineOf(line.to + 1);
+        }
+    }
+
+    /// Goes to a character in the caret's line, with `f` and `F` onto it and with `t` and `T` up to it.
+    fn jumpTo(borrow mut this, key: u32, sign: u32, again: bool) {
+        let back = key == 'F' || key == 'T';
+        let short = key == 't' || key == 'T';
+        let line = this.lineOf(this.caret);
+        var left = this.count.max(1);
+        this.count = 0;
+        // One that stands right before its character already would never get on.
+        var at = this.caret;
+        if (again && short) { at = if (back) this.before(at).max(line.from) else this.after(at); }
+        loop {
+            if (back) {
+                if (at <= line.from) { return; }
+                at = this.before(at);
+            } else {
+                at = this.after(at);
+                if (at >= line.to) { return; }
+            }
+            let end = this.after(at);
+            var found = String.create();
+            found.appendChar(sign);
+            if (this.part.text.view()[at..end] != found.view()) { continue; }
+            left -= 1;
+            if (left == 0) { break; }
+        }
+        this.caret = if (!short) at else if (back) this.after(at) else this.before(at);
+        this.column = this.columnOf(this.caret);
+    }
+
     fn text(borrow this) -> String {
+        if (this.square && this.anchor.isSome()) {
+            var all = String.create();
+            let rows = this.rows();
+            for (i in 0..rows.length) {
+                let one = rows[i];
+                if (i > 0) { all.append("\n"); }
+                all.append(this.part.text.view()[one.from..one.to]);
+            }
+            return all;
+        }
         let chosen = this.chosen() ?? { return String.create(); };
         var out = String.from(this.part.text.view()[chosen.from..chosen.to]);
         if (this.lines) { out.append("\n"); }
@@ -228,6 +291,9 @@ impl App {
             caret: 0,
             anchor: null,
             lines: false,
+            square: false,
+            awaits: 0,
+            jump: [0u32, 0],
             column: 0,
             count: 0,
             query: String.create(),
@@ -278,13 +344,27 @@ impl App {
         // The selection is shown as what was found is, around the caret: the view goes to the beginning of its own.
         var shown = Vector<TerminalPlace>.create();
         let caret = reader.caret;
-        let chosen = reader.chosen() ?? Span { from: caret, to: reader.after(caret) };
-        let (a, b) = (chosen.from, chosen.to);
-        if (a < caret) { shown.push(tile.terminal.placeIn(reader.part, a, caret)); }
-        let current = shown.length;
-        shown.push(place);
-        if (reader.after(caret) < b) { shown.push(tile.terminal.placeIn(reader.part, reader.after(caret), b)); }
-        tile.view.showFound(shown, Some(current));
+        var parts = Vector<Span>.create();
+        if (reader.square) { parts = reader.rows(); } else if (reader.chosen() is Some(chosen)) { parts.push(chosen); }
+        var current: usize? = null;
+        for (one in parts[..]) {
+            let (a, b) = (one.from, one.to);
+            if (current.isSome() || caret >= b) {
+                if (a < b) { shown.push(tile.terminal.placeIn(reader.part, a, b)); }
+                continue;
+            }
+            if (a < caret) { shown.push(tile.terminal.placeIn(reader.part, a, caret)); }
+            current = Some(shown.length);
+            shown.push(place);
+            if (reader.after(caret) < b) {
+                shown.push(tile.terminal.placeIn(reader.part, reader.after(caret).max(a), b));
+            }
+        }
+        if (current.isNull()) {
+            current = Some(shown.length);
+            shown.push(place);
+        }
+        tile.view.showFound(shown, current);
         tile.view.goToFound(tile.terminal, place);
     }
 
@@ -294,6 +374,7 @@ impl App {
         if (reader.anchor.isNull()) {
             reader.anchor = Some(reader.caret);
             reader.lines = true;
+            reader.square = false;
         }
         let text = reader.text();
         this.copied = Some(text);
@@ -309,6 +390,22 @@ fn tileIn(tiles: Slice<Tile>, block: u64) -> usize? {
 impl Reader {
     /// Takes a sign that was typed.
     fn take(borrow mut this, sign: u32) -> After {
+        if (this.awaits != 0) {
+            this.jump = [this.awaits, sign];
+            this.awaits = 0;
+            this.jumpTo(this.jump[0], sign, false);
+            return After.Stay;
+        }
+        if (sign == 'f' || sign == 'F' || sign == 't' || sign == 'T') {
+            this.awaits = sign;
+            return After.Stay;
+        }
+        if (sign == ';' || sign == ',') {
+            let key = this.jump[0];
+            let other: u32 = match (key) { 'f' => 'F', 'F' => 'f', 't' => 'T', _ => 't' };
+            if (key != 0) { this.jumpTo(if (sign == ';') key else other, this.jump[1], true); }
+            return After.Stay;
+        }
         if (sign >= '0' && sign <= '9' && (sign != '0' || this.count > 0)) {
             this.count = (this.count * 10 + truncate<usize>(sign - '0')).min(100000);
             return After.Stay;
@@ -334,8 +431,17 @@ impl Reader {
         }
         this.count = 0;
         match (sign) {
-            'v' => { this.select(false); }
-            'V' => { this.select(true); }
+            'v' => { this.select(false, false); }
+            'V' => { this.select(true, false); }
+            'r' => { this.select(false, true); }
+            'Y' => {
+                // To the end of the line.
+                if (this.anchor.isNull()) {
+                    this.select(false, false);
+                    this.go(Move.LineEnd);
+                }
+                return After.Copy;
+            }
             'o' => {
                 if (this.anchor is Some(other)) {
                     this.anchor = Some(this.caret);
@@ -364,13 +470,14 @@ impl Reader {
     }
 
     /// Begins to select at the caret, or leaves off; the other way of selecting takes over what is selected.
-    fn select(borrow mut this, lines: bool) {
-        if (this.anchor.isSome() && this.lines == lines) {
+    fn select(borrow mut this, lines: bool, square: bool) {
+        if (this.anchor.isSome() && this.lines == lines && this.square == square) {
             this.anchor = null;
             return;
         }
         if (this.anchor.isNull()) { this.anchor = Some(this.caret); }
         this.lines = lines;
+        this.square = square;
     }
 
     fn ask(borrow mut this, back: bool) {
@@ -398,7 +505,10 @@ impl Reader {
             return After.Stay;
         }
         if (ui.keyPressed(Key.Enter)) { return After.Copy; }
-        if (ui.keyPressed(Key.Escape)) {
+        if (ui.action("reading-ctrl-v")) { this.select(false, true); }
+        if (ui.keyPressed(Key.Escape) && this.awaits != 0) {
+            this.awaits = 0;
+        } else if (ui.keyPressed(Key.Escape)) {
             // First what is selected goes, then the mode.
             if (this.anchor.isNull()) { return After.Leave; }
             this.anchor = null;
@@ -457,7 +567,11 @@ impl App {
             if (reader.asks) {
                 line = String.format($"{mark}{query}▏");
             } else if (reader.anchor.isSome()) {
-                line = String.from(if (reader.lines) "Selecting lines" else "Selecting");
+                line = String.from(
+                    if (reader.lines) "Selecting lines"
+                        else if (reader.square) "Selecting a rectangle"
+                        else "Selecting",
+                );
             } else {
                 line = String.from("Copy mode");
             }
@@ -478,7 +592,7 @@ impl App {
         ui.keyContext("reading");
         ui.registerFocusable(h);
         ui.label(line.view(), look(13.0, c.ink));
-        if (this.config.keyHints) { ui.label("v V select   y copy   / find   Esc leave", look(12.0, c.quiet)); }
+        if (this.config.keyHints) { ui.label("v V r select   y copy   / f find   Esc leave", look(12.0, c.quiet)); }
         ui.close();
         // The terminal has drawn already in this frame.
         if (opened || stirred) { ui.requestFrame(); }
@@ -488,7 +602,8 @@ impl App {
     fn caretOf(borrow this) -> usize? {
         let reader = borrow this.reading ?? { return null; };
         return Some(
-            reader.caret * 2 + (if (reader.anchor.isSome()) 1 else 0) + (if (reader.lines) 1usize << 40 else 0),
+            reader.caret * 2 + (if (reader.anchor.isSome()) 1
+                else 0) + (if (reader.lines) 1usize << 40 else 0) + (if (reader.square) 1usize << 41 else 0),
         );
     }
 

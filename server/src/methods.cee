@@ -224,6 +224,7 @@ impl Server {
                 if (this.rules.commandAt(textAt(params, "name")) is Some(own)) {
                     return this.runFor(client, request, params, Some(own));
                 }
+                if (this.rules.deedWrong(textAt(params, "name")) is Some(why)) { return Answer.Refused(why); }
                 return this.haveDone(textAt(params, "name"), numberAt(params, "client"));
             }
             "client.open" => { return this.haveOpened(textAt(params, "address"), numberAt(params, "client")); }
@@ -319,6 +320,11 @@ impl Server {
                 this.state.touch();
                 return done();
             }
+            "window.away" => {
+                let on: bool? = match (params.get("on")) { Some(v) => v.asBool(), null => null };
+                return if (this.state.hideAllFloating(numberAt(params, "window") ?? 0, on)) done()
+                    else refused("no block floats there");
+            }
             "window.ratio" => {
                 let at = this.state.windowAt(numberAt(params, "window") ?? 0) ?? { return refused("no such window"); };
                 let split = numberAt(params, "split") ?? 0;
@@ -345,7 +351,11 @@ impl Server {
                     let window = borrow this.state.sessions[spot.session].windows[spot.window];
                     // From one that floats, any way leads to those under it.
                     to = if (window.floatAt(block).isSome()) window.layout.blocks()[0]
-                        else window.layout.neighbor(block, there) ?? { return refused("no block is there"); };
+                        else window.layout.neighbor(block, there) ?? {
+                            // Around the edge, to the one at the other end.
+                            let far = if (this.rules.focusWraps) window.layout.around(block, there) else null;
+                            far ?? { return refused("no block is there"); }
+                        };
                 } else if (textAt(params, "way") == "next" || textAt(params, "way") == "before") {
                     let back = textAt(params, "way") == "before";
                     to = this.state.sessions[spot.session].windows[spot.window].following(block, back) ?? block;
@@ -408,6 +418,11 @@ impl Server {
                 let on: bool? = match (params.get("on")) { Some(v) => v.asBool(), null => null };
                 return if (this.state.setFloating(block, on)) done() else refused("the only block cannot float");
             }
+            "block.away" => {
+                let on: bool? = match (params.get("on")) { Some(v) => v.asBool(), null => null };
+                return if (this.state.hideFloating(block, on)) done() else refused("it does not float");
+            }
+            "block.lower" => { return if (this.state.lowerFloating(block)) done() else refused("it does not float"); }
             "block.place" => {
                 let area = areaAt(params) ?? { return refused("x, y, w and h are parts of the window"); };
                 return if (this.state.placeFloating(block, area)) done() else refused("it does not float");
@@ -567,7 +582,7 @@ impl Server {
             if (wanted is Some(id)) { if (this.clients[c].id != id) { continue; } }
             for (n in this.clients[c].commands[..]) {
                 any = true;
-                if (n.view() != name) { continue; }
+                if (n.view() != name[..name.indexOf(" ") ?? name.length]) { continue; }
                 if (best.isNull() || this.clients[c].used > this.clients[best!].used) { best = Some(c); }
             }
         }

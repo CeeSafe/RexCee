@@ -77,6 +77,8 @@ public struct Config {
     public wideTabs: bool;
     /// Blocks get equal parts whenever one comes or goes.
     public evenSplits: bool;
+    /// From the last block at an edge the focus goes on to the one at the other.
+    public focusWraps: bool;
     /// The window closes with the last session.
     public closesWithLast: bool;
     public themes: Vector<OwnTheme>;
@@ -157,6 +159,7 @@ impl Config {
         sideWidth: 216.0,
         wideTabs: false,
         evenSplits: false,
+        focusWraps: false,
         closesWithLast: false,
         themes: Vector<OwnTheme>.create(),
         dimOthers: 0.0,
@@ -365,7 +368,7 @@ impl Config {
         let halves = text.splitOnce(" = ") ?? { return Some(String.from("a key's line is `key cmd-x = command`")); };
         let given = halves.left.trim();
         let command = halves.right.trim();
-        if (command != "none" && !this.isDeed(command)) { return Some(String.format($"no such command: {command}")); }
+        if (command != "none") { if (this.deedWrong(command) is Some(wrong)) { return Some(wrong); } }
         if (given.contains(" ")) { return this.takeSequence(given, command); }
         let keys = keysOf(given) ?? {
             return Some(String.format($"no key, or one without cmd, ctrl or alt: {given}"));
@@ -654,6 +657,8 @@ public fn sample() -> String {
         # padding-y = 0
         # Blocks share a window equally whenever one comes or goes.
         # even-splits = off
+        # From the block at an edge, "Focus Left" and so on go around to the other edge.
+        # focus-wraps = off
         # What the window does after the last session: stay or close
         # last-window = stay
         # wide-tabs = off

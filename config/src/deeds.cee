@@ -1,0 +1,201 @@
+// Commands with something after their name, as `key cmd-up = scroll -5` has it, and the keys that they press.
+
+import json;
+import rex_script;
+
+const WORDED: usize = 4;
+
+/// The window's commands that need something after their name.
+public fn wordedCommands() -> [Act<static>; WORDED] => [
+    command("scroll", "Scroll Lines", "", ""),
+    command("send-key", "Press Keys", "", ""),
+    command("send-text", "Write a Text", "", ""),
+    command("use-theme", "Use Theme", "", ""),
+];
+
+/// The name of a command and what comes after it.
+public fn nameIn(deed: StringView) -> StringView => deed[..deed.indexOf(" ") ?? deed.length];
+
+public fn wordsIn(deed: StringView) -> StringView => deed[nameIn(deed).length..].trim();
+
+/// A text without the quotes around it.
+public fn unquoted(text: StringView) -> StringView =>
+    if (text.length >= 2 && text.startsWith("\"") && text.endsWith("\"")) text[1..text.length - 1] else text;
+
+/// What keys between spaces are for a program, spelled `ctrl-c` or `ctrl+c`; null when one is none.
+public fn pressedKeys(text: StringView) -> Vector<u8>? {
+    var out = Vector<u8>.create();
+    for (one in text.split(" ")) {
+        if (one.length == 0) { continue; }
+        var name = String.create();
+        var rest = one;
+        loop {
+            var any = false;
+            for (held in ["ctrl", "alt", "shift"]) {
+                if (rest.length <= held.length + 1 || !rest.startsWith(held)) { continue; }
+                let mark = rest.bytes()[held.length];
+                if (mark != '-' && mark != '+') { continue; }
+                name.append(held);
+                name.append("+");
+                rest = rest[held.length + 1..];
+                any = true;
+            }
+            if (!any) { break; }
+        }
+        name.append(rest);
+        let bytes = keyBytes(name.view()) ?? { return null; };
+        out.extend(bytes[..]);
+    }
+    return if (out.length == 0) null else Some(out);
+}
+
+/// What is wrong with a command of the window that has something after its name; null for one that is well.
+fn wordedWrong(deed: StringView) -> String? {
+    let name = nameIn(deed);
+    let words = wordsIn(deed);
+    match (name) {
+        "scroll" => {
+            let rows = words.parseInt<i64>() ?? 0;
+            if (rows == 0 || rows < -100000 || rows > 100000) {
+                return Some(String.from("scroll has a number of lines, below zero for up: scroll -5"));
+            }
+        }
+        "send-key" => {
+            if (pressedKeys(words).isNull()) {
+                return Some(String.from("send-key has keys: send-key ctrl-c up enter"));
+            }
+        }
+        "send-text" => {
+            if (unquoted(words).length == 0) { return Some(String.from("send-text has a text: send-text \"ls -l\"")); }
+        }
+        "use-theme" => {
+            if (words.length == 0) { return Some(String.from("use-theme has a theme's name: use-theme Abyss")); }
+        }
+        _ => {
+            if (isCommand(name)) { return Some(String.format($"nothing comes after {name}")); }
+            return Some(String.format($"no such command: {name}"));
+        }
+    }
+    return null;
+}
+
+impl Config {
+    /// What is wrong with what a key, or `do`, is to do: null when it can be done.
+    public fn deedWrong(borrow this, deed: StringView) -> String? {
+        if (isCommand(deed) || isMode(deed)) { return null; }
+        let name = nameIn(deed);
+        for (one in this.ownNames[..]) {
+            if (one.view() != name) { continue; }
+            for (word in wordsIn(deed).split(" ")) {
+                if (word.length > 0 && !word.contains("=")) {
+                    return Some(String.format($"after {name} comes `name=value`, not {word}"));
+                }
+            }
+            return null;
+        }
+        return wordedWrong(deed);
+    }
+}
+
+/// The bytes of a key by its name, with ctrl+, alt+ and shift+ before it; null for none.
+public fn keyBytes(name: StringView) -> Vector<u8>? {
+    var rest = name;
+    var control = false;
+    var alt = false;
+    var shift = false;
+    loop {
+        if (rest.length > 5 && rest.startsWith("ctrl+")) {
+            control = true;
+            rest = rest[5..];
+        } else if (rest.length > 4 && rest.startsWith("alt+")) {
+            alt = true;
+            rest = rest[4..];
+        } else if (rest.length > 6 && rest.startsWith("shift+")) {
+            shift = true;
+            rest = rest[6..];
+        } else {
+            break;
+        }
+    }
+    var out = Vector<u8>.create();
+    let letter: StringView = match (rest) {
+        "up" => "A",
+        "down" => "B",
+        "right" => "C",
+        "left" => "D",
+        "end" => "F",
+        "home" => "H",
+        "f1" => "P",
+        "f2" => "Q",
+        "f3" => "R",
+        "f4" => "S",
+        _ => "",
+    };
+    let number: StringView = match (rest) {
+        "insert" => "2",
+        "delete" => "3",
+        "pageup" => "5",
+        "pagedown" => "6",
+        "f5" => "15",
+        "f6" => "17",
+        "f7" => "18",
+        "f8" => "19",
+        "f9" => "20",
+        "f10" => "21",
+        "f11" => "23",
+        "f12" => "24",
+        _ => "",
+    };
+    let held = 1 + (if (shift) 1u32 else 0) + (if (alt) 2u32 else 0) + (if (control) 4u32 else 0);
+    if (letter.length > 0) {
+        let made = if (held > 1) String.format($"\u{1B}[1;{held}{letter}")
+            else if (rest.startsWith("f")) String.format($"\u{1B}O{letter}") else String.format($"\u{1B}[{letter}");
+        out.extend(made.view().bytes());
+        return Some(out);
+    }
+    if (number.length > 0) {
+        let made = if (held > 1) String.format($"\u{1B}[{number};{held}~") else String.format($"\u{1B}[{number}~");
+        out.extend(made.view().bytes());
+        return Some(out);
+    }
+    if (rest == "tab" && shift) {
+        out.extend("\u{1B}[Z".bytes());
+        return Some(out);
+    }
+    if (alt) { out.push(0x1B); }
+    let plain: StringView = match (rest) {
+        "enter" => "\r",
+        "return" => "\r",
+        "tab" => "\t",
+        "escape" => "\u{1B}",
+        "esc" => "\u{1B}",
+        "backspace" => "\u{7F}",
+        "space" => " ",
+        _ => "",
+    };
+    if (plain.length > 0 && !(control && rest == "space")) {
+        out.extend(plain.bytes());
+        return Some(out);
+    }
+    if (rest == "space") {
+        out.push(0);
+        return Some(out);
+    }
+    if (rest.length != 1) { return null; }
+    let c = rest.bytes()[0];
+    if (control) {
+        if (c < 0x40 || c > 0x7E) { return null; }
+        out.push(c & 0x1F);
+    } else {
+        out.push(if (shift && c >= 'a' && c <= 'z') c - 32 else c);
+    }
+    return Some(out);
+}
+
+/// `name=value`: a number, true and false are what they look like, all else is a text.
+public fn givenValue(text: StringView) -> JsonValue => match (text) {
+    "true" => JsonValue.fromBool(true),
+    "false" => JsonValue.fromBool(false),
+    "null" => JsonValue.Null,
+    _ => match (text.parseFloat<f64>()) { Some(n) => numberValue(n), null => JsonValue.string(text) },
+};

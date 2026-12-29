@@ -19,6 +19,13 @@ public enum Way {
 }
 
 impl Way {
+    public fn opposite(this) -> Way => match (this) {
+        Way.Left => Way.Right,
+        Way.Right => Way.Left,
+        Way.Up => Way.Down,
+        Way.Down => Way.Up,
+    };
+
     public fn parse(text: StringView) -> Way? => match (text) {
         "left" => Some(Way.Left),
         "right" => Some(Way.Right),
@@ -224,6 +231,13 @@ public struct Layout {
         let placed = this.place(Area { x: 0.0, y: 0.0, w: 1.0, h: 1.0 });
         for (i in 0..placed.length) { out.push(placed[i].block); }
         return out;
+    }
+
+    /// The block at the other end, for one that goes on over the edge; null when there is no other.
+    public fn around(borrow this, block: u64, way: Way) -> u64? {
+        var to = block;
+        for (_ in 0..this.nodes.length) { to = this.neighbor(to, way.opposite()) ?? { break; }; }
+        return if (to == block) null else Some(to);
     }
 
     /// The nearest block that way: of those that touch the block's edge, the one across from most of it.

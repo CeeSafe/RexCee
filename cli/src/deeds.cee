@@ -2,19 +2,12 @@
 
 import args;
 import json;
+import rex_config;
 import rex_model;
 import rex_script;
 
 /// A longer file has no steps.
 const MOST_TEXT: usize = 1024 * 1024;
-
-/// `name=value`: a number, true and false are what they look like, all else is a text.
-fn givenValue(text: StringView) -> JsonValue => match (text) {
-    "true" => JsonValue.fromBool(true),
-    "false" => JsonValue.fromBool(false),
-    "null" => JsonValue.Null,
-    _ => match (text.parseFloat<f64>()) { Some(n) => numberValue(n), null => JsonValue.string(text) },
-};
 
 fn stepsFrom(path: StringView) -> Result<String, String> {
     var bytes = Vector<u8>.create();

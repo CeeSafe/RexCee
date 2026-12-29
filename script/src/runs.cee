@@ -309,7 +309,7 @@ fn takeLine(
         }
         "call" | "try" => { steps.push(callOf(line, known, number)?); }
         "do" => {
-            if (rest.length == 0 || rest.contains(" ")) { return Err(String.from("`do` has the name of one command")); }
+            if (rest.length == 0) { return Err(String.from("`do` has the name of a command")); }
             var made = stepOf(Op.Do, number, Vector<Token>.create());
             made.method = String.from(rest);
             steps.push(made);

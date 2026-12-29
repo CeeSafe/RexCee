@@ -47,7 +47,7 @@ It is in the window's list of commands, a key can do it, and so can `rexcee do t
 | `let name = value` | gives a name a value, or a new one |
 | `call method name: value, …` | asks the server; PROTOCOL.md lists the methods. `let x = call …` keeps the answer |
 | `try call …` | the same, but a refusal is null and does not end the command |
-| `do split-right` | one of the window's commands, as `rexcee keys` lists them, or one of your own. It does not wait for its end |
+| `do split-right` | one of the window's commands, as `rexcee keys` lists them, or one of your own; also `do scroll -5`, `do send-key ctrl-c`, `do send-text "ls"` and `do use-theme Abyss`. It does not wait for its end |
 | `wait 2s` | waits; also `500ms`, `10m`, `1h` |
 | `say text` | shows a line in the window; `rexcee do` prints it |
 | `if …`, `else if …`, `else`, `end` | |
