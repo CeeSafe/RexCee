@@ -1,0 +1,181 @@
+// What happens to sessions, windows and blocks beside their coming and going: names, the active one, titles, programs, sizes, ports.
+
+import json;
+import rex_model;
+import rex_wire;
+
+/// How often ports are looked for, while somebody wants to know.
+const PORTS_MS: u64 = 2000;
+
+/// A port that a block's program listens on.
+@derive(Equal)
+struct Port {
+    block: u64;
+    port: u32;
+    /// Only this computer reaches it.
+    here: bool;
+}
+
+/// Programs can do these as often as they like, without a reaction that feeds itself.
+fn isFrequent(name: StringView) -> bool =>
+    name == "title" || name == "program" || name == "report" || name == "size" || name == "ports";
+
+/// What was `was` is called `now`.
+fn renamed(name: StringView, now: StringView, was: StringView) -> Happening {
+    var one = happening(name, 0);
+    one.about.insert("label", JsonValue.string(now));
+    one.about.insert("was", JsonValue.string(was));
+    return one;
+}
+
+/// Something of a client: its number, and what it is called.
+fn happeningOf(name: StringView, client: borrow Client) -> Happening {
+    var one = happening(name, 0);
+    one.session = client.session;
+    one.about.insert("client", JsonValue.fromU64(client.id));
+    one.about.insert("called", JsonValue.string(client.name.view()));
+    return one;
+}
+
+fn sessionChanges(was: borrow Session, is: borrow Session, out: borrow mut Vector<Happening>) {
+    if (is.label.view() != was.label.view()) {
+        var one = renamed("session-renamed", is.label.view(), was.label.view());
+        one.session = is.id;
+        out.push(one);
+    }
+    if (is.active != was.active && is.active != 0) {
+        var one = happening("window-active", 0);
+        one.session = is.id;
+        one.window = is.active;
+        one.about.insert("was", JsonValue.fromU64(was.active));
+        out.push(one);
+    }
+}
+
+fn windowChanges(was: borrow Tab, is: borrow Tab, session: u64, out: borrow mut Vector<Happening>) {
+    if (is.label.view() != was.label.view()) {
+        var one = renamed("window-renamed", is.label.view(), was.label.view());
+        one.session = session;
+        one.window = is.id;
+        out.push(one);
+    }
+    if (is.focused != was.focused && is.focused != 0) {
+        var one = happening("block-active", is.focused);
+        one.about.insert("was", JsonValue.fromU64(was.focused));
+        out.push(one);
+    }
+}
+
+fn blockChanges(was: borrow Block, is: borrow Block, out: borrow mut Vector<Happening>) {
+    if (is.label.view() != was.label.view()) {
+        var one = renamed("block-renamed", is.label.view(), was.label.view());
+        one.block = is.id;
+        out.push(one);
+    }
+    if (is.heading.view() != was.heading.view()) {
+        var one = happening("title", is.id);
+        one.about.insert("title", JsonValue.string(is.heading.view()));
+        one.about.insert("was", JsonValue.string(was.heading.view()));
+        out.push(one);
+    }
+    if (is.title.view() != was.title.view()) {
+        var one = happening("program", is.id);
+        one.about.insert("program", JsonValue.string(is.title.view()));
+        one.about.insert("was", JsonValue.string(was.title.view()));
+        out.push(one);
+    }
+    if (!is.report.same(was.report)) {
+        var one = happening("report", is.id);
+        one.about = is.report.toJson();
+        out.push(one);
+    }
+}
+
+fn holdsPort(all: Slice<Port>, one: Port) -> bool {
+    for (each in all) { if (each == one) { return true; } }
+    return false;
+}
+
+fn portNumbers(all: Slice<Port>, block: u64, but: Slice<Port>) -> JsonValue {
+    var out = JsonValue.array();
+    for (one in all) {
+        if (one.block == block && !holdsPort(but, one)) { out.push(JsonValue.fromU64(one.port as u64)); }
+    }
+    return out;
+}
+
+impl Server {
+    /// Tells the sizes that changed. While somebody drags an edge there would be many: this is done a few times a second.
+    fn seeSizes(borrow mut this) {
+        for (i in 0..this.runners.length) {
+            let (columns, rows) = (this.runners[i].terminal.width(), this.runners[i].terminal.rowCount());
+            if (columns == this.runners[i].columnsTold && rows == this.runners[i].rowsTold) { continue; }
+            this.runners[i].columnsTold = columns;
+            this.runners[i].rowsTold = rows;
+            if (this.state.blockAt(this.runners[i].block).isNull()) { continue; }
+            var one = happening("size", this.runners[i].block);
+            one.about.insert("columns", JsonValue.fromU64(columns as u64));
+            one.about.insert("rows", JsonValue.fromU64(rows as u64));
+            this.happened.push(one);
+        }
+    }
+
+    /// Whether anybody wants to know of ports. To look for them takes a walk over all of the system's programs.
+    fn wantsPorts(borrow this) -> bool {
+        for (r in 0..this.rules.reactions.length) {
+            if (this.rules.reactions[r].name.view() == "ports") { return true; }
+        }
+        for (c in 0..this.clients.length) { if (this.clients[c].hears) { return true; } }
+        return false;
+    }
+
+    fn seePorts(borrow mut this) {
+        if (!this.wantsPorts()) {
+            this.ports = null;
+            return;
+        }
+        let now = Timer.now();
+        if (this.ports.isSome() && now < this.portsAt + PORTS_MS) { return; }
+        this.portsAt = now;
+        var roots = Vector<u32>.create();
+        var blocks = Vector<u64>.create();
+        for (r in 0..this.runners.length) {
+            if (this.runners[r].over) { continue; }
+            roots.push(this.runners[r].pty.process());
+            blocks.push(this.runners[r].block);
+        }
+        let found = programsBelow(roots[..]);
+        var open = Vector<Port>.create();
+        for (p in 0..found.length) {
+            for (r in 0..roots.length) {
+                if (roots[r] != found[p].root) { continue; }
+                for (k in 0..found[p].ports.length) {
+                    let one = Port {
+                        block: blocks[r],
+                        port: found[p].ports[k].port as u32,
+                        here: isOnlyHere(found[p].ports[k].address.view()),
+                    };
+                    if (!holdsPort(open[..], one)) { open.push(one); }
+                }
+            }
+        }
+        // What was open before anybody asked is no news.
+        let had = this.ports.take() ?? {
+            this.ports = Some(open);
+            return;
+        };
+        let none = Vector<Port>.create();
+        for (b in 0..this.state.blocks.length) {
+            let block = this.state.blocks[b].id;
+            let opened = portNumbers(open[..], block, had[..]);
+            let closed = portNumbers(had[..], block, open[..]);
+            if ((opened.asArray()!).length == 0 && (closed.asArray()!).length == 0) { continue; }
+            var one = happening("ports", block);
+            one.about.insert("ports", portNumbers(open[..], block, none[..]));
+            one.about.insert("opened", opened);
+            one.about.insert("closed", closed);
+            this.happened.push(one);
+        }
+        this.ports = Some(open);
+    }
+}

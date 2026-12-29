@@ -58,6 +58,9 @@ struct Runner {
     /// Since when it is in its folder, and whether that was noted.
     folderAt: u64;
     folderNoted: bool;
+    /// The size that was told last to those that hear what happens.
+    columnsTold: usize;
+    rowsTold: usize;
 }
 
 struct Client {
@@ -167,6 +170,9 @@ public struct Server {
     /// The state as it was when what happens was looked for last, and its revision.
     before: State?;
     compared: u64;
+    /// The ports that programs listened on when somebody wanted to know last, and when that was; null while nobody does.
+    ports: Vector<Port>?;
+    portsAt: u64;
 }
 
 enum Answer {
@@ -212,6 +218,8 @@ impl Server {
         going: Vector<Going>.create(),
         nextRun: 0,
         happened: Vector<Happening>.create(),
+        ports: null,
+        portsAt: 0,
         before: null,
         compared: 0,
     };
@@ -287,6 +295,8 @@ impl Server {
         if (now >= this.looked + LOOK_MS) {
             this.looked = now;
             this.look();
+            this.seeSizes();
+            this.seePorts();
             this.keep(false);
         }
         if (this.isToldToEnd()) {
@@ -346,7 +356,7 @@ impl Server {
             }
             if (this.clients[i].link.broken) {
                 let gone = this.clients.remove(i);
-                if (gone.commands.length > 0) { this.happened.push(happening("client-closed", 0)); }
+                if (gone.commands.length > 0) { this.happened.push(happeningOf("client-closed", gone)); }
                 if (gone.agent.length > 0) { this.leadToAgent(); }
                 var k: usize = 0;
                 while (k < this.waiters.length) {
@@ -880,6 +890,8 @@ impl Server {
             hasSpoken: false,
             folderAt: Timer.now(),
             folderNoted: false,
+            columnsTold: columns,
+            rowsTold: rows,
         });
         return true;
     }

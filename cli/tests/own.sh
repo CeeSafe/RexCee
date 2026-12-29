@@ -68,6 +68,21 @@ grep -q '^blocked' "$dir/heard"; is "so is one that is blocked" 0 $?
 b=$("$bin" ls | grep asks | grep -o 'b[0-9]*' | head -1); "$bin" report -b "$b" done >/dev/null 2>&1; "$bin" report -b "$b" blocked "the key" >/dev/null 2>&1; sleep 0.8
 has "a reaction knows what the program said" "waits: the key" "$("$bin" ls)"
 
+# What else happens: names, titles, programs, sizes, ports, and which is the active one.
+told() { i=0; while [ $i -lt 30 ]; do grep -q "$2" "$dir/heard" && break; i=$((i + 1)); sleep 0.2; done; is "$1" 0 "$(grep -q "$2" "$dir/heard"; echo $?)"; }
+"$bin" new -n names >/dev/null; "$bin" api session.rename "{\"session\": $("$bin" ls --json | tr '{' '\n' | grep '"label":"names"' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2), \"name\": \"other\"}" >/dev/null
+told "a session has another name" '^session-renamed s[0-9]* other'
+c=$("$bin" run -s other -n does --keep-open -- sh -c 'sleep 1; printf "\033]2;my title\007"; sleep 1; exec nc -l 127.0.0.1 24971')
+told "another window is the active one" '^window-active s'
+told "a program gives a title" "^title .*$c my title"; told "another program is there" "^program .*$c nc"
+told "it listens on a port" "^ports .*$c opened \[24971\]"
+nc -w 1 127.0.0.1 24971 < /dev/null >/dev/null 2>&1; told "and no longer" "^ports .*$c closed \[24971\]"
+"$bin" api block.size "{\"block\": ${c#b}, \"columns\": 91, \"rows\": 33}" >/dev/null; told "a block has another size" "^size .*$c 91x33"
+"$bin" api block.rename "{\"block\": ${c#b}, \"name\": \"mine\"}" >/dev/null; told "and another name" "^block-renamed .*$c mine"
+"$bin" split -b "$c" >/dev/null; told "another block is the active one" '^block-active s'
+told "what a program says is told whole" '^report .*blocked the key'
+"$bin" close other
+
 # What feeds itself is left out after a while, and the server goes on.
 printf 'shell = /bin/sh\non session-new\n  call session.create name: "more"\nend\n' > "$dir/config"; "$bin" config reload >/dev/null
 "$bin" new -n one >/dev/null; sleep 3; n=$(sessions); sleep 1

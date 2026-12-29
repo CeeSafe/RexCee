@@ -86,10 +86,19 @@ end
 | `working`, `blocked`, `error`, `done`, `idle` | a program says it does this |
 | `alert` | a program wants its user while they look elsewhere |
 | `notice` | a program told something: `event.title`, `event.text` |
-| `client-new`, `client-closed` | a window came or went |
+| `report` | anything in what a program says of itself: `event.state`, and if given `message`, `title`, `progress`, `app`, `kind` |
+| `title` | a program gave its terminal another title: `event.title`, `event.was` |
+| `program` | another program has the terminal: `event.program`, `event.was` |
+| `ports` | programs of a block listen on others than before: `event.opened`, `event.closed` and all of them, `event.ports` |
+| `size` | a block has another size: `event.columns`, `event.rows` |
+| `session-renamed`, `window-renamed`, `block-renamed` | `event.label`, `event.was` |
+| `window-active`, `block-active` | another window of a session, or block of a window, is the active one: `event.was` is the number of the one before |
+| `client-new`, `client-closed` | a window came or went: `event.client`, its number, and `event.called`, its name |
+| `client-shows` | a window shows another session: as above |
 
 This computer's server does it, whether a window is open or not, for its own sessions. What begins more than 30 times in 10 seconds feeds itself: it is left out until
-the configuration is read again. `rexcee events --named` prints what happens, and with `--json` all that `event` has.
+the configuration is read again. Of `title`, `program`, `report`, `size` and `ports`, which programs may change as often as they like, only those above
+that number are left out. Titles and sizes are looked at a few times a second, ports every 2 seconds, and only while something waits for them. `rexcee events --named` prints what happens, and with `--json` all that `event` has.
 
 ## Values
 

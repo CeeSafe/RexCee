@@ -246,19 +246,26 @@ impl Server {
             }
             "client.show" => {
                 // What a client's user has before them, and what that client does by name.
-                this.clients[client].session = numberAt(params, "session") ?? 0;
+                let session = numberAt(params, "session") ?? 0;
+                let another = this.clients[client].session != session;
+                this.clients[client].session = session;
                 this.clients[client].used = Timer.now();
                 if (this.clients[client].name.length == 0) {
                     this.clients[client].name = this.freeName(textAt(params, "name"));
                 }
                 if (params.get("commands") is Some(given)) {
-                    if (this.clients[client].commands.length == 0) { this.happened.push(happening("client-new", 0)); }
+                    if (this.clients[client].commands.length == 0) {
+                        this.happened.push(happeningOf("client-new", this.clients[client]));
+                    }
                     this.clients[client].commands.clear();
                     if (given.asArray() is Some(names)) {
                         for (n in 0..names.length) {
                             this.clients[client].commands.push(String.from(names[n].asStr() ?? ""));
                         }
                     }
+                }
+                if (another && session != 0 && this.clients[client].commands.length > 0) {
+                    this.happened.push(happeningOf("client-shows", this.clients[client]));
                 }
                 return done();
             }

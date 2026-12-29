@@ -72,6 +72,12 @@ impl Report {
         title: this.title.clone(), message: this.message.clone(),
     };
 
+    /// Whether the other says the same.
+    public fn same(borrow this, other: borrow Report) -> bool =>
+        this.doing == other.doing && this.percent == other.percent && this.kind.view() == other.kind.view() &&
+            this.app.view() == other.app.view() && this.title.view() == other.title.view() &&
+            this.message.view() == other.message.view();
+
     public fn toJson(borrow this) -> JsonValue {
         var out = JsonValue.object();
         out.insert("state", JsonValue.string(this.doing.word()));

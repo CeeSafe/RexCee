@@ -15,12 +15,14 @@ public struct Routine {
     public text: String;
 }
 
-public const EVENTS: usize = 19;
+public const EVENTS: usize = 30;
 
 /// What can happen, and what it is.
 public fn allEvents() -> [StringView<static>; EVENTS] => [
     "start", "session-new", "session-closed", "window-new", "window-closed", "block-new", "block-ended", "block-closed", "folder",
     "alert", "notice", "working", "blocked", "error", "done", "idle", "client-new", "client-closed", "config",
+    "title", "program", "ports", "size", "report", "session-renamed", "window-renamed", "block-renamed", "window-active", "block-active",
+    "client-shows",
 ];
 
 /// A part of the file up to its `end`.

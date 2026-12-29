@@ -147,8 +147,17 @@ impl Server {
                 one.session = now.sessions[s].id;
                 out.push(one);
             }
+            if (old.sessionAt(now.sessions[s].id) is Some(o)) {
+                sessionChanges(old.sessions[o], now.sessions[s], mut out);
+            }
             for (w in 0..now.sessions[s].windows.length) {
-                if (old.windowAt(now.sessions[s].windows[w].id).isSome()) { continue; }
+                if (old.windowAt(now.sessions[s].windows[w].id) is Some(o)) {
+                    windowChanges(
+                        old.sessions[o.session]
+                            .windows[o.window], now.sessions[s].windows[w], now.sessions[s].id, mut out,
+                    );
+                    continue;
+                }
                 var one = happening("window-new", 0);
                 one.session = now.sessions[s].id;
                 one.window = now.sessions[s].windows[w].id;
@@ -167,6 +176,7 @@ impl Server {
             if (is.report.doing != was.report.doing && is.report.doing != Doing.Nothing) {
                 out.push(happening(is.report.doing.word(), is.id));
             }
+            blockChanges(was, is, mut out);
             if (was.running && !is.running) {
                 var one = happening("block-ended", is.id);
                 one.about.insert("exit", JsonValue.fromI64(is.exit));
@@ -232,6 +242,8 @@ impl Server {
             }
             this.paces[r].count += 1;
             let line = this.rules.reactions[r].line;
+            // Of what programs do often some is left out, and the next may begin again.
+            if (this.paces[r].count > MOST_REACTIONS && isFrequent(one.name.view())) { continue; }
             if (this.paces[r].count > MOST_REACTIONS) {
                 this.paces[r].stopped = true;
                 this.complain(

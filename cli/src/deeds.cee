@@ -109,7 +109,17 @@ fn printHappenings(m: borrow Matches, server: borrow mut Caller) -> Result<i32, 
             line.append(" exit ");
             line.append(textFrom(status).view());
         }
-        for (key in ["title", "text"]) {
+        if (numberAt(what, "columns") is Some(columns)) {
+            let rows = numberAt(what, "rows") ?? 0;
+            line.append(String.format($" {columns}x{rows}").view());
+        }
+        for (key in ["opened", "closed"]) {
+            let ports = what.get(key) ?? { continue; };
+            if ((ports.asArray() ?? { continue; }).length > 0) {
+                line.append(String.format(" {} {}", key, textFrom(ports)).view());
+            }
+        }
+        for (key in ["called", "label", "program", "state", "message", "title", "text"]) {
             if (textAt(what, key).length > 0) { line.append(String.format(" {}", textAt(what, key)).view()); }
         }
         Console.writeLine(shownPlain(line.view()).view());
