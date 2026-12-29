@@ -52,10 +52,10 @@ const COLORS: usize = 7;
 const FILE: usize = 8;
 
 fn sectionOf(name: StringView) -> usize => match (name) {
-    "font" | "font-size" | "line-height" | "contrast" | "cursor" | "cursor-blink" | "cursor-by-programs" | "bold-is-bright" | "padding-x" | "padding-y" | "sidebar-text-size" | "dim-others" | "active-edge" =>
+    "font" | "font-size" | "line-height" | "contrast" | "cursor" | "cursor-blink" | "cursor-by-programs" | "bold-is-bright" | "padding-x" | "padding-y" | "sidebar-text-size" | "dim-others" | "active-edge" | "active-edge-width" | "active-edge-color" | "window-icons" =>
         0,
-    "option-key" | "copy-on-select" | "wheel-speed" | "scrollback" | "shell" | "focus-follows-mouse" => 1,
-    "sidebar" | "sidebar-width" | "wide-tabs" | "even-splits" | "focus-wraps" | "last-window" | "resume-programs" | "windows-in" | "ask-before-closing" | "key-hints" | "tray" | "look-for-updates" | "install-updates" =>
+    "option-key" | "copy-on-select" | "wheel-speed" | "scrollback" | "shell" | "ssh-agent" | "focus-follows-mouse" => 1,
+    "block-headers" | "tab-bar" | "sidebar" | "sidebar-width" | "wide-tabs" | "even-splits" | "focus-wraps" | "last-window" | "resume-programs" | "windows-in" | "ask-before-closing" | "key-hints" | "tray" | "look-for-updates" | "install-updates" =>
         2,
     "notices" | "notices-for" | "sounds-for" | "sound-volume" | "badge-for" | "activity" | "activity-order" | "activity-idle" | "links-to-window" =>
         3,
@@ -71,6 +71,12 @@ fn hintOf(name: StringView) -> StringView<static> => match (name) {
     "cursor-by-programs" => "Off keeps the cursor as it is set here, whatever a program asks for.",
     "scrollback" => "For terminals that are opened from now on.",
     "shell" => "By its whole path. Your own shell if left empty.",
+    "active-edge-color" => "Such as #7aa2f7. The theme's accent if left empty.",
+    "block-headers" => "hover shows it over the block while the pointer is at its top.",
+    "tab-bar" => "hover shows it while the pointer is at the top of the window.",
+    "recent-folders" => "The last 30 that blocks were in. They are kept with your sessions.",
+    "ssh-agent" =>
+        "The path of its socket. For what is started from now on; the system's if left empty, once RexCee starts anew.",
     "session-folder" => "Your home folder if left empty.",
     "keep-sessions" => "all keeps what the blocks have shown, too. Each has a new shell.",
     "resume-programs" =>
@@ -406,7 +412,9 @@ impl App {
                 }
             }
             SettingKind.Text => {
-                if (one.name == "font" || one.name == "shell" || one.name == "session-folder") {
+                if (one.name == "font" ||
+                    one.name == "shell" || one.name == "session-folder" || one.name == "ssh-agent" ||
+                    one.name == "active-edge-color") {
                     next = this.formText(mut ui, metrics, one.name, value.view(), "as usual", 300.0);
                 } else {
                     // Some of the four states of a program.

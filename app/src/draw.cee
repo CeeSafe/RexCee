@@ -10,6 +10,8 @@ import rex_wire;
 
 const TABS_HEIGHT: f32 = 36.0;
 const HEAD_HEIGHT: f32 = 24.0;
+/// How near the top the pointer must be for a hidden bar to show.
+const REVEAL: f32 = 4.0;
 /// How near the pointer must be to an edge to take hold of it.
 const GRIP: f32 = 4.0;
 /// What sizes a floating block.
@@ -56,8 +58,8 @@ impl App {
         if (this.fieldFocus && this.asking == Asking.Reading) { ui.setFocus(hashId("reading")); }
         if (this.fieldFocus && this.asking == Asking.Following) { ui.setFocus(hashId("following")); }
         if (this.sidebar) { this.drawSide(mut ui, metrics); }
-        ui.open(Style.column().w(Size.grow()).h(Size.grow()));
-        this.drawTabs(mut ui);
+        ui.open(Style.column().id("main").w(Size.grow()).h(Size.grow()));
+        if (this.config.hidesTabs) { this.drawHiddenTabs(mut ui); } else { this.drawTabs(mut ui, null); }
         this.drawBlocks(mut ui, metrics);
         ui.close();
         this.drawNotice(mut ui);
@@ -158,6 +160,7 @@ impl App {
                         .hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
                 );
                 this.drawNews(mut ui, window);
+                this.drawProgram(mut ui, window);
                 ui.label(this.windowTitle(window), this.sideLook(13.0, if (active) c.ink else c.quiet));
                 if (this.state.blockAt(window.focused) is Some(b)) {
                     ui.label(shortFolder(this.state.blocks[b].folder.view()), this.sideLook(11.0, c.quiet));
@@ -186,7 +189,23 @@ impl App {
         if (new) { this.newSession(); }
     }
 
-    fn drawTabs(borrow mut this, ui: borrow mut Ui) {
+    /// The bar over the blocks, while the pointer is at the top.
+    fn drawHiddenTabs(borrow mut this, ui: borrow mut Ui) {
+        let box = ui.boxOfHash(hashId("main")) ?? {
+            ui.requestFrame();
+            return;
+        };
+        let p = ui.pointer();
+        let y = p.position.y - box.y;
+        let inside = p.position.x >= box.x && p.position.x < box.x + box.w && y >= 0.0;
+        // Not in the middle of a selection.
+        let begins = inside && y < REVEAL && !p.down;
+        this.barShows = begins || (this.barShows && inside && y < TABS_HEIGHT);
+        if (this.barShows) { this.drawTabs(mut ui, Some(box.w)); }
+    }
+
+    /// `over` is the width of a bar that lies over the blocks.
+    fn drawTabs(borrow mut this, ui: borrow mut Ui, over: f32?) {
         let c = this.colors;
         var show: usize? = null;
         var close: u64 = 0;
@@ -194,7 +213,10 @@ impl App {
             Style.row().id("tabs").w(Size.grow()).h(
                 Size.fixed(TABS_HEIGHT),
             ).bg(c.side).borderB(1.0, c.edge).px(6.0).gap(4.0)
-                .alignXY(AxisAlign.Start, AxisAlign.Center).clip(),
+                .alignXY(AxisAlign.Start, AxisAlign.Center).clip().when(
+                over.isSome(),
+                (s) => s.absolute().left(0.0).top(0.0).z(40).w(Size.fixed(over ?? 0.0)),
+            ),
         );
         let wide = this.config.wideTabs && this.shownSession().isSome();
         let hidden = this.config.windowsIn == WindowsIn.Sidebar && this.sidebar;
@@ -218,6 +240,7 @@ impl App {
                         .hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
                 );
                 this.drawNews(mut ui, window);
+                this.drawProgram(mut ui, window);
                 ui.label(this.windowTitle(window), look(13.0, if (active) c.ink else c.quiet));
                 if (wide) {
                     ui.open(Style.box().w(Size.grow()));
@@ -317,7 +340,11 @@ impl App {
             }
         }
         let taken = this.asking != Asking.Nothing && this.asking != Asking.Find;
-        let headed = placed.length > 1 || zoomed != 0;
+        let headed = match (this.config.headers) {
+            Headers.Several => placed.length > 1 || zoomed != 0,
+            Headers.Always => true,
+            _ => false,
+        };
         // Only a pointer that moves takes the keys along: they may be led elsewhere under one that rests.
         let p = ui.pointer();
         let stirs = !(p.position.x == this.pointer.x && p.position.y == this.pointer.y);
@@ -335,9 +362,17 @@ impl App {
             let name = String.format($"tile-{block}");
             ui.open(
                 Style.column().id(name.view()).absolute().left(x).top(y).w(Size.fixed(w)).h(Size.fixed(h)).clip()
-                    .when(x > 0.0, (s) => s.borderL(1.0, c.edge)).when(y > 0.0, (s) => s.borderT(1.0, c.edge)),
+                    .when(x > 0.0, (s) => s.borderL(1.0, c.edge)).when(y > 0.0, (s) => s.borderT(1.0, c.edge))
+                    // Each has the room of a wide edge, or a block would change its size with the focus.
+                    .when(placed.length > 1 && this.config.activeEdge, (s) => s.p(this.config.edgeWidth - 1.0)),
             );
             if (headed) { this.drawHead(mut ui, block, block == focused, zoomed == block); }
+            let top = Area { x: room.x, y: room.y, w: room.w, h: HEAD_HEIGHT as f64 };
+            if (this.config.headers == Headers.Hover && !p.down && within(ui, box, top) && !onOne(ui, box, over[..])) {
+                ui.open(Style.column().absolute().passthrough().left(0.0).top(0.0).z(6).w(Size.fixed(w)));
+                this.drawHead(mut ui, block, block == focused, zoomed == block);
+                ui.close();
+            }
             this.drawTile(mut ui, metrics, i, block == focused);
             if (placed.length > 1) { this.drawOver(mut ui, block == focused, w, h); }
             if (!onOne(ui, box, over[..])) { this.takeDrop(mut ui, hashId(name.view()), block, w, h); }
@@ -512,7 +547,10 @@ impl App {
         let shade = this.colors.paper & 0xFFFFFF00 | saturatingTruncate<u32>(dim * 2.55);
         ui.open(
             Style.box().absolute().passthrough().left(0.0).top(0.0).w(Size.fixed(w)).h(Size.fixed(h))
-                .when(dim > 0.0, (s) => s.bg(shade)).when(edge, (s) => s.border(1.0, this.colors.accent)),
+                .when(dim > 0.0, (s) => s.bg(shade)).when(
+                edge,
+                (s) => s.border(this.config.edgeWidth, this.config.ownEdge() ?? this.colors.accent),
+            ),
         );
         ui.close();
     }

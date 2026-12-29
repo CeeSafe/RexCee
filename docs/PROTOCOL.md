@@ -40,6 +40,7 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | script.run | text (the steps, docs/CONFIGURATION.md), name, line (of the first step, for mistakes), values, args, block | at its end: said (a list), result |
 | event.watch | | from now on `{"event": "happened", "what"}` for each thing that happens |
 | agent.lend | path: the socket of an ssh agent, for blocks that start while the connection holds. They get `SSH_AUTH_SOCK=<socket>.agent`, which leads there | |
+| folder.recent | | folders: the whole paths of those that blocks stayed in lately, the last first |
 | folder.list | path, `~` for the home folder | path, windows (true there), folders, files: names without control characters |
 | file.begin | name | path of an empty file in `<socket>.files`, windows |
 | file.add | data: base64 of what follows, up to 64 MiB in all | |

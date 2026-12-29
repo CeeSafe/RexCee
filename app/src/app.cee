@@ -78,6 +78,12 @@ struct App {
     deeds: Vector<String>;
     deedsFor: u64;
     paths: Paths;
+    /// The folders used lately where the shown server is, and the request for them.
+    recents: Vector<String>;
+    recentsAsked: u64;
+    askedRecents: bool;
+    /// The bar with the tabs shows, though it hides.
+    barShows: bool;
     running: Running;
     upload: Upload?;
     /// Files that wait for the one that is on its way, and the block that files were dropped on with the drop's number.
@@ -215,6 +221,10 @@ impl App {
         deeds: Vector<String>.create(),
         deedsFor: 0,
         paths: Paths.none(),
+        recents: Vector<String>.create(),
+        recentsAsked: 0,
+        askedRecents: false,
+        barShows: false,
         running: Running.none(),
         upload: null,
         waiting: Vector<Waiting>.create(),
@@ -751,6 +761,7 @@ impl App {
         if (first || config.activity != this.config.activity) { this.activity = config.activity; }
         if (first || config.byUrgency != this.config.byUrgency) { this.byUrgency = config.byUrgency; }
         this.config = config;
+        this.config.chooseAgent();
         this.fileText = configText();
         this.keysChanged = true;
         // One that was taken out of the file.

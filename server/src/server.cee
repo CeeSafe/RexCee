@@ -55,6 +55,9 @@ struct Runner {
     resume: Resume;
     /// It wrote something.
     hasSpoken: bool;
+    /// Since when it is in its folder, and whether that was noted.
+    folderAt: u64;
+    folderNoted: bool;
 }
 
 struct Client {
@@ -149,6 +152,7 @@ public struct Server {
     stopping: bool;
     log: Log;
     keeper: Keeper;
+    recent: Recent;
     signals: ProcessSignals?;
     /// The configuration, for its commands and reactions, and how often those began.
     rules: Config;
@@ -196,6 +200,7 @@ impl Server {
         stopping: false,
         log: Log.none(),
         keeper: Keeper.none(),
+        recent: Recent.none(),
         signals: null,
         rules: Config.usual(),
         paces: Vector<Pace>.create(),
@@ -638,8 +643,11 @@ impl Server {
             }
             if (folder.length > 0 && folder.view() != this.state.blocks[at].folder.view()) {
                 this.state.blocks[at].folder = folder;
+                this.runners[i].folderAt = Timer.now();
+                this.runners[i].folderNoted = false;
                 changed = true;
             }
+            this.lookAtFolder(i);
             if (changed) { this.state.touch(); }
         }
     }
@@ -846,6 +854,8 @@ impl Server {
             marked: false,
             resume: Resume.none(),
             hasSpoken: false,
+            folderAt: Timer.now(),
+            folderNoted: false,
         });
         return true;
     }

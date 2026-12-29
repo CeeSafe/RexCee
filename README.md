@@ -204,7 +204,8 @@ themes first.
 
 The window stays connected to every computer that you showed once, or to all from the start with `connect-hosts = on`: the sidebar has a
 sign at each where something waits, and you are notified. The menu "Computer" adds and removes them, disconnects, and brings ports here or there.
-"New Window in Folder…" and "Write a Path…" list the folders of the computer that shows. "Write the Path of a File of This Computer…" sends
+"New Window in Folder…" and "Write a Path…" list the folders of the computer that shows, and "New Window in a Recent Folder…" those that its
+blocks stayed in lately; `recent-folders = off` forgets them. "Write the Path of a File of This Computer…" sends
 the file there, up to 64 MB, into a folder that only you can enter, until RexCee's server starts there the next time.
 
 Files that you drop on a terminal are written there as paths; on another computer they are sent first, in the same way. Pasting does it with a picture
@@ -212,7 +213,8 @@ from the clipboard, if there is no text in it (macOS and Windows). Links that pr
 for them on macOS and Linux, and a link from another computer asks first. `links-to-window = off` leaves that alone.
 
 `ssh-agent-for = laptop` lets programs on that computer use the keys of your ssh agent while the window is connected. It is off for all others: whoever
-rules such a computer can log in elsewhere as you in that time.
+rules such a computer can log in elsewhere as you in that time. `ssh-agent = ~/.agent/agent.sock` chooses another agent than the system's, such as a
+password manager's, for RexCee's own connections and for your terminals. Not on Windows, where ssh has its own way to choose one.
 
 ### What programs are doing
 
@@ -230,6 +232,9 @@ rexcee mute tests                               # hear nothing of that window; -
 
 `notices-for`, `sounds-for` and `badge-for` choose for which states you get a notification, a sound and a number in the Dock. "Filter Sidebar"
 finds windows by name or folder, a click on the arrow folds a session, and `windows-in` lists windows in the tabs, the sidebar or both.
+`tab-bar = hover` and `block-headers = hover` hide the bar with the tabs and the lines above blocks until the pointer is there, and
+`window-icons = on` gives each window a sign for its program. The block with the keys has an edge with `active-edge = on`, whose
+colour and width are yours to choose.
 
 ### After a restart
 

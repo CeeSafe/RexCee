@@ -91,7 +91,7 @@ impl Keeper {
 }
 
 /// Whether a program is a shell, which is what comes back anyway.
-fn isShell(name: StringView, own: StringView) -> bool {
+public fn isShell(name: StringView, own: StringView) -> bool {
     if (name.length == 0 || name == own) { return true; }
     for (one in [
         "sh",
@@ -192,6 +192,7 @@ impl Server {
         out.insert("version", JsonValue.fromU64(1));
         out.insert("state", this.state.toJson());
         out.insert("sizes", sizes);
+        if (this.recent.all.length > 0) { out.insert("folders", this.recent.toJson()); }
         let Ok(bytes) = Json.encode(out) else { return; };
         if (!this.keeper.write(STATE_FILE, bytes[..])) { this.log.write("the sessions cannot be kept"); }
         this.keeper.dropPasts(blocks[..]);
@@ -220,6 +221,7 @@ impl Server {
             let _ = File.rename(path.view(), this.keeper.fileOf("unread.json").view());
             return;
         };
+        if (value.get("folders") is Some(folders)) { this.recent.take(folders); }
         this.state = state;
         this.state.goOn();
         var blocks = Vector<u64>.create();

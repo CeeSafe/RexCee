@@ -1,0 +1,40 @@
+// A sign for the program of a window: the first letter of its name on a colour that goes with the name, so that the same program looks
+// the same everywhere. A shell has its prompt.
+
+import ceeui;
+import rex_model;
+import rex_server;
+
+/// Which of the theme's colours a program has: one of red to cyan, without black, white and grey.
+fn toneOf(name: StringView) -> usize {
+    var sum: u32 = 7;
+    for (b in name.bytes()) { sum = (sum * 31 + b as u32) % 65521; }
+    return 1 + (sum % 6) as usize;
+}
+
+/// The first letter or digit, as a capital; "" for a name without one.
+fn letterOf(name: StringView) -> String {
+    for (c in name.chars()) {
+        if (c.value < 0x30) { continue; }
+        var out = String.create();
+        out.appendChar(if (c.value >= 'a' && c.value <= 'z') c.value - 32 else c.value);
+        return out;
+    }
+    return String.create();
+}
+
+impl App {
+    fn drawProgram(borrow this, ui: borrow mut Ui, window: borrow rex_model.Tab) {
+        if (!this.config.windowIcons) { return; }
+        let c = this.colors;
+        let b = this.state.blockAt(window.focused) ?? { return; };
+        let name = this.state.blocks[b].title.view();
+        let shell = isShell(name, "");
+        let letter = if (shell) String.from("›") else letterOf(name);
+        ui.open(Style.box().w(Size.fixed(16.0)).h(Size.fixed(16.0)).center().rounded(Radius.Sm).bg(
+            if (shell) c.edge else c.numbered[toneOf(name)],
+        ));
+        ui.label(letter.view(), look(10.0, if (shell) c.quiet else c.paper).bold());
+        ui.close();
+    }
+}

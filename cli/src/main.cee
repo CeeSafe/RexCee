@@ -789,7 +789,9 @@ fn installUpdate(from: StringView) -> Result<i32, String> {
 
 fn callerFor(m: borrow Matches, starts: bool) -> Result<Caller, String> {
     let name = m.value("host") ?? { return Caller.open(starts); };
-    let host = hostNamed(Config.load(), name)?;
+    let config = Config.load();
+    config.chooseAgent();
+    let host = hostNamed(config, name)?;
     // The block that this runs in is one of this computer.
     let _ = Environment.removeVariable("REXCEE_BLOCK");
     return Caller.openAway(host);

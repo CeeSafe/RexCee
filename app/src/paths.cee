@@ -86,6 +86,8 @@ impl App {
     fn openPaths(borrow mut this, asking: Asking) {
         this.openField(asking);
         this.paths = Paths.none();
+        this.recents.clear();
+        this.askedRecents = false;
         if (asking == Asking.File) {
             this.fillField("~/");
             return;
@@ -95,6 +97,65 @@ impl App {
         let end: StringView = if (folder.view().contains("\\")) "\\" else "/";
         let whole = if (folder.view().endsWith(end)) folder else String.format($"{folder}{end}");
         this.fillField(whole.view());
+    }
+
+    /// The folder field with nothing in it, which lists the folders used lately.
+    fn openRecents(borrow mut this) {
+        this.openField(Asking.Folder);
+        this.paths = Paths.none();
+        this.recents.clear();
+        this.askedRecents = true;
+        this.recentsAsked = this.line.ask("folder.recent", JsonValue.object());
+    }
+
+    /// The folders used lately, while no path is typed.
+    fn listRecents(borrow mut this, ui: borrow mut Ui, entered: bool) {
+        let c = this.colors;
+        let text = String.from(this.fieldText());
+        var found = Vector<String>.create();
+        for (i in 0..this.recents.length) {
+            if (text.length == 0 || placesOf(this.recents[i].view(), text.view()).length > 0) {
+                found.push(this.recents[i].clone());
+            }
+        }
+        if (found.length == 0) {
+            ui.label(if (this.recentsAsked != 0) "…" else "No folder that was used lately", look(13.0, c.quiet));
+        } else {
+            this.chosen = this.chosen.min(found.length - 1);
+            if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found.length; }
+            if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found.length - 1) % found.length; }
+        }
+        var clicked: usize? = null;
+        let from = if (this.chosen >= MOST_PATHS) this.chosen + 1 - MOST_PATHS else 0;
+        for (own in from..found.length.min(from + MOST_PATHS)) {
+            let row = String.format($"recent-{own}");
+            if (choiceRow(mut ui, c, row.view(), found[own].view(), "", own == this.chosen)) { clicked = Some(own); }
+        }
+        ui.label("Return makes a window in it. Tab goes on from there.", look(12.0, c.quiet));
+        let at = clicked ?? this.chosen;
+        if (at >= found.length) { return; }
+        if (ui.keyPressed(Key.Tab)) {
+            let folder = found[at].view();
+            let end: StringView = if (folder.contains("\\")) "\\" else "/";
+            this.fillField(if (folder.endsWith(end)) folder else String.format($"{folder}{end}").view());
+            this.fieldFocus = true;
+            ui.requestFrame();
+            return;
+        }
+        if (!entered && clicked.isNull()) { return; }
+        ui.requestFrame();
+        this.closeField();
+        this.openFolder(found[at].view());
+    }
+
+    fn openFolder(borrow mut this, path: StringView) {
+        if (this.shownSession().isNull()) {
+            this.say("Make a session first");
+            return;
+        }
+        var params = sessionParams(this.session);
+        params.insert("folder", JsonValue.string(path));
+        this.line.ask("window.create", params);
     }
 
     /// Has the folder listed that is typed now.
@@ -128,6 +189,17 @@ impl App {
     /// An answer for the list or for a file that is sent. False when it is for neither.
     fn takePaths(borrow mut this, message: borrow JsonValue) -> bool {
         let id = numberAt(message, "id") ?? { return false; };
+        if (id != 0 && id == this.recentsAsked) {
+            this.recentsAsked = 0;
+            let list = ((message.get("result") ?? { return false; }).get("folders") ?? { return true; }).asArray() ?? {
+                return true;
+            };
+            for (i in 0..list.length) {
+                let folder = list[i].asStr() ?? { continue; };
+                if (!hasControls(folder)) { this.recents.push(String.from(folder)); }
+            }
+            return true;
+        }
         let why = textAt(message, "error");
         if (id != 0 && id == this.paths.asked) {
             this.paths.asked = 0;
@@ -302,6 +374,14 @@ impl App {
     }
 
     fn listPaths(borrow mut this, ui: borrow mut Ui, entered: bool) {
+        if (this.asking == Asking.Folder && lastPart(this.fieldText()) == 0 && !this.fieldText().startsWith("~")) {
+            if (this.recents.length == 0 && this.recentsAsked == 0 && !this.askedRecents) {
+                this.askedRecents = true;
+                this.recentsAsked = this.line.ask("folder.recent", JsonValue.object());
+            }
+            this.listRecents(mut ui, entered);
+            return;
+        }
         this.askPaths();
         let c = this.colors;
         let text = String.from(this.fieldText());
@@ -373,9 +453,7 @@ impl App {
         this.closeField();
         match (asking) {
             Asking.Folder => {
-                var params = sessionParams(this.session);
-                params.insert("folder", JsonValue.string(path.view()));
-                this.line.ask("window.create", params);
+                this.openFolder(path.view());
             }
             Asking.File => { this.beginFile(path.view()); }
             _ => { this.writePath(block, path.view(), windows); }

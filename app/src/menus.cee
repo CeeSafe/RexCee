@@ -4,8 +4,8 @@ import ceeui;
 import rex_config;
 
 /// A line of `appMenu`: a menu's title when it begins with a capital, else a command's name; "" parts the items.
-const MENU: [StringView<static>; 137] = [
-    "Session", "session-new", "window-new", "folder-go", "app-window-new", "quick", "", "session-rename", "window-rename", "", "window-left", "window-right",
+const MENU: [StringView<static>; 138] = [
+    "Session", "session-new", "window-new", "folder-go", "folder-recent", "app-window-new", "quick", "", "session-rename", "window-rename", "", "window-left", "window-right",
     "window-to-before", "window-to-next", "session-up", "session-down", "", "session-fold", "sessions-fold", "window-mute", "", "session-out", "window-out", "", "undo-close", "windows-others", "window-close",
     "session-close", "app-window-close",
     "Block", "split-right", "split-down", "split-left", "split-up", "split-fit", "float-new", "", "block-zoom", "block-float", "float-lower", "float-away", "floats-away",

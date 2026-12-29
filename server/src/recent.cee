@@ -1,0 +1,76 @@
+// The folders that blocks were in lately, the last first. They are kept with the sessions, and forgotten with them.
+
+import json;
+
+const MOST_RECENT: usize = 30;
+/// How long a block must stay in a folder for that to count: on the way to one a user passes through others.
+const STAY_MS: u64 = 3000;
+
+struct Recent {
+    all: Vector<String>;
+    /// Whether the user wants them noted.
+    notes: bool;
+}
+
+impl Recent {
+    fn none() -> Recent => Recent { all: Vector<String>.create(), notes: true };
+
+    /// Whether the list is another now.
+    fn note(borrow mut this, folder: StringView) -> bool {
+        if (!this.notes || folder.length == 0) { return false; }
+        for (b in folder.bytes()) { if (b < 0x20 || b == 0x7F) { return false; } }
+        if (this.all.length > 0 && this.all[0].view() == folder) { return false; }
+        for (i in 0..this.all.length) {
+            if (this.all[i].view() == folder) {
+                let _ = this.all.remove(i);
+                break;
+            }
+        }
+        this.all.insert(0, String.from(folder));
+        if (this.all.length > MOST_RECENT) { let _ = this.all.pop(); }
+        return true;
+    }
+
+    fn toJson(borrow this) -> JsonValue {
+        var out = JsonValue.array();
+        for (one in this.all[..]) { out.push(JsonValue.string(one.view())); }
+        return out;
+    }
+
+    fn take(borrow mut this, value: borrow JsonValue) {
+        let list = value.asArray() ?? { return; };
+        // The last first: each is put before those that came.
+        for (i in 0..list.length.min(MOST_RECENT)) {
+            this.note(list[list.length.min(MOST_RECENT) - 1 - i].asStr() ?? { continue; });
+        }
+    }
+
+    /// Those that are there still.
+    fn there(borrow this) -> JsonValue {
+        var out = JsonValue.array();
+        for (one in this.all[..]) {
+            if ((File.kind(one.view()).ok() ?? null) == Some(PathKind.Directory)) {
+                out.push(JsonValue.string(one.view()));
+            }
+        }
+        return out;
+    }
+}
+
+impl Server {
+    fn setRecent(borrow mut this, notes: bool) {
+        this.recent.notes = notes;
+        if (notes || this.recent.all.length == 0) { return; }
+        this.recent.all.clear();
+        this.state.touch();
+    }
+
+    /// Notes the folder that a block stays in.
+    fn lookAtFolder(borrow mut this, i: usize) {
+        if (this.runners[i].folderNoted || Timer.now() < this.runners[i].folderAt + STAY_MS) { return; }
+        this.runners[i].folderNoted = true;
+        let at = this.state.blockAt(this.runners[i].block) ?? { return; };
+        let folder = this.state.blocks[at].folder.clone();
+        if (folder.view() != homeOf().view() && this.recent.note(folder.view())) { this.state.touch(); }
+    }
+}

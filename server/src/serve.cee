@@ -40,6 +40,8 @@ public fn serve() -> Result<void, ServeError> {
     server.keeper.folder = keptFolder(path.view());
     let config = Config.load();
     server.keeper.resumes = config.resumes;
+    server.recent.notes = config.recentFolders;
+    config.chooseAgent();
     server.setKeeping(config.keeps);
     server.takeRules(config);
     dropFiles(path.view());

@@ -88,6 +88,8 @@ impl Server {
                 this.shell = config.shell.clone();
                 this.past = config.scrollback;
                 this.keeper.resumes = config.resumes;
+                this.setRecent(config.recentFolders);
+                config.chooseAgent();
                 if (config.keeps != this.keeper.keeps) { this.setKeeping(config.keeps); }
                 this.takeRules(config);
                 this.happened.push(happening("config", 0));
@@ -123,6 +125,11 @@ impl Server {
                 this.clients[client].agent = String.from(path);
                 this.leadToAgent();
                 return done();
+            }
+            "folder.recent" => {
+                var out = JsonValue.object();
+                out.insert("folders", this.recent.there());
+                return Answer.Now(out);
             }
             "folder.list" => {
                 let folder = wholePath(textAt(params, "path"));

@@ -85,6 +85,17 @@ public struct Config {
     /// How much blocks without the keys are dimmed, in percent.
     public dimOthers: f32;
     public activeEdge: bool;
+    /// How wide that edge is, and its colour as the file has it; the accent's if empty.
+    public edgeWidth: f32;
+    public edgeColor: String;
+    public headers: Headers;
+    /// The bar with the tabs shows only while the pointer is at the top.
+    public hidesTabs: bool;
+    public windowIcons: bool;
+    /// The server notes the folders that blocks were in.
+    public recentFolders: bool;
+    /// The socket of the ssh agent to use in place of the system's.
+    public sshAgent: String;
     public followsMouse: bool;
     public copiesSelected: bool;
     /// On a Mac, Option with a letter is Alt for the programs, and writes no sign of its own.
@@ -166,6 +177,13 @@ impl Config {
         themes: Vector<OwnTheme>.create(),
         dimOthers: 0.0,
         activeEdge: false,
+        edgeWidth: 1.0,
+        edgeColor: String.create(),
+        headers: Headers.Several,
+        hidesTabs: false,
+        windowIcons: false,
+        recentFolders: true,
+        sshAgent: String.create(),
         followsMouse: false,
         copiesSelected: false,
         optionIsAlt: false,
@@ -671,6 +689,13 @@ public fn sample() -> String {
         # How much blocks without the keys are dimmed, in percent, and whether the one with them has an edge.
         # dim-others = 0
         # active-edge = off
+        # active-edge-width = 1
+        # active-edge-color = #7aa2f7
+        # The line above a block with its program and folder: where there are several, always, never, or on hover: over the block while
+        # the pointer is at its top.
+        # block-headers = several
+        # tab-bar = always
+        # window-icons = off
         # focus-follows-mouse = off
         # copy-on-select = off
         # What Option does with a letter on a Mac: text writes its sign, alt gives the program Alt.
@@ -687,6 +712,10 @@ public fn sample() -> String {
         # resume-programs = ask
         # Where new sessions begin; the home folder if left out.
         # session-folder =
+        # The server notes the last 30 folders that blocks were in, for "New Window in a Recent Folder".
+        # recent-folders = on
+        # The socket of the ssh agent to use, such as a password manager's, in place of the system's.
+        # ssh-agent = ~/.agent/agent.sock
         # sidebar = on
         # Whether what programs tell may become a notification while the window is in the background.
         # notices = on

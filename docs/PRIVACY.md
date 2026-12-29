@@ -16,6 +16,8 @@ for updates by itself unless you have it do so.
 - **Commands that bring programs back**, if a program or you gave one with `rexcee resume`. They are kept in that folder too, unless
   `keep-sessions = nothing`.
 - **Names of sessions, programs and folders**, to show them in the window. They are kept in the same way.
+- **The last 30 folders that your terminals stayed in**, to open a window there again. They are kept in the same way, and forgotten with
+  `recent-folders = off`.
 - **Your configuration**, if you make one: a text file in your own folder, with the addresses of other computers if you add any.
 - **Keys of devices**, if you use `rexcee pair`: the public key goes into the file that your computer's ssh reads. You see it before.
 

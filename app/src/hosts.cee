@@ -86,6 +86,7 @@ impl App {
                     this.openField(if (name == "host-forward") Asking.Ports else Asking.PortsBack);
                 }
             }
+            "folder-recent" => { this.openRecents(); }
             "folder-go" => { this.openPaths(Asking.Folder); }
             "path-insert" => { this.openPaths(Asking.Path); }
             "file-insert" => { this.openPaths(Asking.File); }
