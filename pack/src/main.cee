@@ -92,6 +92,7 @@ fn infoFor(version: StringView) -> String => String.format(
           <key>NSMenuItem</key><dict><key>default</key><string>New RexCee Window Here</string></dict>
           <key>NSMessage</key><string>openFolder</string>
           <key>NSPortName</key><string>RexCee</string>
+          <key>NSRequiredContext</key><dict/>
           <key>NSSendFileTypes</key><array><string>public.folder</string></array>
         </dict>
       </array>
