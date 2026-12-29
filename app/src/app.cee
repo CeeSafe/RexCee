@@ -62,6 +62,10 @@ enum Asking {
     Sure,
     /// What a program asks.
     Question,
+    /// What is to be done with a block, a window or a session.
+    Menu,
+    /// A longer text, which goes to a block once it is written.
+    Writing,
 }
 
 struct App {
@@ -210,6 +214,10 @@ struct App {
     /// Where the pointer was, and the block that it gave the keys, until the state has it so.
     pointer: Vec2;
     pointed: u64;
+    menu: Menu;
+    writing: Writing;
+    /// The window or session whose name is asked for, or 0 for the one that shows.
+    naming: u64;
 }
 
 fn blockParams(block: u64) -> JsonValue {
@@ -326,6 +334,9 @@ impl App {
         fileDue: 0,
         pointer: Vec2 { x: 0.0, y: 0.0 },
         pointed: 0,
+        menu: Menu.none(),
+        writing: Writing.none(),
+        naming: 0,
     };
 
     fn say(borrow mut this, what: StringView) {
@@ -598,6 +609,7 @@ impl App {
         this.inDoubt = Doubt.Nothing;
         // What was asked before and left without an answer.
         this.closing = null;
+        this.naming = 0;
         if (asking != Asking.Reading) { this.endReading(); }
         this.asking = asking;
         this.fieldLength = 0;
@@ -625,13 +637,14 @@ impl App {
         let at = this.shownWindow();
         match (this.asking) {
             Asking.SessionName => {
-                var params = sessionParams(this.session);
+                var params = sessionParams(if (this.naming != 0) this.naming else this.session);
                 params.insert("name", name);
                 this.line.ask("session.rename", params);
             }
             Asking.WindowName => {
                 if (at is Some(spot)) {
-                    var params = windowParams(this.state.sessions[spot.session].windows[spot.window].id);
+                    let shown = this.state.sessions[spot.session].windows[spot.window].id;
+                    var params = windowParams(if (this.naming != 0) this.naming else shown);
                     params.insert("name", name);
                     this.line.ask("window.rename", params);
                 }
@@ -692,6 +705,7 @@ impl App {
                 if (this.asking == Asking.Command) { this.closeField(); } else { this.openField(Asking.Command); }
             }
             "themes" => { if (this.asking == Asking.Theme) { this.closeField(); } else { this.openThemes(); } }
+            "write" => { if (this.asking == Asking.Writing) { this.closeField(); } else { this.openWriting(); } }
             "settings" => {
                 if (this.asking == Asking.Form) { this.closeField(); } else { this.openForm(); }
             }
@@ -808,6 +822,10 @@ impl App {
             if (!ui.action(one.name)) { continue; }
             // Another command ends keys that follow one another, but no mode.
             if (this.asking == Asking.Following && !isMode(this.after.view())) { this.closeField(); }
+            // A menu goes with its command chosen or not; what is written stays for the next time.
+            if (this.asking == Asking.Menu || (this.asking == Asking.Writing && one.name != "write")) {
+                this.closeField();
+            }
             this.perform(one.name);
         }
         this.takeFirst(ui);
@@ -919,6 +937,7 @@ impl WindowApp for App {
         this.renew(mut ui);
         this.trail.note(this.focusedBlock());
         this.keys(mut ui);
+        this.actOnBlock(mut ui);
         this.tellShown(ui);
         this.openQuestion(mut ui);
         this.tellNews(ui);

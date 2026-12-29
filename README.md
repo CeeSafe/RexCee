@@ -255,6 +255,15 @@ sign at each where something waits, and you are notified. The menu "Computer" ad
 blocks stayed in lately; `recent-folders = off` forgets them. "Write the Path of a File of This Computer…" sends
 the file there, up to 64 MB, into a folder that only you can enter, until RexCee's server starts there the next time.
 
+"Write a Longer Text…" (Command-Shift-E, elsewhere Ctrl-Shift-M) opens a field over the terminal where you write several lines before
+the program gets any. Return sends them with a Return behind them, Shift-Return makes a new line, and Escape keeps the text for this block
+until you come back. Files that you drop there and pictures that you paste go into the text as paths. `write-sends = command-return` has
+Return make lines, and Command-Return (elsewhere Ctrl-Return) send.
+
+A secondary click on a terminal or its head, on a window's tab or on a session or window in the sidebar shows what can be done with it: a window
+that does not show can be read, muted, renamed, moved and closed there without going to it. When a program in the terminal takes the
+mouse, the click there is the program's; the block's head and the sidebar still show their menus.
+
 Files that you drop on a terminal are written there as paths; on another computer they are sent first, in the same way. Pasting does it with a picture
 from the clipboard, if there is no text in it (macOS and Windows). Links that programs open, such as a login page, open where the window is: `BROWSER` is set
 for them on macOS and Linux, and a link from another computer asks first. `links-to-window = off` leaves that alone.
@@ -356,7 +365,7 @@ opens each page; everywhere the list of commands does ("Settings: Terminal"). Th
 - Keys: choose a command, then its keys. Keys that do something else are taken over only when you press once more.
 - Fonts: the installed ones for code are in a list, as far as their files' names tell; any other goes in by its name or file.
 - Notifications: for each state of a program, whether it notifies, sounds, and on a Mac counts in the Dock.
-- Before several lines are pasted into a program that would run each at once, RexCee asks. `ask-before-paste = never` has it as before.
+- Before several lines are pasted into a program that would run each at once, RexCee asks, and lets you change them first. `ask-before-paste = never` has it as before.
 - A text counts at Return, or when you leave the field. Escape leaves it as it was.
 
 All of it is in one text file, of which "The File" shows the place and what is wrong in it. The form changes only the lines that it has to: your

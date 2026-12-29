@@ -54,8 +54,8 @@ A fifth comparison, after 1.5.1, read the pages on custom UI, program resume and
 | Phase | What comes | State |
 |---|---|---|
 | 41 | **Questions.** A script or a command of the configuration asks its user something in the window, a text or one or several of a list, and goes on with the answer | done: `rexcee ask` and `client.ask`. Not: pictures beside the items |
-| 42 | **Menus of windows and blocks** by a secondary click: read or unread, mute, order, join another window, rename, close. A long text written in peace and then sent to the block | next |
-| 43 | **What a session remembers and shows.** Muted windows and folded sessions after a restart, checked and filled where they are missing; closing a session goes to the one used last; going to a session shows the window that waits for its user | |
+| 42 | **Menus of windows and blocks** by a secondary click: read or unread, mute, order, join another window, rename, close. A long text written in peace and then sent to the block | done: also for sessions, for links and on a block's head; the `write` command, with files, pictures and a text that stays for each block. Not: menus of computers |
+| 43 | **What a session remembers and shows.** Muted windows and folded sessions after a restart, checked and filled where they are missing; closing a session goes to the one used last; going to a session shows the window that waits for its user | next |
 | 44 | **Programs that say how they start again** (the Program Resume Protocol, OSC 7577), with the user's consent, beside `rexcee resume` | |
 | 45 | **Coding agents.** `rexcee guide` put where each agent looks for it, kept up to date and taken away again | |
 | 46 | **Keys in the settings.** Pressed instead of written, grouped, and searched by what they are | |

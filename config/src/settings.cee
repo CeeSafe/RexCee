@@ -145,7 +145,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 88;
+public const SETTINGS: usize = 89;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -194,6 +194,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("window-icons", "Signs of Programs Beside Windows", SettingKind.Switch),
     setting("focus-follows-mouse", "Keys Go Where the Pointer Is", SettingKind.Switch),
     setting("copy-on-select", "Copy What Is Selected at Once", SettingKind.Switch),
+    setting("write-sends", "Longer Text Is Sent with", SettingKind.Choice("return command-return")),
     setting("option-key", "Option Key on a Mac", SettingKind.Choice("text alt")),
     setting("wheel-speed", "Speed of the Wheel", SettingKind.Number(0.25, 10.0, 0.25)),
     setting("scrollback", "Rows Kept of the Past", SettingKind.Number(100.0, 100000.0, 1000.0)),
@@ -309,6 +310,7 @@ impl Config {
         "terminal-type" => this.terminalType.clone(),
         "focus-follows-mouse" => wordOf(this.followsMouse),
         "copy-on-select" => wordOf(this.copiesSelected),
+        "write-sends" => String.from(if (this.returnSends) "return" else "command-return"),
         "option-key" => String.from(if (this.optionIsAlt) "alt" else "text"),
         "wheel-speed" => numberText(this.wheelSpeed as f64),
         "scrollback" => numberText(round<f64>(this.scrollback)),
@@ -492,6 +494,7 @@ impl Config {
             "ssh-agent" => { this.sshAgent = String.from(value); }
             "focus-follows-mouse" => { this.followsMouse = on; }
             "copy-on-select" => { this.copiesSelected = on; }
+            "write-sends" => { this.returnSends = value == "return"; }
             "option-key" => { this.optionIsAlt = value == "alt"; }
             "wheel-speed" => { this.wheelSpeed = round<f32>(number); }
             "scrollback" => { this.scrollback = truncate<usize>(number); }

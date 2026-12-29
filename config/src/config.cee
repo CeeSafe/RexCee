@@ -104,6 +104,8 @@ public struct Config {
     public copiesSelected: bool;
     /// On a Mac, Option with a letter is Alt for the programs, and writes no sign of its own.
     public optionIsAlt: bool;
+    /// Return alone sends a longer text that was written, and with Shift makes a new line.
+    public returnSends: bool;
     public wheelSpeed: f32;
     /// How many rows of its past a terminal keeps.
     public scrollback: usize;
@@ -237,6 +239,7 @@ impl Config {
         followsMouse: false,
         copiesSelected: false,
         optionIsAlt: false,
+        returnSends: true,
         wheelSpeed: 1.0,
         scrollback: 10000,
         asksToClose: Asks.Busy,
@@ -806,6 +809,8 @@ public fn sample() -> String {
         # copy-on-select = off
         # What Option does with a letter on a Mac: text writes its sign, alt gives the program Alt.
         # option-key = text
+        # What sends a longer text that was written: return, or command-return (Control-Return but on a Mac).
+        # write-sends = return
         # wheel-speed = 1
         # How many rows of its past a new terminal keeps.
         # scrollback = 10000

@@ -287,6 +287,11 @@ impl App {
             return;
         };
         let typed = String.format($"{word} ");
+        // What is being written gets it.
+        if (this.writesTo(block)) {
+            this.writing.insertWord(typed.view());
+            return;
+        }
         var out = Vector<u8>.create();
         // As a paste for programs that tell one from keys: a path has letters that may be commands there.
         if (this.tileOf(block) is Some(i)) {
@@ -304,7 +309,7 @@ impl App {
 
     /// The part of a block's frame that takes files from the system: it is marked while some are over it.
     fn takeDrop(borrow mut this, ui: borrow mut Ui, tile: u32, block: u64, w: f32, h: f32) {
-        if (this.asking != Asking.Nothing) { return; }
+        if (this.asking != Asking.Nothing && !this.writesTo(block)) { return; }
         match (ui.dropTarget(tile, DRAG_FILES)) {
             DropState.Away => {}
             DropState.Over(_) => {

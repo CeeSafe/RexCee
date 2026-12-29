@@ -206,7 +206,10 @@ fn answersTo(doubt: borrow Doubt) -> Vector<StringView<static>> {
     var out = Vector<StringView<static>>.create();
     match (doubt) {
         Doubt.Reads(_) => { out.push("Let It Read Once"); }
-        Doubt.Pastes => { out.push("Paste It"); }
+        Doubt.Pastes => {
+            out.push("Paste It");
+            out.push("Change It First");
+        }
         Doubt.Away => { out.push("Open It Here"); }
         Doubt.Program => {
             out.push("Open It");
@@ -232,18 +235,21 @@ impl App {
             this.tiles[i].view.tellDeed(from, to, "", faint);
         }
         if (!this.tiles[i].view.pressedLink()) { return; }
-        match (replace(mut this.aim, Aim.Nothing)) {
-            Aim.Address(address) => {
-                this.openLink(address.view());
-                this.aim = Aim.Address(address);
-            }
+        let aim = replace(mut this.aim, Aim.Nothing);
+        this.openAim(aim);
+        this.aim = aim;
+    }
+
+    /// Opens what a place in a terminal leads to, as the user wants it.
+    fn openAim(borrow mut this, aim: borrow Aim) {
+        match (aim) {
+            Aim.Address(address) => { this.openLink(address.view()); }
             Aim.Path(path) => {
                 if (mayRun(path.view()) && File.kind(path.view()).ok() != Some(Some(PathKind.Directory))) {
                     this.doubt(path.view(), Doubt.Runs);
                 } else if (!openOutside(path.view())) {
                     this.say("It cannot be opened");
                 }
-                this.aim = Aim.Path(path);
             }
             Aim.Nothing => {}
         }
@@ -311,6 +317,10 @@ impl App {
         if (answer + 1 == answersTo(doubt).length) { return; }
         if (doubt == Doubt.Pastes) {
             if (paste is Some(kept)) {
+                if (answer == 1) {
+                    this.writeFrom(kept);
+                    return;
+                }
                 if (this.tileOf(kept.block) is Some(i)) { this.tiles[i].view.agreed = Some(kept.bytes); }
             }
             return;

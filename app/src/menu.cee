@@ -1,0 +1,372 @@
+// The menus of a block, a window and a session, by a secondary click on them, or on a Mac by a click with Control.
+
+import ceeui;
+import json;
+import rex_config;
+import rex_model;
+
+/// What a menu is of.
+@derive(Equal)
+enum MenuOf {
+    Nothing,
+    Block,
+    Window,
+    Session,
+    /// The sessions that a window could go to.
+    Sessions,
+}
+
+struct Menu {
+    kind: MenuOf;
+    id: u64;
+    at: Vec2;
+    /// The item that the arrows chose.
+    chosen: usize?;
+    /// The link that the pointer was on.
+    link: Aim;
+    /// What was chosen for a block that has yet to get the keys, and until when that is waited for.
+    act: String;
+    actOn: u64;
+    actUntil: u64;
+}
+
+impl Menu {
+    fn none() -> Menu => Menu {
+        kind: MenuOf.Nothing,
+        id: 0,
+        at: Vec2 { x: 0.0, y: 0.0 },
+        chosen: null,
+        link: Aim.Nothing,
+        act: String.create(),
+        actOn: 0,
+        actUntil: 0,
+    };
+}
+
+/// One line of a menu; without a name it parts the others.
+struct MenuLine {
+    name: String;
+    title: String;
+    /// A command's key.
+    keys: String;
+    /// It ends something.
+    ends: bool;
+}
+
+const MENU_ROW: f32 = 26.0;
+const MOST_MENU_SESSIONS: usize = 16;
+const ACT_MS: u64 = 3000;
+const MENU_CARD: StringView<static> = "context-menu";
+
+/// Whether the user wants a menu of this element.
+fn wantsMenu(ui: borrow Ui, h: u32) -> bool =>
+    ui.secondaryPressedOn(h) || (ui.usesCommand() && ui.keyDown(Key.LeftControl) && ui.pressedOn(h));
+
+fn addLine(lines: borrow mut Vector<MenuLine>, name: StringView, title: StringView) {
+    lines.push(MenuLine {
+        name: String.from(name), title: String.from(title), keys: String.create(), ends: name.endsWith("close"),
+    });
+}
+
+fn addGap(lines: borrow mut Vector<MenuLine>) { addLine(mut lines, "", ""); }
+
+impl App {
+    fn openMenu(borrow mut this, ui: borrow mut Ui, kind: MenuOf, id: u64) {
+        if (this.asking != Asking.Nothing && this.asking != Asking.Menu) { return; }
+        this.openField(Asking.Menu);
+        this.menu.kind = kind;
+        this.menu.id = id;
+        this.menu.at = ui.pointer().position;
+        this.menu.chosen = null;
+        this.menu.link = Aim.Nothing;
+        ui.requestFrame();
+    }
+
+    /// The menu of a block, which gets the keys.
+    fn openBlockMenu(borrow mut this, ui: borrow mut Ui, block: u64, inside: bool) {
+        this.openMenu(mut ui, MenuOf.Block, block);
+        if (this.asking != Asking.Menu) { return; }
+        if (block != this.focusedBlock()) { this.line.ask("block.focus", blockParams(block)); }
+        if (!inside) { return; }
+        this.menu.link = match (borrow this.aim) {
+            Aim.Address(address) => Aim.Address(address.clone()),
+            Aim.Path(path) => Aim.Path(path.clone()),
+            Aim.Nothing => Aim.Nothing,
+        };
+    }
+
+    /// Adds commands by their names, with the titles and keys that they have; an empty name parts them.
+    fn addCommands(borrow this, ui: borrow Ui, lines: borrow mut Vector<MenuLine>, names: Slice<StringView>) {
+        for (name in names) {
+            addLine(mut lines, name, if (name.length > 0) titleOf(name) else "");
+            if (name.length > 0) { lines[lines.length - 1].keys = this.config.keyFor(name, ui.usesCommand()); }
+        }
+    }
+
+    fn menuLines(borrow this, ui: borrow Ui) -> Vector<MenuLine> {
+        var lines = Vector<MenuLine>.create();
+        let id = this.menu.id;
+        match (this.menu.kind) {
+            MenuOf.Block => {
+                let b = this.state.blockAt(id) ?? { return lines; };
+                if (this.menu.link != Aim.Nothing) {
+                    addLine(mut lines, "link-open", "Open Link");
+                    addLine(mut lines, "link-copy", "Copy Link");
+                    addGap(mut lines);
+                }
+                if (this.tileOf(id) is Some(i)) {
+                    if (this.tiles[i].view.selects()) { this.addCommands(ui, mut lines, ["copy"][..]); }
+                }
+                this.addCommands(ui, mut lines, ["paste", "select-all", "write", "find", ""][..]);
+                this.addCommands(ui, mut lines, ["split-right", "split-down", "block-zoom", "block-float", ""][..]);
+                this.addCommands(ui, mut lines, ["block-to", "block-apart", "block-aside", ""][..]);
+                if (this.state.blocks[b].unread) {
+                    addLine(mut lines, "block-read", "Mark Block as Read");
+                } else {
+                    this.addCommands(ui, mut lines, ["block-unread"][..]);
+                }
+                this.addCommands(ui, mut lines, ["block-rename", "block-folder", "block-clear", "", "block-close"][..]);
+            }
+            MenuOf.Window => {
+                let at = this.state.windowAt(id) ?? { return lines; };
+                let session = borrow this.state.sessions[at.session];
+                let window = borrow session.windows[at.window];
+                addLine(mut lines, "read", if (this.isUnread(window)) "Mark as Read" else "Mark as Unread");
+                addLine(mut lines, "mute", if (window.muted) "Hear It Again" else "Mute");
+                addLine(mut lines, "name", "Rename…");
+                addGap(mut lines);
+                if (at.window > 0) { addLine(mut lines, "before", "Move One Place Back"); }
+                if (at.window + 1 < session.windows.length) { addLine(mut lines, "after", "Move One Place On"); }
+                if (this.shownWindow() is Some(shown)) {
+                    if (this.state.sessions[shown.session].windows[shown.window].id != id) {
+                        addLine(mut lines, "join", "Move Its Blocks into the Window That Shows");
+                    }
+                }
+                if (this.state.sessions.length > 1) { addLine(mut lines, "sessions", "Move to Session…"); }
+                if (session.windows.length > 1) { addLine(mut lines, "own", "Move to a Session of Its Own"); }
+                addGap(mut lines);
+                if (session.windows.length > 1) { addLine(mut lines, "others-close", "Close Other Windows"); }
+                addLine(mut lines, "close", "Close Window");
+            }
+            MenuOf.Session => {
+                let s = this.state.sessionAt(id) ?? { return lines; };
+                addLine(mut lines, "new", "New Window");
+                addLine(mut lines, "name", "Rename…");
+                addLine(mut lines, "fold", if (this.state.sessions[s].folded) "Unfold" else "Fold");
+                addGap(mut lines);
+                if (s > 0) { addLine(mut lines, "before", "Move Up"); }
+                if (s + 1 < this.state.sessions.length) { addLine(mut lines, "after", "Move Down"); }
+                addLine(mut lines, "beside", "Show in Another RexCee Window");
+                if (this.host.length == 0) { addLine(mut lines, "address", "Copy Address"); }
+                addGap(mut lines);
+                addLine(mut lines, "close", "Close Session");
+            }
+            MenuOf.Sessions => {
+                let at = this.state.windowAt(id) ?? { return lines; };
+                for (s in 0..this.state.sessions.length) {
+                    if (s == at.session || lines.length >= MOST_MENU_SESSIONS) { continue; }
+                    let number = this.state.sessions[s].id;
+                    addLine(mut lines, String.format($"{number}").view(), this.state.sessions[s].label.view());
+                }
+            }
+            MenuOf.Nothing => {}
+        }
+        return lines;
+    }
+
+    fn isUnread(borrow this, window: borrow rex_model.Tab) -> bool {
+        for (block in window.blocks()[..]) {
+            if (this.state.blockAt(block) is Some(b)) { if (this.state.blocks[b].unread) { return true; } }
+        }
+        return false;
+    }
+
+    fn drawMenu(borrow mut this, ui: borrow mut Ui) {
+        let c = this.colors;
+        let h = hashId(MENU_CARD);
+        let lines = this.menuLines(ui);
+        // What it is of has gone.
+        if (lines.length == 0) {
+            this.closeField();
+            ui.requestFrame();
+            return;
+        }
+        this.fieldFocus = false;
+        ui.registerFocusable(h);
+        ui.setFocus(h);
+        if (ui.keyHit(Key.Down)) { this.stepMenu(lines[..], false); }
+        if (ui.keyHit(Key.Up)) { this.stepMenu(lines[..], true); }
+        var taken: usize? = if (ui.keyPressed(Key.Enter)) this.menu.chosen else null;
+        var open = true;
+        if (Controls.popupHash(mut ui, h, mut open, this.menu.at.x, this.menu.at.y)) {
+            ui.open(Style.column().id("menu-lines").minW(200.0));
+            let _ = ui.access(hashId("menu-lines"), AccessRole.Menu, "".bytes());
+            for (i in 0..lines.length) {
+                if (lines[i].name.length == 0) {
+                    Controls.menuSeparator(mut ui);
+                    continue;
+                }
+                let row = String.format($"menu-line-{i}");
+                let chosen = this.menu.chosen == Some(i);
+                ui.open(
+                    Style.row().id(row.view()).w(Size.grow()).h(Size.fixed(MENU_ROW)).px(10.0).gap(24.0)
+                        .rounded(Radius.Sm).justify(Justify.Between).items(Items.Center).when(
+                        chosen,
+                        (s) => s.bg(c.raised),
+                    ).hover(Style.of().bg(c.raised)).cursor(Cursor.Pointer),
+                );
+                ui.label(lines[i].title.view(), look(13.0, if (lines[i].ends) c.alarm else c.ink));
+                ui.label(lines[i].keys.view(), look(12.0, c.quiet));
+                ui.close();
+                let _ = ui.access(hashId(row.view()), AccessRole.MenuItem, lines[i].title.view().bytes());
+                if (ui.clicked(row.view())) { taken = Some(i); }
+            }
+            ui.close();
+            Controls.popupEndHash(mut ui, h, mut open);
+        }
+        if (taken is Some(i)) {
+            ui.requestFrame();
+            let link = replace(mut this.menu.link, Aim.Nothing);
+            let (kind, id) = (this.menu.kind, this.menu.id);
+            this.closeField();
+            this.chooseLine(mut ui, kind, id, lines[i].name.view(), link);
+        } else if (!open) {
+            this.closeField();
+            ui.requestFrame();
+        }
+    }
+
+    fn stepMenu(borrow mut this, lines: Slice<MenuLine>, back: bool) {
+        let count = lines.length;
+        var i = this.menu.chosen ?? (if (back) 0 else count - 1);
+        for (_ in 0..count) {
+            i = (i + (if (back) count - 1 else 1)) % count;
+            if (lines[i].name.length > 0) { break; }
+        }
+        this.menu.chosen = Some(i);
+    }
+
+    fn chooseLine(borrow mut this, ui: borrow mut Ui, kind: MenuOf, id: u64, name: StringView, link: Aim) {
+        match (kind) {
+            MenuOf.Block => {
+                match (name) {
+                    "link-copy" => {
+                        match (link) {
+                            Aim.Address(text) | Aim.Path(text) => { this.copyText(text, "the link"); }
+                            Aim.Nothing => {}
+                        }
+                    }
+                    "link-open" => { this.openAim(link); }
+                    "block-read" => {
+                        var params = blockParams(id);
+                        params.insert("unread", JsonValue.fromBool(false));
+                        this.line.ask("block.mark", params);
+                    }
+                    _ => {
+                        this.menu.act = String.from(name);
+                        this.menu.actOn = id;
+                        this.menu.actUntil = Timer.now() + ACT_MS;
+                    }
+                }
+            }
+            MenuOf.Window => { this.chooseForWindow(mut ui, id, name); }
+            MenuOf.Session => { this.chooseForSession(id, name); }
+            MenuOf.Sessions => {
+                var params = windowParams(id);
+                params.insert("session", JsonValue.fromU64(name.parseInt<u64>() ?? 0));
+                this.line.ask("window.move", params);
+            }
+            MenuOf.Nothing => {}
+        }
+    }
+
+    fn chooseForWindow(borrow mut this, ui: borrow mut Ui, id: u64, name: StringView) {
+        let at = this.state.windowAt(id) ?? { return; };
+        let blocks = this.state.sessions[at.session].windows[at.window].blocks();
+        match (name) {
+            "read" => {
+                let unread = this.isUnread(this.state.sessions[at.session].windows[at.window]);
+                let focused = this.state.sessions[at.session].windows[at.window].focused;
+                for (block in blocks[..]) {
+                    // One sign is enough to have the window unread.
+                    if (!unread && block != focused) { continue; }
+                    var params = blockParams(block);
+                    params.insert("unread", JsonValue.fromBool(!unread));
+                    this.line.ask("block.mark", params);
+                }
+            }
+            "mute" => { this.line.ask("window.mute", windowParams(id)); }
+            "name" => {
+                this.openField(Asking.WindowName);
+                this.naming = id;
+            }
+            "before" | "after" => {
+                var params = windowParams(id);
+                params.insert(
+                    "place",
+                    JsonValue.fromU64((if (name == "before") at.window - 1 else at.window + 1) as u64),
+                );
+                this.line.ask("window.move", params);
+            }
+            "join" => {
+                var beside = this.focusedBlock();
+                if (beside == 0) { return; }
+                // The first beside the block with the keys, the others under it.
+                var way: StringView = "right";
+                for (block in blocks[..]) {
+                    var params = blockParams(block);
+                    params.insert("beside", JsonValue.fromU64(beside));
+                    params.insert("way", JsonValue.string(way));
+                    this.line.ask("block.move", params);
+                    beside = block;
+                    way = "down";
+                }
+            }
+            "sessions" => {
+                let place = this.menu.at;
+                this.openMenu(mut ui, MenuOf.Sessions, id);
+                this.menu.at = place;
+            }
+            "own" => { this.line.ask("window.out", windowParams(id)); }
+            "others-close" => { this.closeOthers("window.close", windowParams(id)); }
+            _ => { this.close("window.close", windowParams(id)); }
+        }
+    }
+
+    fn chooseForSession(borrow mut this, id: u64, name: StringView) {
+        let s = this.state.sessionAt(id) ?? { return; };
+        match (name) {
+            "new" => {
+                this.session = id;
+                this.keyed = 0;
+                this.line.ask("window.create", sessionParams(id));
+            }
+            "name" => {
+                this.openField(Asking.SessionName);
+                this.naming = id;
+            }
+            "fold" => { this.line.ask("session.fold", sessionParams(id)); }
+            "before" | "after" => {
+                var params = sessionParams(id);
+                params.insert("place", JsonValue.fromU64((if (name == "before") s - 1 else s + 1) as u64));
+                this.line.ask("session.move", params);
+            }
+            "beside" => { this.openOther(id, 0); }
+            "address" => { this.copyText(String.format($"{SCHEME}session/s{id}"), "the address"); }
+            _ => { this.close("session.close", sessionParams(id)); }
+        }
+    }
+
+    /// Does what was chosen for a block once the state has the keys there, as commands are for the block with the keys.
+    fn actOnBlock(borrow mut this, ui: borrow mut Ui) {
+        if (this.menu.act.length == 0) { return; }
+        if (Timer.now() > this.menu.actUntil || this.state.blockAt(this.menu.actOn).isNull()) {
+            this.menu.act.clear();
+        } else if (this.focusedBlock() == this.menu.actOn) {
+            let act = replace(mut this.menu.act, String.create());
+            this.perform(act.view());
+        } else {
+            ui.requestFrameAfter(0.02);
+        }
+    }
+}

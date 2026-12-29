@@ -1,0 +1,253 @@
+// A longer text that is written in peace, over the block that gets it: over several lines, with files and pictures, and sent at once.
+
+import ceeui;
+import code_terminal;
+import rex_config;
+
+/// What was written for a block and not sent.
+struct Draft {
+    block: u64;
+    text: String;
+}
+
+struct Writing {
+    block: u64;
+    text: Vector<u8>;
+    length: usize;
+    starts: Vector<u32>;
+    rows: Vector<u16>;
+    history: Vector<u8>;
+    edit: TextEdit;
+    undo: TextHistory;
+    wrap: f32;
+    goal: f32;
+    drafts: Vector<Draft>;
+}
+
+const MOST_WRITTEN: usize = 262144;
+const MOST_WRITTEN_LINES: usize = 16384;
+const WRITTEN_PAST: usize = 131072;
+
+impl Writing {
+    fn none() -> Writing => Writing {
+        block: 0,
+        text: Vector<u8>.create(),
+        length: 0,
+        starts: Vector<u32>.create(),
+        rows: Vector<u16>.create(),
+        history: Vector<u8>.create(),
+        edit: TextEdit.at(0),
+        undo: TextHistory.create(),
+        wrap: 0.0,
+        goal: -1.0,
+        drafts: Vector<Draft>.create(),
+    };
+
+    fn view(borrow this) -> StringView => StringView.fromUtf8(this.text[..this.length]) ?? "";
+
+    /// Turns to a block, with what was written for it before.
+    fn turnTo(borrow mut this, block: u64) {
+        if (this.text.length == 0) {
+            this.text.resize(MOST_WRITTEN, 0);
+            this.starts.resize(MOST_WRITTEN_LINES, 0);
+            this.rows.resize(MOST_WRITTEN_LINES, 0);
+            this.history.resize(WRITTEN_PAST, 0);
+        }
+        if (this.block == block) { return; }
+        if (this.block != 0 && this.length > 0) {
+            this.drafts.push(Draft { block: this.block, text: String.from(this.view()) });
+        }
+        this.block = block;
+        this.empty();
+        for (i in 0..this.drafts.length) {
+            if (this.drafts[i].block != block) { continue; }
+            let draft = this.drafts.remove(i);
+            this.insert(draft.text.view());
+            break;
+        }
+    }
+
+    fn empty(borrow mut this) {
+        this.length = 0;
+        this.edit = TextEdit.at(0);
+        this.undo = TextHistory.create();
+        this.goal = -1.0;
+    }
+
+    /// Puts a text in the place of what is selected. False, and nothing done, when there is no room.
+    fn insert(borrow mut this, text: StringView) -> bool {
+        let bytes = text.bytes();
+        let (from, to) = (this.edit.from().min(this.length), this.edit.to().min(this.length));
+        var lines: usize = 1;
+        for (b in bytes) { if (b == '\n') { lines += 1; } }
+        for (b in this.text[..this.length]) { if (b == '\n') { lines += 1; } }
+        if (this.length - (to - from) + bytes.length > this.text.length || lines > this.starts.length) { return false; }
+        var rest = Vector<u8>.create();
+        rest.extend(this.text[to..this.length]);
+        this.length = from;
+        for (part in [bytes, rest[..]]) {
+            for (b in part) {
+                this.text[this.length] = b;
+                this.length += 1;
+            }
+        }
+        this.edit = TextEdit.at(from + bytes.length);
+        // What was typed before stood at other places.
+        this.undo = TextHistory.create();
+        return true;
+    }
+
+    /// The same with a space before it, if it would touch a word.
+    fn insertWord(borrow mut this, word: StringView) {
+        let at = this.edit.from().min(this.length);
+        if (at > 0 && this.text[at - 1] > ' ') { let _ = this.insert(" "); }
+        let _ = this.insert(word);
+    }
+
+    /// Forgets what was written for blocks that are gone.
+    fn keepOnly(borrow mut this, state: borrow rex_model.State) {
+        var i: usize = 0;
+        while (i < this.drafts.length) {
+            if (state.blockAt(this.drafts[i].block).isNull()) { let _ = this.drafts.remove(i); } else { i += 1; }
+        }
+    }
+}
+
+impl App {
+    /// Whether something is being written for this block.
+    fn writesTo(borrow this, block: u64) -> bool => this.asking == Asking.Writing && this.writing.block == block;
+
+    fn openWriting(borrow mut this) {
+        let block = this.focusedBlock();
+        if (block == 0) { return; }
+        if (this.onlyWatches) {
+            this.say("You may only watch here");
+            return;
+        }
+        this.writing.keepOnly(this.state);
+        this.writing.turnTo(block);
+        this.openField(Asking.Writing);
+    }
+
+    /// Has what was to be pasted changed first.
+    fn writeFrom(borrow mut this, kept: Kept) {
+        if (kept.block != this.focusedBlock()) { return; }
+        this.openWriting();
+        if (!this.writesTo(kept.block)) { return; }
+        var text = Vector<u8>.create();
+        for (i in 0..kept.bytes.length) {
+            let b = kept.bytes[i];
+            if (b == '\r') {
+                if (i + 1 >= kept.bytes.length || kept.bytes[i + 1] != '\n') { text.push('\n'); }
+            } else if (b == '\n' || b == '\t' || (b >= 0x20 && b != 0x7F)) {
+                text.push(b);
+            }
+        }
+        if (!this.writing.insert(
+            StringView.fromUtf8(text[..]) ?? "",
+        )) { this.say("That is too long to be changed here"); }
+    }
+
+    fn sendWritten(borrow mut this) {
+        let block = this.writing.block;
+        if (this.writing.length > 0) {
+            let b = this.state.blockAt(block) ?? { return; };
+            if (!this.state.blocks[b].running) {
+                this.say("The program of this block has ended");
+                return;
+            }
+            let i = this.tileOf(block) ?? { return; };
+            var out = Vector<u8>.create();
+            sendPaste(this.tiles[i].terminal, this.writing.text[..this.writing.length], mut out);
+            this.line.typeInto(block, out[..]);
+            // By itself, or a program may take it for a part of the paste.
+            this.line.typeInto(block, "\r".bytes());
+            this.tiles[i].view.toLast();
+            this.writing.empty();
+        }
+        this.closeField();
+    }
+
+    fn drawWriting<M: TextMetrics>(borrow mut this, ui: borrow mut Ui, metrics: borrow M) {
+        let block = this.writing.block;
+        // The keys went to another block, or this one has gone.
+        if (block != this.focusedBlock()) {
+            this.closeField();
+            ui.requestFrame();
+            return;
+        }
+        let c = this.colors;
+        let h = hashId("writing");
+        let screen = ui.screenSize();
+        let over = ui.boxOfHash(hashId(String.format($"terminal-{block}").view())) ?? {
+            ui.requestFrame();
+            return;
+        };
+        let opened = this.fieldFocus;
+        this.fieldFocus = false;
+        if (opened) { ui.setFocus(h); }
+        let has = ui.hasFocus(h);
+        let mac = ui.usesCommand();
+        if (has && ui.keyPressed(Key.Escape)) {
+            this.closeField();
+            ui.requestFrame();
+            return;
+        }
+        // Not drawn in the frame that sends: the editor would take Return as well.
+        let sends = if (this.config.returnSends) !ui.shiftDown() else ui.secondaryModifierDown();
+        if (has && !opened && ui.keyPressed(Key.Enter) && sends) {
+            this.sendWritten();
+            ui.requestFrame();
+            return;
+        }
+        let width = (over.w - 16.0).max(420.0).min(screen.w - 16.0);
+        let height = (over.h * 0.5).max(140.0).min(200.0).min(screen.h - 16.0);
+        ui.open(
+            Style.column().id("writing-card").absolute().left((over.x + 8.0).min(screen.w - width - 8.0).max(8.0)).top(
+                (over.y + over.h - height - 8.0).max(8.0),
+            ).z(70).w(Size.fixed(width)).h(Size.fixed(height)).bg(c.side).border(1.0, if (has) c.accent else c.edge)
+                .rounded(Radius.Lg).p(8.0).gap(6.0),
+        );
+        ui.open(Style.column().w(Size.grow()).h(Size.grow()).bg(c.paper).rounded(Radius.Md).p(6.0).clip());
+        var doc = TextDocument.over(
+            mut this.writing.text[..],
+            this.writing.length,
+            mut this.writing.starts[..],
+            mut this.writing.rows[..],
+            mut this.writing.history[..],
+        );
+        doc.edit = this.writing.edit;
+        doc.undo = this.writing.undo;
+        doc.wrapWidth = this.writing.wrap;
+        doc.goalX = this.writing.goal;
+        let _ = Controls.plainTextEditor(
+            mut ui, metrics, "writing", mut doc, TextStyle.of().size(this.font.max(13.0)).color(c.ink),
+        );
+        let (length, edit, undo, wrap, goal) = (doc.len, doc.edit, doc.undo, doc.wrapWidth, doc.goalX);
+        this.writing.length = length;
+        this.writing.edit = edit;
+        this.writing.undo = undo;
+        this.writing.wrap = wrap;
+        this.writing.goal = goal;
+        ui.close();
+        // As with a field: the click that opened it ends outside.
+        if (opened) { ui.setFocus(h); }
+        ui.open(Style.row().w(Size.grow()).h(Size.fixed(26.0)).gap(8.0).alignXY(AxisAlign.Start, AxisAlign.Center));
+        ui.open(Style.box().w(Size.grow()).clip());
+        ui.label(
+            if (this.config.returnSends) "Return sends it. Shift-Return makes a new line. Escape keeps it for later."
+                else if (mac) "Command-Return sends it. Escape keeps it for later."
+                else "Control-Return sends it. Escape keeps it for later.",
+            look(12.0, c.quiet),
+        );
+        ui.close();
+        let sent = plainButton(mut ui, c, "writing-send", "Send");
+        ui.close();
+        this.takeDrop(mut ui, hashId("writing-card"), block, width, height);
+        ui.close();
+        if (sent) {
+            this.sendWritten();
+            ui.requestFrame();
+        }
+    }
+}

@@ -1,0 +1,93 @@
+// A longer text that is written before it is sent, with the keys that a scripted window cannot press, and what a menu offers.
+
+import ceeui;
+import rex_config;
+import rex_model;
+
+struct Typist {
+    pressed: Key?;
+    shift: bool;
+    command: bool;
+}
+
+impl Platform for Typist {
+    fn screenSize(borrow this) -> Dims => Dims { w: 800.0, h: 400.0 };
+    fn frameTime(borrow this) -> f32 => 1.0 / 60.0;
+    fn time(borrow this) -> f64 => 1.0;
+    fn pointer(borrow this) -> Pointer => Pointer.at(Vec2 { x: 5.0, y: 5.0 });
+    fn keyDown(borrow this, key: Key) -> bool =>
+        this.pressed == Some(key) || (this.shift && key == Key.LeftShift) || (this.command && key == Key.LeftCommand);
+    fn keyPressed(borrow this, key: Key) -> bool => this.pressed == Some(key);
+    fn keyRepeated(borrow this, _key: Key) -> bool => false;
+    fn nextChar(borrow mut this) -> u32 => 0;
+    fn setCursor(borrow mut this, _cursor: Cursor) {}
+}
+
+/// Presses Return in the text that is being written for block 1. Whether it was sent, and what is there.
+fn pressReturn(app: borrow mut App, shift: bool, command: bool) -> String {
+    var storage = Vector<u8>.create();
+    storage.resize(16777216, 0);
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    var ui = Ui.create(memory, UiCapacity.of(4096))!;
+    ui.setSecondaryIsCommand(true);
+    var hand = Typist { pressed: null, shift: shift, command: command };
+    // Each window is a new one, where nothing has the keys yet.
+    app.fieldFocus = true;
+    for (n in 0..5) {
+        hand.pressed = if (n == 4) Some(Key.Enter) else null;
+        ui.begin(mut hand);
+        let name = String.format("terminal-{}", app.focusedBlock());
+        ui.open(Style.box().id(name.view()).w(Size.fixed(700.0)).h(Size.fixed(300.0)));
+        ui.close();
+        if (app.asking == Asking.Writing) { app.drawWriting(mut ui, Cells { unused: 0 }); }
+        if (ui.endFrame(mut hand, Cells { unused: 0 }).isErr()) { return String.from("no frame"); }
+    }
+    return String.format("{}{}", if (app.asking == Asking.Writing) "" else "sent ", app.writing.view());
+}
+
+@test
+fn returnSendsOrMakesALine() -> Result<void, TestFailure> {
+    var app = atWork();
+    app.openWriting();
+    let _ = app.writing.insert("one");
+    Check.equalText("one\n", pressReturn(mut app, true, false).view())?;
+    Check.equalText("sent ", pressReturn(mut app, false, false).view())?;
+    app.config = Config.read("write-sends = command-return");
+    app.openWriting();
+    let _ = app.writing.insert("two");
+    Check.equalText("two\n", pressReturn(mut app, false, false).view())?;
+    return Check.equalText("sent ", pressReturn(mut app, false, true).view());
+}
+
+@test
+fn eachBlockKeepsWhatWasWrittenForIt() -> Result<void, TestFailure> {
+    var writing = Writing.none();
+    writing.turnTo(1);
+    Check.isTrue(writing.insert("for one"), "there is room")?;
+    writing.turnTo(2);
+    Check.equalText("", writing.view())?;
+    let _ = writing.insert("for two");
+    writing.edit = TextEdit { caret: 4, anchor: 7 };
+    let _ = writing.insert("both\nof");
+    Check.equalText("for both\nof", writing.view())?;
+    writing.turnTo(1);
+    Check.equalText("for one", writing.view())?;
+    var many = String.create();
+    for (_ in 0..MOST_WRITTEN_LINES) { many.append("\n"); }
+    Check.isTrue(!writing.insert(many.view()), "too many lines")?;
+    return Check.equalText("for one", writing.view());
+}
+
+@test
+fn whatIsToBePastedIsChangedFirst() -> Result<void, TestFailure> {
+    var app = atWork();
+    let block = app.focusedBlock();
+    var bytes = Vector<u8>.create();
+    bytes.extend("a\r\nb\rc\u{1B}[201~".bytes());
+    app.doubtPaste(block, bytes);
+    let doubt = replace(mut app.inDoubt, Doubt.Nothing);
+    app.closeField();
+    app.settle(doubt, "", 1);
+    Check.isTrue(app.writesTo(block), "it is being written")?;
+    return Check.equalText("a\nb\nc[201~", app.writing.view());
+}

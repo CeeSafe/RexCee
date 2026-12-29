@@ -83,6 +83,10 @@ impl App {
             this.drawFollowing(mut ui);
         } else if (this.asking == Asking.Form) {
             this.drawForm(mut ui, metrics);
+        } else if (this.asking == Asking.Menu) {
+            this.drawMenu(mut ui);
+        } else if (this.asking == Asking.Writing) {
+            this.drawWriting(mut ui, metrics);
         } else if (this.asking != Asking.Nothing && this.asking != Asking.Filter) {
             this.drawField(mut ui, metrics);
         }
@@ -109,6 +113,8 @@ impl App {
         var fold: u64 = 0;
         var to: u64 = 0;
         var toWindow: u64 = 0;
+        var menuFor: u64 = 0;
+        var menuKind = MenuOf.Session;
         ui.open(
             Style.column().id("side").w(
                 Size.fixed(this.config.sideWidth),
@@ -156,6 +162,7 @@ impl App {
             if (folds || !lists) { this.drawFolded(mut ui, session); }
             ui.close();
             let _ = ui.access(hashId(name.view()), AccessRole.Button, session.label.view().bytes());
+            if (wantsMenu(ui, hashId(name.view()))) { menuFor = id; }
             if (lists && ui.clicked(arrow.view())) { fold = id; } else if (ui.clicked(name.view())) { to = id; }
             if (folds || !lists) { continue; }
             for (w in 0..session.windows.length) {
@@ -182,6 +189,10 @@ impl App {
                 }
                 ui.close();
                 let _ = ui.access(hashId(row.view()), AccessRole.Button, this.windowTitle(window).bytes());
+                if (wantsMenu(ui, hashId(row.view()))) {
+                    menuFor = number;
+                    menuKind = MenuOf.Window;
+                }
                 if (ui.clicked(row.view())) {
                     to = id;
                     toWindow = number;
@@ -206,6 +217,7 @@ impl App {
             ui.requestFrame();
         }
         if (toWindow != 0) { this.line.ask("window.focus", windowParams(toWindow)); }
+        if (menuFor != 0) { this.openMenu(mut ui, menuKind, menuFor); }
         if (new) { this.newSession(); }
         if (loose) {
             this.openField(Asking.Goal);
@@ -233,6 +245,7 @@ impl App {
         let c = this.colors;
         var show: usize? = null;
         var close: u64 = 0;
+        var menuFor: u64 = 0;
         let below = this.config.tabsBelow;
         ui.open(
             Style.row().id("tabs").w(Size.grow()).h(
@@ -285,6 +298,7 @@ impl App {
                 let _ = ui.access(hashId(cross.view()), AccessRole.Button, "Close window".bytes());
                 ui.close();
                 let _ = ui.access(hashId(tab.view()), AccessRole.Button, this.windowTitle(window).bytes());
+                if (wantsMenu(ui, hashId(tab.view()))) { menuFor = number; }
                 if (ui.clicked(cross.view())) { close = number; } else if (ui.clicked(tab.view())) { show = Some(w); }
             }
         }
@@ -303,6 +317,7 @@ impl App {
         if (settings) { this.perform("settings"); }
         if (themes) { this.perform("themes"); }
         if (palette) { this.perform("palette"); }
+        if (menuFor != 0) { this.openMenu(mut ui, MenuOf.Window, menuFor); }
         if (close != 0) { this.close("window.close", windowParams(close)); }
         if (show is Some(w)) { this.showWindow(w); }
         if (new) { this.perform("window-new"); }
@@ -555,8 +570,9 @@ impl App {
     fn drawHead(borrow this, ui: borrow mut Ui, block: u64, focused: bool, zoomed: bool) {
         let c = this.colors;
         let b = this.state.blockAt(block) ?? { return; };
+        let name = String.format($"head-{block}");
         ui.open(
-            Style.row().w(Size.grow()).h(Size.fixed(HEAD_HEIGHT)).bg(c.side).px(10.0).gap(8.0)
+            Style.row().id(name.view()).w(Size.grow()).h(Size.fixed(HEAD_HEIGHT)).bg(c.side).px(10.0).gap(8.0)
                 .alignXY(AxisAlign.Start, AxisAlign.Center),
         );
         ui.open(
@@ -610,6 +626,7 @@ impl App {
         let name = String.format($"terminal-{block}");
         let laid = ui.boxOfHash(hashId(name.view())).isSome();
         var types = false;
+        let free = this.asking == Asking.Nothing || this.writesTo(block);
         let tile = borrow mut this.tiles[i];
         tile.view.fontSize = this.font;
         tile.view.lineShare = this.config.lineHeight;
@@ -645,7 +662,7 @@ impl App {
             tile.terminal.caretBlinks = this.config.caretBlinks;
         }
         // Paste with no text there may mean a picture.
-        if (focused && this.asking == Asking.Nothing && ui.commanded(
+        if (focused && free && ui.commanded(
             EditCommand.Paste,
         ) && ui.pastedText().length == 0 &&
             tile.view.pasting.isNull()) {
@@ -678,12 +695,16 @@ impl App {
             params.insert("rows", JsonValue.fromU64(tile.rows as u64));
             this.line.ask("block.size", params);
         }
+        let menued = replace(mut this.tiles[i].view.menued, false);
+        let onHead = ui.boxOfHash(hashId(String.format($"head-{block}").view())).isSome() &&
+            wantsMenu(ui, hashId(String.format($"head-{block}").view()));
         if (doubted is Some(bytes)) { this.doubtPaste(block, bytes); }
         if (turned != 0.0) {
             this.font = (this.font + (if (turned > 0.0) 1.0 else -1.0)).max(LEAST_FONT).min(MOST_FONT);
         }
         if (middled && focused && this.config.middlePastes) { this.pastes = true; }
         this.seekLinks(i);
+        if (menued || onHead) { this.openBlockMenu(mut ui, block, menued); }
         if (types && this.onlyWatches) { this.say("You may only watch here"); }
     }
 
