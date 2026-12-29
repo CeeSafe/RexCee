@@ -56,9 +56,9 @@ fn sectionOf(name: StringView) -> usize => match (name) {
         0,
     "option-key" | "copy-on-select" | "wheel-speed" | "scrollback" | "shell" | "ssh-agent" | "terminal-type" | "focus-follows-mouse" =>
         1,
-    "block-headers" | "tab-bar" | "sidebar" | "sidebar-width" | "wide-tabs" | "even-splits" | "focus-wraps" | "last-window" | "resume-programs" | "windows-in" | "ask-before-closing" | "key-hints" | "tray" | "look-for-updates" | "install-updates" | "update-channel" =>
+    "block-headers" | "tab-bar" | "sidebar" | "sidebar-width" | "wide-tabs" | "even-splits" | "focus-wraps" | "last-window" | "resume-programs" | "windows-in" | "ask-before-closing" | "undo-time" | "key-hints" | "tray" | "look-for-updates" | "install-updates" | "update-channel" =>
         2,
-    "notices" | "notices-for" | "sounds-for" | "sound-volume" | "badge-for" | "activity" | "activity-order" | "activity-idle" | "links-to-window" =>
+    "notices" | "notices-for" | "sounds-for" | "sound-volume" | "badge-for" | "activity" | "activity-order" | "activity-idle" | "links-to-window" | "app-links" | "trusted-links" | "clipboard-write" | "clipboard-read" | "program-notices" =>
         3,
     "connect-hosts" | "ssh-agent-for" => COMPUTERS,
     _ => 4,
@@ -87,6 +87,13 @@ fn hintOf(name: StringView) -> StringView<static> => match (name) {
     "look-for-updates" => "Asks GitHub. It tells you, and installs nothing.",
     "install-updates" => "On a Mac. Looks once a day; a new one takes its place when no server runs.",
     "links-to-window" => "In terminals that are opened from now on. Not on Windows, nor where BROWSER is set.",
+    "ask-before-closing" => "busy asks while a program there says that it works or waits, or has just ended.",
+    "undo-time" => "0 ends the programs at once.",
+    "app-links" => "Such as ssh:// or vscode://. Those that could run something are never opened.",
+    "trusted-links" => "What they begin with, such as: ssh vscode.",
+    "clipboard-write" => "The program that has your keys, with OSC 52.",
+    "clipboard-read" => "The program that has your keys. ask lets it read once.",
+    "program-notices" => "With OSC 9, OSC 777 or `rexcee notify`.",
     "notices" => "While the window is in the background.",
     _ => "",
 };

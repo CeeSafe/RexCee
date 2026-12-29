@@ -252,3 +252,11 @@ fn commandsHaveWords() -> Result<void, TestFailure> {
     let bytes = pressedKeys("ctrl-c alt+x") ?? Vector<u8>.create();
     return Check.isTrue(bytes[..] == [3u8, 0x1B, 'x'][..], "keys in both spellings");
 }
+
+@test
+fn askingBeforeClosingWasASwitch() -> Result<void, TestFailure> {
+    Check.isTrue(Config.usual().asksToClose == Asks.Busy, "usually")?;
+    Check.isTrue(Config.read("ask-before-closing = on").asksToClose == Asks.Always, "on")?;
+    Check.isTrue(Config.read("ask-before-closing = off").asksToClose == Asks.Never, "off")?;
+    return Check.equalText("ssh vscode", Config.read("trusted-links = ssh vscode").trustedLinks.view());
+}

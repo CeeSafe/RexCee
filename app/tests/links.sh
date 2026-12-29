@@ -1,0 +1,71 @@
+#!/bin/sh
+# Links that are clicked in a terminal, the clipboard for programs, and closing what is at work, in a window that nobody sees:
+#   app/tests/links.sh [PICTURES], after `ceesafec build` in app and cli. The server and the configuration are its own, in a
+# temporary folder. No link is opened: the one here leads to a session.
+root=$(cd "$(dirname "$0")/../.." && pwd); bin=$root/cli/out/rexcee; window=
+dir=$(cd "$(mktemp -d /tmp/rexcee-links.XXXXXX)" && pwd -P) || exit 1
+failed=0
+export REXCEE_SOCKET=$dir/near REXCEE_CONFIG=$dir/config
+unset REXCEE_BLOCK
+trap 'kill $window 2>/dev/null; "$bin" server stop --forget >/dev/null 2>&1; sleep 0.3; rm -rf "$dir"' EXIT
+is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: wanted '$2', got '$3'"; failed=1; fi; }
+# play SECONDS FRAME:STEP...: a window for so long, with steps at its frames, about 60 in a second.
+play() {
+    seconds=$1; shift
+    awk -v steps="$*" 'BEGIN { count = split(steps, all, " "); printf "0:resize:1100,720;0:scale:1"
+        for (f = 1; f < 900; f++) { printf ";%d:scale:%s", f, f % 2 ? "1.00005" : "1"
+            for (i = 1; i <= count; i++) if (index(all[i], f ":") == 1) printf ";%s", all[i] } }' > "$dir/script"
+    CEESAFE_WINDOW_SCRIPT=$dir/script "$root/app/out/rexcee_app" & window=$!
+    sleep "$seconds"; kill $window; wait $window 2>/dev/null; window=
+}
+shown() { "$bin" clients --json | grep -o '"session": *[0-9]*' | grep -o '[0-9]*$' | grep -v '^0$' | head -1; }
+blocks() { "$bin" ls | grep -c "b[0-9]"; }
+# 2 is Control: such a window has no Command key, not even on a Mac.
+held=2
+printf 'shell = /bin/sh\nsidebar = off\ntab-bar = always\nundo-time = 0\n' > "$dir/config"
+
+lines() { printf 'i=0; while [ $i -lt 60 ]; do echo "%s %s %s"; i=$((i+1)); done; ' "$1" "$1" "$1"; }
+# at SECONDS STEP...: which session the window shows after these steps.
+at() { rm -f "$dir/at"; ( sleep 5; shown > "$dir/at" ) & play 6 "$@"; cat "$dir/at"; }
+
+"$bin" new -n here -- /bin/sh -c "$(lines rexcee://session/other) exec sleep 600" >/dev/null
+"$bin" new -n other -- /bin/sh -c 'exec sleep 600' >/dev/null
+sleep 1
+number() { "$bin" ls | grep "  $1\$" | grep -o '^s[0-9]*' | tr -d s; }
+is "a click alone opens no link" "$(number here)" "$(at 120:move:300,400 150:click:300,400)"
+is "one with the key does" "$(number other)" "$(at 120:move:300,400 "150:click:300,400,$held")"
+
+"$bin" new -n away -- /bin/sh -c "$(lines nosuchprogram://x/yyyyyyyyyyyyy) exec sleep 600" >/dev/null
+"$bin" close here; sleep 0.5
+# Up from "Do Not" to "Always": the link itself leads nowhere.
+"$bin" close other; sleep 0.5
+play 5 120:move:300,400 "150:click:300,400,$held" 190:key:enter
+is "a link to another program is asked about, and Return declines" 0 "$(grep -c '^trusted-links' "$dir/config")"
+play 5 120:move:300,400 "150:click:300,400,$held" 190:key:up 210:key:enter
+is "one kind can be trusted for good" "trusted-links = nosuchprogram" "$(grep '^trusted-links' "$dir/config")"
+
+# What a program puts on the clipboard, and reads. The window's clipboard is one of the script's own.
+"$bin" close away
+printf 'clipboard-read = always\n' >> "$dir/config"; "$bin" config reload >/dev/null 2>&1
+cat > "$dir/ask" <<'END'
+stty raw -echo min 0 time 20; sleep 4
+printf '\033]52;c;?\033\\'; dd bs=200 count=1 2>/dev/null | tr -d '\033' > "$1"
+sleep 600
+END
+"$bin" new -n reads -- /bin/sh "$dir/ask" "$dir/read" >/dev/null
+play 7 100:clipboard:hello 120:focus:1
+is "a program reads the clipboard" ']52;c;aGVsbG8=\' "$(cat "$dir/read")"
+"$bin" close reads
+
+# Closing what is at work.
+printf 'key f6 = block-close\n' >> "$dir/config"; "$bin" config reload >/dev/null 2>&1
+"$bin" new -n works -- /bin/sh -c 'exec sleep 600' >/dev/null; "$bin" new -n stays -- /bin/sh -c 'exec sleep 600' >/dev/null
+sleep 1; "$bin" report -b "$("$bin" ls | grep -o 'b[0-9][0-9]*' | head -1)" working "Building" 
+play 4 120:key:f6
+is "what is at work does not close at once" 2 "$(blocks)"
+play 4 120:key:f6 150:key:f6
+is "but when the key is pressed again" 1 "$(blocks)"
+play 4 120:key:f6
+is "and what is idle does at once" 0 "$(blocks)"
+[ $failed = 0 ] || exit 1
+echo "all well"

@@ -18,7 +18,7 @@ const SOON_MS: u64 = 2000;
 /// How long programs have between the hangup and the end.
 const HANGUP_MS: u64 = 1500;
 /// How long what was closed can be brought back; until then its programs run on.
-const UNDO_MS: u64 = 15000;
+const USUAL_UNDO: u64 = 15000;
 /// What a program writes so soon after its start, a new size or a new viewer is no news.
 const SETTLE_MS: u64 = 1500;
 /// Programs do not get more notices through than one in this time.
@@ -146,6 +146,8 @@ public struct Server {
     /// How many rows of its past a new terminal keeps.
     past: usize;
     held: Vector<Held>;
+    /// For how long what was closed can come back, in milliseconds.
+    undoFor: u64;
     nextClient: u64;
     /// The state's revision that clients know.
     told: u64;
@@ -194,6 +196,7 @@ impl Server {
         exits: Vector<Exit>.create(),
         shell: Config.load().shell,
         past: Config.load().scrollback,
+        undoFor: USUAL_UNDO,
         held: Vector<Held>.create(),
         nextClient: 1,
         told: 0,
@@ -422,6 +425,8 @@ impl Server {
                 Told.Asks => { this.runners[i].unsent.extend(UNDERSTOOD.bytes()); }
                 Told.Prompt => { this.runners[i].records.stopped(); }
                 Told.Reset => { this.runners[i].records.reset(); }
+                Told.Copies(copied) => { this.tellClipboard(block, Some(copied.view())); }
+                Told.WantsClipboard => { this.tellClipboard(block, null); }
             }
         }
         let at = this.state.blockAt(block) ?? { return; };
@@ -452,6 +457,18 @@ impl Server {
             }
             this.state.blocks[at].report = report;
             this.state.touch();
+        }
+    }
+
+    /// Tells the windows that show a block that its program has a text for the clipboard, or wants to have what is there.
+    /// Theirs is the clipboard, so they decide.
+    fn tellClipboard(borrow mut this, block: u64, copied: StringView?) {
+        var out = JsonValue.object();
+        out.insert("event", JsonValue.string("clipboard"));
+        out.insert("block", JsonValue.fromU64(block));
+        if (copied is Some(text)) { out.insert("text", JsonValue.string(text)); }
+        for (c in 0..this.clients.length) {
+            if (this.clients[c].watches && this.showsBlock(c, block)) { this.clients[c].link.send(out); }
         }
     }
 
@@ -595,13 +612,13 @@ impl Server {
 
     /// Closes blocks of one session. With `keeps` they can come back for a while.
     fn closeAll(borrow mut this, blocks: Slice<u64>, keeps: bool) {
-        if (!keeps) {
+        if (!keeps || this.undoFor == 0) {
             for (b in blocks) { this.close(b); }
             return;
         }
         if (this.state.closeAll(blocks) is Some(closed)) {
             for (b in blocks) { for (c in 0..this.clients.length) { this.hide(c, b); } }
-            this.held.push(Held { closed: closed, until: Timer.now() + UNDO_MS });
+            this.held.push(Held { closed: closed, until: Timer.now() + this.undoFor });
         }
     }
 

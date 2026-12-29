@@ -34,7 +34,7 @@ Either starts a server when none runs. The command line in short:
     rexcee do split-right find    # what the window's commands do; do --list has their names
     rexcee ls                     # --json has the answer as JSON; events and api always do
 
-What is closed in the window comes back with Undo Close for 15 seconds. To jump from prompt to prompt, a shell has to mark them:
+What is closed in the window comes back with Undo Close for 15 seconds (`undo-time`), and closing asks first while a program there says that it is at work (`ask-before-closing`). To jump from prompt to prompt, a shell has to mark them:
 `eval "$(rexcee marks zsh)"` in `~/.zshrc`, the same for bash, and `rexcee marks powershell | Out-String | Invoke-Expression` in
 PowerShell's profile.
 
@@ -212,6 +212,13 @@ the file there, up to 64 MB, into a folder that only you can enter, until RexCee
 Files that you drop on a terminal are written there as paths; on another computer they are sent first, in the same way. Pasting does it with a picture
 from the clipboard, if there is no text in it (macOS and Windows). Links that programs open, such as a login page, open where the window is: `BROWSER` is set
 for them on macOS and Linux, and a link from another computer asks first. `links-to-window = off` leaves that alone.
+
+Links in a terminal open with a click while Command is held, or Ctrl on Windows and Linux: addresses, those that programs put behind
+words, and files and folders of this computer by their names, also with a line behind them (`main.cee:12`). A link that leads to another
+program, such as `ssh://` or `vscode://`, asks first, and so does a file that opening may run. `app-links` and `trusted-links` change that.
+
+The program that has your keys may put text on the clipboard (OSC 52), as editors and tmux do on other computers. When it wants to read
+the clipboard, you are asked: `clipboard-write` and `clipboard-read`.
 
 `rexcee clients` lists the windows that are connected, each by its computer's name. `rexcee rename c3 desk` gives one another name for as long as it is
 connected, and `rexcee do -C desk …` has that one do something.

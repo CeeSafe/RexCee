@@ -1,0 +1,378 @@
+// Links in terminals: addresses and names of files that the pointer is on, and what a click with the key for links does.
+
+import code_terminal;
+import json;
+import rex_config;
+import rex_model;
+import rex_wire;
+
+/// What a place in a terminal leads to.
+@derive(Equal)
+enum Aim {
+    Nothing,
+    Address(String),
+    /// A file or folder of this computer, by its whole path.
+    Path(String),
+}
+
+/// Something to open that the user has yet to agree to.
+@derive(Equal)
+enum Doubt {
+    Nothing,
+    /// Another computer wants it opened.
+    Away,
+    /// Another program than a browser gets it.
+    Program,
+    /// Opening it may run it.
+    Runs,
+    /// The program of this block wants to read the clipboard.
+    Reads(u64),
+}
+
+/// What a program had for the clipboard, or null when it wants to read it.
+struct Clip {
+    block: u64;
+    copied: String?;
+}
+
+/// The longest text of the clipboard that a program gets.
+const MOST_LENT: usize = 1048576;
+
+/// How long a block that was refused the clipboard is not asked about again.
+const REFUSED_MS: u64 = 60000;
+
+/// Whether no address or name goes on at this byte: a space, a quote, or a sign of Chinese or Japanese text.
+fn partsWords(bytes: Slice<u8>, i: usize) -> bool {
+    let b = bytes[i];
+    if (b <= 0x20 || b == 0x7F || b == '"' || b == '\'' || b == '`' || b == '<' || b == '>' || b == '|') {
+        return true;
+    }
+    let next = if (i + 1 < bytes.length) bytes[i + 1] else 0;
+    return (b == 0xE3 && next == 0x80) || (b == 0xEF && next == 0xBC);
+}
+
+/// The word that a byte of a line is in; an empty one between words.
+fn wordAt(line: StringView, at: usize) -> (usize, usize) {
+    let bytes = line.bytes();
+    if (at >= bytes.length || partsWords(bytes, at)) { return (at, at); }
+    var from = at;
+    while (from > 0 && !partsWords(bytes, from - 1)) { from -= 1; }
+    while (from < at && (bytes[from] & 0xC0) == 0x80) { from += 1; }
+    var to = at;
+    while (to < bytes.length && !partsWords(bytes, to)) { to += 1; }
+    return (from, to);
+}
+
+/// Where a word ends without the signs of the sentence that it is in: a bracket stays when it was opened in the word.
+fn endOf(word: Slice<u8>) -> usize {
+    var end = word.length;
+    while (end > 0) {
+        let b = word[end - 1];
+        if (b == ')' || b == ']' || b == '}') {
+            let opens: u8 = if (b == ')') '(' else if (b == ']') '[' else '{';
+            var depth: i32 = 0;
+            for (one in word[..end]) { if (one == opens) { depth += 1; } else if (one == b) { depth -= 1; } }
+            if (depth >= 0) { return end; }
+        } else if (b != '.' && b != ',' && b != ';' && b != ':' && b != '!' && b != '?') {
+            return end;
+        }
+        end -= 1;
+    }
+    return end;
+}
+
+/// The address that a byte of a line is in, by its bytes; an empty one for none.
+fn addressAt(line: StringView, at: usize) -> (usize, usize) {
+    let (from, to) = wordAt(line, at);
+    let word = line.bytes()[from..to];
+    var i: usize = 0;
+    var start: usize? = null;
+    while (i + 2 < word.length) {
+        if (word[i] == ':' && word[i + 1] == '/' && word[i + 2] == '/') {
+            var first = i;
+            while (first > 0 && isOfScheme(word[first - 1])) { first -= 1; }
+            while (first < i && !isLetter(word[first])) { first += 1; }
+            // The last one that begins before the byte, as in a list without spaces.
+            if (first < i && from + first <= at) { start = Some(first); }
+        }
+        i += 1;
+    }
+    if (start.isNull()) { if (line[from..to].indexOf("mailto:") is Some(mail)) { start = Some(mail); } }
+    let first = start ?? { return (at, at); };
+    let end = first + endOf(word[first..]);
+    if (at < from + first || at >= from + end) { return (at, at); }
+    let found = line[from + first..from + end];
+    let known = isOpenable(found) || leadsToProgram(found) || found.startsWith("file://");
+    if (!known) { return (at, at); }
+    return (from + first, from + end);
+}
+
+fn isLetter(b: u8) -> bool => (b | 0x20) >= 'a' && (b | 0x20) <= 'z';
+
+fn isOfScheme(b: u8) -> bool => isLetter(b) || (b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.';
+
+/// How long a name is without the line and column behind it, as compilers write them: `main.cee:12:3`.
+fn withoutPlace(name: StringView) -> usize {
+    let bytes = name.bytes();
+    var end = bytes.length;
+    for (_ in 0..2) {
+        var i = end;
+        while (i > 0 && bytes[i - 1] >= '0' && bytes[i - 1] <= '9') { i -= 1; }
+        if (i == end || i < 2 || bytes[i - 1] != ':') { break; }
+        end = i - 1;
+    }
+    return end;
+}
+
+/// The whole path of something of this computer that a name in a folder stands for; null when nothing is there. Never one of
+/// the network's: to look for it would sign in there.
+fn pathOf(name: StringView, folder: StringView) -> String? {
+    if (name.length == 0 || name.startsWith("//") || name.startsWith("\\\\") || name.startsWith("-")) { return null; }
+    let bytes = name.bytes();
+    let whole = bytes[0] == '/' || name == "~" || name.startsWith("~/") ||
+        (onWindows() && bytes.length > 2 && bytes[1] == ':');
+    if (whole) { return present(wholePath(name)); }
+    if (folder.length == 0 || folder.startsWith("//") || folder.startsWith("\\\\")) { return null; }
+    let mark: StringView = if (folder.endsWith("/") || folder.endsWith("\\")) "" else if (onWindows()) "\\" else "/";
+    if (present(String.format($"{folder}{mark}{name}")) is Some(path)) { return Some(path); }
+    // git puts these before the names of a diff.
+    if (!name.startsWith("a/") && !name.startsWith("b/")) { return null; }
+    let rest = name[2..];
+    return present(String.format($"{folder}{mark}{rest}"));
+}
+
+fn present(path: String) -> String? =>
+    if ((File.kind(path.view()).ok() ?? null).isSome()) Some(path) else null;
+
+/// The path in an address of a file, which names this computer, another one or none.
+fn pathOfAddress(address: StringView) -> String? {
+    if (!address.startsWith("file://")) { return null; }
+    let rest = address["file://".length..];
+    let from = rest.indexOf("/") ?? { return null; };
+    let path = plain(rest[from..]) ?? { return null; };
+    if (onWindows() && path.length > 3 && path.view().bytes()[2] == ':') { return pathOf(path.view()[1..], ""); }
+    return pathOf(path.view(), "");
+}
+
+/// What the pointer is on, the bytes that are it, and whether it only shows with the key held. Files are `here` when the block is
+/// one of this computer, in its folder.
+fn aimAt(spot: borrow TerminalSpot, folder: StringView, here: bool) -> (Aim, usize, usize, bool) {
+    if (spot.address.length > 0) {
+        let address = spot.address.view();
+        if (address.startsWith("file://")) {
+            if (here) {
+                if (pathOfAddress(address) is Some(path)) { return (Aim.Path(path), spot.from, spot.to, false); }
+            }
+            return (Aim.Nothing, 0, 0, false);
+        }
+        if (!isOpenable(address) && !leadsToProgram(address)) { return (Aim.Nothing, 0, 0, false); }
+        return (Aim.Address(spot.address.clone()), spot.from, spot.to, false);
+    }
+    let line = spot.text.view();
+    let (first, past) = addressAt(line, spot.at);
+    if (past > first) {
+        let found = line[first..past];
+        if (!found.startsWith("file://")) { return (Aim.Address(String.from(found)), first, past, false); }
+        if (here) { if (pathOfAddress(found) is Some(path)) { return (Aim.Path(path), first, past, false); } }
+        return (Aim.Nothing, 0, 0, false);
+    }
+    if (!here) { return (Aim.Nothing, 0, 0, false); }
+    let (from, to) = wordAt(line, spot.at);
+    var start = from;
+    let bytes = line.bytes();
+    while (start < to && (bytes[start] == '(' || bytes[start] == '[' || bytes[start] == '{')) { start += 1; }
+    let end = start + endOf(bytes[start..to]);
+    if (spot.at < start || spot.at >= end) { return (Aim.Nothing, 0, 0, false); }
+    let name = line[start..end];
+    // A word is a file's name by chance more often than one with a folder.
+    let faint = name.indexOf("/").isNull() && name.indexOf("\\").isNull();
+    let short = name[..withoutPlace(name)];
+    for (one in [name, short]) {
+        if (pathOf(one, folder) is Some(path)) { return (Aim.Path(path), start, end, faint); }
+    }
+    return (Aim.Nothing, 0, 0, false);
+}
+
+/// The titles of the answers to a doubt; the last one is no.
+fn answersTo(doubt: borrow Doubt) -> Vector<StringView<static>> {
+    var out = Vector<StringView<static>>.create();
+    match (doubt) {
+        Doubt.Reads(_) => { out.push("Let It Read Once"); }
+        Doubt.Away => { out.push("Open It Here"); }
+        Doubt.Program => {
+            out.push("Open It");
+            out.push("Always Open Links Like This");
+        }
+        _ => { out.push("Open It"); }
+    }
+    out.push("Do Not");
+    return out;
+}
+
+impl App {
+    /// Tells a terminal whether the pointer is on a link, and opens one that was clicked.
+    fn seekLinks(borrow mut this, i: usize) {
+        if (this.tiles[i].view.wantsLink() is Some(spot)) {
+            let folder = match (this.state.blockAt(this.tiles[i].block)) {
+                Some(b) => this.state.blocks[b].folder.clone(),
+                null => String.create(),
+            };
+            let (aim, from, to, faint) = aimAt(spot, folder.view(), this.host.length == 0);
+            this.aim = aim;
+            this.tiles[i].view.tellDeed(from, to, "", faint);
+        }
+        if (!this.tiles[i].view.pressedLink()) { return; }
+        match (replace(mut this.aim, Aim.Nothing)) {
+            Aim.Address(address) => {
+                this.openLink(address.view());
+                this.aim = Aim.Address(address);
+            }
+            Aim.Path(path) => {
+                if (mayRun(path.view()) && File.kind(path.view()).ok() != Some(Some(PathKind.Directory))) {
+                    this.doubt(path.view(), Doubt.Runs);
+                } else if (!openOutside(path.view())) {
+                    this.say("It cannot be opened");
+                }
+                this.aim = Aim.Path(path);
+            }
+            Aim.Nothing => {}
+        }
+    }
+
+    /// Opens an address that the user clicked, or that a program of this computer asked for.
+    fn openLink(borrow mut this, address: StringView) {
+        if (placeOf(address) is Some(place)) {
+            this.goTo(place);
+            return;
+        }
+        if (isOpenable(address)) {
+            if (!openOutside(address)) { this.say("It cannot be opened"); }
+            return;
+        }
+        if (!leadsToProgram(address)) {
+            this.say("It cannot be opened");
+            return;
+        }
+        let scheme = schemeOf(address) ?? "";
+        var trusted = this.config.appLinks == Allows.Always;
+        for (one in this.config.trustedLinks.view().split(" ")) {
+            if (one.equalsIgnoreAsciiCase(scheme)) { trusted = true; }
+        }
+        if (trusted) {
+            if (!openOutside(address)) { this.say("It cannot be opened"); }
+        } else if (this.config.appLinks == Allows.Never) {
+            this.say("Links that lead to other programs are off: see `app-links`");
+        } else {
+            this.doubt(address, Doubt.Program);
+        }
+    }
+
+    /// Asks about something to open. One question at a time, and none in the middle of another list.
+    fn doubt(borrow mut this, address: StringView, why: Doubt) {
+        if (this.asking != Asking.Nothing) { return; }
+        this.openField(Asking.Sure);
+        this.opening = String.from(address);
+        this.inDoubt = why;
+        // Return alone agrees to nothing.
+        this.chosen = 1;
+        if (this.inDoubt == Doubt.Program) { this.chosen = 2; }
+    }
+
+    /// The answer to a doubt, by its place.
+    fn settle(borrow mut this, doubt: Doubt, address: StringView, answer: usize) {
+        if (doubt is Doubt.Reads(block)) {
+            if (answer == 0) {
+                this.lends = block;
+            } else {
+                this.refused = block;
+                this.refusedUntil = Timer.now() + REFUSED_MS;
+                this.lendText(block, "");
+            }
+            return;
+        }
+        if (answer + 1 == answersTo(doubt).length) { return; }
+        if (answer == 1) {
+            var scheme = String.create();
+            for (b in (schemeOf(address) ?? "").bytes()) {
+                scheme.appendChar((if (b >= 'A' && b <= 'Z') b + 32 else b) as u32);
+            }
+            let before = this.config.trustedLinks.clone();
+            match (keepSetting("trusted-links", String.format($"{before} {scheme}").view())) {
+                Ok(_) => { this.readAgain(); }
+                Err(why) => { this.say(why.view()); }
+            }
+        }
+        if (!openOutside(address)) { this.say("It cannot be opened"); }
+    }
+
+    // ---- the clipboard, for programs -------------------------------------------------------------------------------
+
+    /// A program put a text on the clipboard, or wants to have what is there. Only the one that the user is at may.
+    fn hearClipboard(borrow mut this, block: u64, copied: StringView?, at: bool) {
+        if (!at || block == 0 || block != this.focusedBlock()) { return; }
+        if (copied is Some(text)) {
+            if (this.config.clipboardWrite) { this.copied = Some(String.from(text)); }
+            return;
+        }
+        let refused = this.refused == block && Timer.now() < this.refusedUntil;
+        match (this.config.clipboardRead) {
+            Allows.Always => { this.lends = block; }
+            Allows.Never => { this.lendText(block, ""); }
+            Allows.Ask => {
+                // One that gets no answer may wait for it for long.
+                if (refused || this.asking != Asking.Nothing) {
+                    this.lendText(block, "");
+                } else {
+                    this.doubt("", Doubt.Reads(block));
+                }
+            }
+        }
+    }
+
+    /// Hands a program the clipboard's text, in the way that it asked for it.
+    fn lendText(borrow mut this, block: u64, text: StringView) {
+        let encoded = toBase64(text.bytes());
+        this.line.typeInto(block, String.format($"\u{1B}]52;c;{encoded}\u{1B}\\").view().bytes());
+    }
+
+    // ---- closing ---------------------------------------------------------------------------------------------------
+
+    /// Whether the user wants to be asked before this closes.
+    fn asksFor(borrow this, method: StringView, params: borrow JsonValue) -> bool => match (this.config.asksToClose) {
+        Asks.Never => false,
+        Asks.Always => true,
+        Asks.Busy => this.isBusy(method, params),
+    };
+
+    /// Whether a program of what is to close works, waits for the user, or has just told how it ended.
+    fn isBusy(borrow this, method: StringView, params: borrow JsonValue) -> bool {
+        let others = (match (params.get("others")) { Some(value) => value.asBool(), null => null }) == Some(true);
+        let (block, window, session) =
+            (numberAt(params, "block") ?? 0, numberAt(params, "window") ?? 0, numberAt(params, "session") ?? 0);
+        for (one in this.state.blocks[..]) {
+            let doing = one.report.doing;
+            let ended = (doing == Doing.Done || doing == Doing.Failed) && one.unread;
+            if (doing != Doing.Working && doing != Doing.Blocked && !ended) { continue; }
+            let spot = this.state.spotOf(one.id) ?? { continue; };
+            let home = borrow this.state.sessions[spot.session];
+            let goes = match (method) {
+                "block.close" => if (others) one.id != block && home.windows[spot.window].contains(
+                    block,
+                ) else one.id == block,
+                "window.close" => if (others) home.windows[spot.window].id != window && this.sessionOf(
+                    window,
+                ) == home.id
+                    else home.windows[spot.window].id == window,
+                "session.close" => home.id == session,
+                _ => false,
+            };
+            if (goes) { return true; }
+        }
+        return false;
+    }
+
+    fn sessionOf(borrow this, window: u64) -> u64 => match (this.state.windowAt(window)) {
+        Some(at) => this.state.sessions[at.session].id,
+        null => 0,
+    };
+}

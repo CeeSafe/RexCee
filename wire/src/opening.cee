@@ -9,6 +9,54 @@ public fn isOpenable(text: StringView) -> bool {
     return false;
 }
 
+/// What a link begins with, before its colon; null when it is no link. A single letter is a disk of Windows.
+public fn schemeOf(link: StringView) -> StringView? {
+    let bytes = link.bytes();
+    var i: usize = 0;
+    while (i < bytes.length && bytes[i] != ':') {
+        let letter = (bytes[i] | 0x20) >= 'a' && (bytes[i] | 0x20) <= 'z';
+        let other = (bytes[i] >= '0' && bytes[i] <= '9') || bytes[i] == '+' || bytes[i] == '-' || bytes[i] == '.';
+        if (!letter && (i == 0 || !other)) { return null; }
+        i += 1;
+    }
+    return if (i < 2 || i + 1 >= bytes.length) null else Some(link[..i]);
+}
+
+/// Whether a text is a link that has another program than a browser do something, such as ssh:// or vscode://. The user has
+/// to agree to it. Not those that run what they hold, open the system's own tools or lead to files.
+public fn leadsToProgram(link: StringView) -> bool {
+    if (isOpenable(link)) { return false; }
+    for (b in link.bytes()) { if (b <= 0x20 || b == 0x7F || b == '"') { return false; } }
+    let scheme = schemeOf(link) ?? { return false; };
+    for (one in [
+        "http", "https", "file", "javascript", "vbscript", "data", "about", "blob", "view-source", "jar", "shell", "search", "help", "hcp",
+        "ldap", "local", "mk", "res", "applescript", "localhost",
+    ]) { if (scheme.equalsIgnoreAsciiCase(one)) { return false; } }
+    for (start in ["ms-", "search-", "x-apple", "microsoft"]) {
+        if (scheme.length >= start.length && scheme[..start.length].equalsIgnoreAsciiCase(start)) { return false; }
+    }
+    // A name that begins with a stroke may become an option of the program.
+    let rest = link[scheme.length + 1..];
+    return !rest.startsWith("-") && !rest.startsWith("//-");
+}
+
+/// Whether opening a file may run what is in it. Those without an ending may be scripts.
+public fn mayRun(path: StringView) -> bool {
+    let bytes = path.bytes();
+    var from = bytes.length;
+    while (from > 0 && bytes[from - 1] != '/' && bytes[from - 1] != '\\') { from -= 1; }
+    let name = path[from..];
+    let dot = name.lastIndexOf(".") ?? { return true; };
+    let ending = name[dot + 1..];
+    for (one in [
+        "app", "command", "tool", "terminal", "sh", "bash", "zsh", "fish", "csh", "ksh", "py", "pyw", "rb", "pl", "scpt", "applescript",
+        "workflow", "action", "pkg", "mpkg", "dmg", "prefpane", "desktop", "appimage", "run", "deb", "rpm", "jar", "jnlp", "exe",
+        "com", "bat", "cmd", "ps1", "psm1", "msi", "msix", "msp", "scr", "pif", "cpl", "lnk", "url", "webloc", "inetloc", "fileloc", "reg",
+        "hta", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msc", "chm", "settingcontent-ms", "appref-ms", "application", "iso", "vhd", "",
+    ]) { if (ending.equalsIgnoreAsciiCase(one)) { return true; } }
+    return false;
+}
+
 /// The name of the script that the programs in our terminals have as their browser.
 public const OPENER: StringView<static> = "/rexcee-open";
 

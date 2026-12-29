@@ -104,3 +104,19 @@ fn aUnitKeepsItsWords() -> Result<void, TestFailure> {
     Check.isTrue(unit.view().contains("\nExecStart=\"/a b/rex$$cee%%\" \"server\"\n"), unit.view())?;
     return Check.isTrue(unit.view().contains("\nEnvironment=\"SHELL=/bin/\\\"z$h\"\n"), unit.view());
 }
+
+@test
+fn linksToProgramsAreKnown() -> Result<void, TestFailure> {
+    for (one in ["ssh://me@host", "vscode://file/x", "VSCODE:x"]) { Check.isTrue(leadsToProgram(one), one)?; }
+    for (one in [
+        "https://a", "C:\\x", "file:///x", "ms-msdt:/id", "search-ms:x", "JavaScript:x", "ssh://-oProxyCommand=x", "a b:c", "x:",
+    ]) { Check.isTrue(!leadsToProgram(one), one)?; }
+    return Check.isTrue(schemeOf("ssh://x") == Some("ssh") && schemeOf("no scheme").isNull(), "the beginning");
+}
+
+@test
+fn filesThatMayRunAreKnown() -> Result<void, TestFailure> {
+    for (one in ["/a/run.sh", "C:\\x\\Setup.EXE", "/a/script", "/a.b/tool", "/a/x.app"]) { Check.isTrue(mayRun(one), one)?; }
+    for (one in ["/a/notes.txt", "/a.sh/picture.png", "main.cee"]) { Check.isTrue(!mayRun(one), one)?; }
+    return Ok();
+}

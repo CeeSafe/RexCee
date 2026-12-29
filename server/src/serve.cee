@@ -41,6 +41,7 @@ public fn serve() -> Result<void, ServeError> {
     let config = Config.load();
     server.keeper.resumes = config.resumes;
     server.recent.notes = config.recentFolders;
+    server.undoFor = config.undoTime as u64 * 1000;
     config.chooseAgent();
     server.setKeeping(config.keeps);
     server.takeRules(config);

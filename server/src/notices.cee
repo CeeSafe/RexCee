@@ -1,6 +1,8 @@
 // What programs have to tell their user: notices, as texts for the terminal. `OSC 9 ; text` is one, and `OSC 777 ; notify ;
 // title ; text`. The terminal passes over them, so they are read here, from the same bytes.
 
+import rex_wire;
+
 struct Notice {
     title: String;
     text: String;
@@ -16,12 +18,18 @@ enum Told {
     Asks,
     /// A shell shows its prompt.
     Prompt,
+    /// It puts a text on the clipboard, or wants to have what is there (OSC 52).
+    Copies(String),
+    WantsClipboard,
     /// The terminal is reset.
     Reset,
 }
 
 /// The longest notice; what is longer is no notice.
 const MOST_NOTICE: usize = 4096;
+
+/// The longest text for the clipboard, as it is written.
+const MOST_COPIED: usize = 1400000;
 
 enum Reading {
     Nothing,
@@ -60,7 +68,7 @@ impl Notices {
                         this.reading = Reading.CommandEscape;
                     } else if (b == 0x18 || b == 0x1A) {
                         this.reading = Reading.Nothing;
-                    } else if (this.held.length < MOST_NOTICE) {
+                    } else if (this.held.length < mostOf(this.held[..])) {
                         this.held.push(b);
                     }
                 }
@@ -75,9 +83,22 @@ impl Notices {
     }
 }
 
+fn mostOf(begun: Slice<u8>) -> usize =>
+    if (begun.length >= 3 && begun[..3] == "52;".bytes()) MOST_COPIED else MOST_NOTICE;
+
+/// What an `OSC 52` asks for, after its number: the names of clipboards, of which there is one here, and the text.
+fn copiedIn(rest: StringView) -> Told? {
+    let halves = rest.splitOnce(";") ?? { return null; };
+    if (halves.right == "?") { return Some(Told.WantsClipboard); }
+    let bytes = fromBase64(halves.right) ?? { return null; };
+    let copied = StringView.fromUtf8(bytes[..]) ?? { return null; };
+    return if (copied.length == 0) null else Some(Told.Copies(String.from(copied)));
+}
+
 fn toldIn(bytes: Slice<u8>) -> Told? {
-    if (bytes.length >= MOST_NOTICE) { return null; }
+    if (bytes.length >= mostOf(bytes)) { return null; }
     let whole = StringView.fromUtf8(bytes) ?? { return null; };
+    if (whole.startsWith("52;")) { return copiedIn(whole["52;".length..]); }
     if (whole.startsWith("7501;")) {
         let body = whole["7501;".length..].trim();
         return Some(if (body == "?") Told.Asks else Told.Report(String.from(body)));

@@ -21,6 +21,8 @@ A request is `{"id", "method", "params"}`; its answer `{"id", "result"}` or `{"i
 server sends `{"event": "state", "state"}` to those who watch, and `{"event": "size", "block", "columns", "rows"}` to those who
 show the block. Those who watch also get `{"event": "notice", "block", "title", "text"}` for what a program tells its user (OSC 9
 and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A window may be told `{"event": "open", "address"}`, and `{"event": "say", "text"}` to show. A size comes before the output that was written for it.
+Those who show a block get `{"event": "clipboard", "block", "text"}` when its program puts a text on the clipboard (OSC 52), and the same without
+`text` when it wants to read it: the answer is then typed into the block.
 
 `way` is `left`, `right`, `up` or `down`. `ratio` is the first part's share, 0.5 if left out.
 
@@ -90,7 +92,7 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | block.size | block, columns, rows | |
 
 `x`, `y`, `w` and `h` are parts of the window, from 0 to 1. `session.close`, `window.close` and `block.close` take `undo`: the
-programs then run on for 15 seconds, in which `state.undo` brings all back. With `others`, `window.close` closes the session's other windows
+programs then run on for as long as `undo-time` says, usually 15 seconds, in which `state.undo` brings all back. With `others`, `window.close` closes the session's other windows
 and `block.close` the window's other blocks. Those who show a block that was cleared get `{"event": "clear", "block"}`. In the state a block has `unread`, when it wrote
 something that no user had before them, and `alert`, when it rang the bell or told something then.
 

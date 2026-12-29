@@ -1,0 +1,94 @@
+import rex_config;
+import rex_model;
+import rex_wire;
+
+fn found(line: StringView, at: usize) -> String {
+    let (from, to) = addressAt(line, at);
+    return String.from(line[from..to]);
+}
+
+@test
+fn addressesAreFoundInLines() -> Result<void, TestFailure> {
+    Check.equalText("https://a.example/b_(c)", found("see (https://a.example/b_(c)), then", 12).view())?;
+    Check.equalText("https://a.example/", found("url=https://a.example/.", 6).view())?;
+    Check.equalText("", found("url=https://a.example/.", 2).view())?;
+    Check.equalText("mailto:me@a.example", found("<mailto:me@a.example>", 5).view())?;
+    Check.equalText("ssh://host", found("ssh://host", 9).view())?;
+    Check.equalText("http://a.example", found("\u{FF1A}http://a.example\u{3002}", 8).view())?;
+    Check.equalText("", found("javascript://x", 3).view())?;
+    return Check.equalText("", found("no address: here", 8).view());
+}
+
+@test
+fn namesLoseTheirPlaces() -> Result<void, TestFailure> {
+    Check.isTrue(withoutPlace("a.cee:12:3") == 5 && withoutPlace("a.cee:12") == 5, "line and column")?;
+    Check.isTrue(withoutPlace("a.cee") == 5 && withoutPlace(":12") == 3, "nothing to take off")?;
+    Check.isTrue(pathOf("//server/share", "/").isNull(), "nothing of the network is looked for")?;
+    return Check.isTrue(pathOf("no-such-file", "/").isNull(), "only what is there");
+}
+
+/// An app whose only block tells that it is at work.
+fn atWork() -> App {
+    var app = App.create();
+    let block = app.state.newBlock("", "/");
+    app.session = app.state.newSession("one");
+    let _ = app.state.newWindow(app.session, "", block, true);
+    let _ = app.tileFor(block);
+    app.state.blocks[0].report.doing = Doing.Working;
+    return app;
+}
+
+@test
+fn whatIsAtWorkClosesWithAQuestion() -> Result<void, TestFailure> {
+    var app = atWork();
+    app.perform("block-close");
+    Check.isTrue(app.closing.isSome(), "a program works")?;
+    app.perform("block-close");
+    Check.isTrue(app.closing.isNull() && app.asking == Asking.Nothing, "the same key again agrees")?;
+    app.perform("session-close");
+    Check.isTrue(app.closing.isSome(), "its session too")?;
+    app.closeField();
+    app.closing = null;
+    app.state.blocks[0].report.doing = Doing.Idle;
+    app.perform("window-close");
+    Check.isTrue(app.closing.isNull(), "an idle one closes")?;
+    app.state.blocks[0].report.doing = Doing.Working;
+    app.config = Config.read("ask-before-closing = never");
+    app.perform("window-close");
+    return Check.isTrue(app.closing.isNull(), "never means it");
+}
+
+@test
+fn onlyTheProgramWithTheKeysHasTheClipboard() -> Result<void, TestFailure> {
+    var app = atWork();
+    let block = app.focusedBlock();
+    app.hearClipboard(block, Some("one"), false);
+    Check.isTrue(app.copied.isNull(), "not while the user is elsewhere")?;
+    app.hearClipboard(block + 1, Some("one"), true);
+    Check.isTrue(app.copied.isNull(), "not another block")?;
+    app.hearClipboard(block, Some("one"), true);
+    Check.isTrue(app.copied.isSome(), "the one with the keys")?;
+    app.hearClipboard(block, null, true);
+    Check.isTrue(app.inDoubt == Doubt.Reads(block) && app.lends == 0, "reading is asked for")?;
+    Check.isTrue(app.chosen == 1, "and Return alone does not agree")?;
+    app.closeField();
+    app.settle(Doubt.Reads(block), "", 1);
+    app.hearClipboard(block, null, true);
+    Check.isTrue(app.asking == Asking.Nothing && app.lends == 0, "one that was refused is not asked about again")?;
+    app.config = Config.read("clipboard-read = always");
+    app.hearClipboard(block, null, true);
+    return Check.isTrue(app.lends == block, "unless it always may");
+}
+
+@test
+fn linksToProgramsAreAskedAbout() -> Result<void, TestFailure> {
+    var app = atWork();
+    app.openLink("nosuchprogram://x");
+    Check.isTrue(app.inDoubt == Doubt.Program && app.chosen == 2, "a question, with no as its answer")?;
+    app.closeField();
+    app.openLink("ms-msdt:/id");
+    Check.isTrue(app.inDoubt == Doubt.Nothing, "some are never opened")?;
+    app.config = Config.read("app-links = never");
+    app.openLink("nosuchprogram://x");
+    return Check.isTrue(app.inDoubt == Doubt.Nothing, "nor is any when they are off");
+}

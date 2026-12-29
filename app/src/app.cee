@@ -139,6 +139,17 @@ struct App {
     notice: String;
     noticeUntil: u64;
     copied: String?;
+    /// What the pointer is on in a terminal.
+    aim: Aim;
+    /// Why the user is asked about `opening`, or about the clipboard.
+    inDoubt: Doubt;
+    /// The block whose program gets the clipboard's text, or 0.
+    lends: u64;
+    /// The block whose program was refused it, and until when that holds.
+    refused: u64;
+    refusedUntil: u64;
+    /// What programs had for the clipboard, or wanted of it, until the next frame.
+    clips: Vector<Clip>;
     /// Whether this is the quick terminal, which shows a session of its own.
     isQuick: bool;
     /// Whether this is a window beside the main one.
@@ -266,6 +277,12 @@ impl App {
         notice: String.create(),
         noticeUntil: 0,
         copied: null,
+        aim: Aim.Nothing,
+        inDoubt: Doubt.Nothing,
+        lends: 0,
+        refused: 0,
+        refusedUntil: 0,
+        clips: Vector<Clip>.create(),
         isQuick: false,
         isOther: false,
         begins: null,
@@ -389,6 +406,14 @@ impl App {
             }
             "notice" => {
                 this.hearNotice(message);
+                return;
+            }
+            "clipboard" => {
+                let copied = match (message.get("text")) {
+                    Some(_) => Some(String.from(textAt(message, "text"))),
+                    null => null,
+                };
+                this.clips.push(Clip { block: numberAt(message, "block") ?? 0, copied: copied });
                 return;
             }
             "config" => {
@@ -545,6 +570,7 @@ impl App {
 
     fn openField(borrow mut this, asking: Asking) {
         this.opening.clear();
+        this.inDoubt = Doubt.Nothing;
         // What was asked before and left without an answer.
         this.closing = null;
         if (asking != Asking.Reading) { this.endReading(); }
@@ -557,6 +583,7 @@ impl App {
 
     fn closeField(borrow mut this) {
         this.opening.clear();
+        this.inDoubt = Doubt.Nothing;
         if (this.asking == Asking.Find) { this.endFind(); }
         this.endReading();
         if (this.asking == Asking.Theme) { this.looksAnew = true; }
@@ -598,7 +625,16 @@ impl App {
     fn close(borrow mut this, method: StringView, params: JsonValue) {
         var all = params;
         all.insert("undo", JsonValue.fromBool(true));
-        if (this.config.asksToClose) {
+        // The same key again agrees.
+        if (this.asking == Asking.Sure) {
+            let again = match (borrow this.closing) { Some(one) => one.method.view() == method, null => false };
+            if (again) {
+                if (this.closing.take() is Some(one)) { this.line.ask(one.method.view(), one.params); }
+                this.closeField();
+                return;
+            }
+        }
+        if (this.asksFor(method, all)) {
             this.openField(Asking.Sure);
             this.closing = Some(Closing { method: String.from(method), params: all });
             return;
@@ -839,6 +875,14 @@ impl WindowApp for App {
         this.keys(mut ui);
         this.tellShown(ui);
         this.tellNews(ui);
+        while (this.clips.length > 0) {
+            let one = this.clips.remove(0);
+            this.hearClipboard(
+                one.block,
+                match (borrow one.copied) { Some(text) => Some(text.view()), null => null },
+                this.hasKeys(ui),
+            );
+        }
         this.countNews();
         this.watchFile(ui);
         this.draw(mut ui, metrics);
@@ -848,6 +892,12 @@ impl WindowApp for App {
     fn after(borrow mut this, ui: borrow mut Ui, window: borrow mut Window, _raster: borrow mut Raster) {
         // The Ui's own clipboard is short.
         if (this.copied.take() is Some(text)) { let _ = window.setClipboardText(text.view()); }
+        let borrower = replace(mut this.lends, 0);
+        if (borrower != 0) {
+            var held = String.create();
+            if (!window.clipboardText(mut held) || held.length > MOST_LENT) { held.clear(); }
+            this.lendText(borrower, held.view());
+        }
         if (replace(mut this.turnsFull, false)) { setFullScreen(window, !isFullScreen(window)); }
         if (replace(mut this.pastesPicture, false)) {
             this.pastePicture();

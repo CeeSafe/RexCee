@@ -118,13 +118,20 @@ impl App {
 
     /// The two answers to whether something is to close.
     fn listAnswers(borrow mut this, ui: borrow mut Ui, entered: bool) {
-        if (ui.keyHit(Key.Down) || ui.keyHit(Key.Up)) { this.chosen = 1 - this.chosen.min(1); }
-        var taken: usize? = if (entered) Some(this.chosen.min(1)) else null;
-        let opens = this.opening.length > 0;
-        let titles: [StringView<static>; 2] = if (opens) ["Open It Here", "Do Not"]
-            else if (this.installs()) ["Install It", "Show Its Page"]
-            else if (this.restarts()) ["Restart It", "Let It Run"] else ["Close It", "Keep It"];
-        if (opens) {
+        let opens = this.inDoubt != Doubt.Nothing;
+        var titles = answersTo(this.inDoubt);
+        if (!opens) {
+            let two: [StringView<static>; 2] = if (this.installs()) ["Install It", "Show Its Page"]
+                else if (this.restarts()) ["Restart It", "Let It Run"] else ["Close It", "Keep It"];
+            titles.clear();
+            for (one in two) { titles.push(one); }
+        }
+        let count = titles.length;
+        this.chosen = this.chosen.min(count - 1);
+        if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % count; }
+        if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + count - 1) % count; }
+        var taken: usize? = if (entered) Some(this.chosen) else null;
+        if (this.opening.length > 0) {
             // Its beginning tells where it leads, and a long one would run out of the card.
             let address = this.opening.view();
             var most = address.length.min(70);
@@ -144,15 +151,16 @@ impl App {
                 look(12.0, this.colors.quiet),
             );
         }
-        for (i in 0..2usize) {
+        for (i in 0..count) {
             if (choiceRow(mut ui, this.colors, titles[i], titles[i], "", i == this.chosen)) { taken = Some(i); }
         }
         let answer = taken ?? { return; };
         let address = this.opening.clone();
+        let doubt = replace(mut this.inDoubt, Doubt.Nothing);
         this.closeField();
         ui.requestFrame();
         if (opens) {
-            if (answer == 0 && !openOutside(address.view())) { this.say("It cannot be opened"); }
+            this.settle(doubt, address.view(), answer);
             return;
         }
         if (this.installs()) {
@@ -183,17 +191,22 @@ impl App {
     fn openFor(borrow mut this, address: StringView) {
         if (this.host.length == 0) {
             let isFile = (File.kind(address).ok() ?? null).isSome() && !address.startsWith("-");
-            if ((!isFile && !isOpenable(address)) || !openOutside(address)) { this.say("It cannot be opened"); }
+            if (!isFile) {
+                this.openLink(address);
+            } else if (!openOutside(address)) {
+                this.say("It cannot be opened");
+            }
             return;
         }
-        if (!isOpenable(address)) {
+        let toProgram = leadsToProgram(address) && this.config.appLinks != Allows.Never;
+        if (!isOpenable(address) && schemeOf(address).isSome() && !toProgram) {
+            this.say("The other computer wanted a link opened that is not allowed");
+            return;
+        }
+        if (!isOpenable(address) && !toProgram) {
             this.say("That file is on the other computer: copy it with `rexcee cp`");
             return;
         }
-        // One question at a time, and none in the middle of another list.
-        if (this.asking != Asking.Nothing) { return; }
-        this.openField(Asking.Sure);
-        this.opening = String.from(address);
-        this.chosen = 1;
+        this.doubt(address, Doubt.Away);
     }
 }

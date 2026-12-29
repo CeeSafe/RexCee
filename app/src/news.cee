@@ -68,7 +68,7 @@ impl App {
     /// A program's notice came.
     fn hearNotice(borrow mut this, message: borrow JsonValue) {
         // The main window tells of it.
-        if (!this.isMain()) { return; }
+        if (!this.isMain() || !this.config.programNotices) { return; }
         let block = numberAt(message, "block") ?? 0;
         let b = this.state.blockAt(block) ?? { return; };
         let given = textAt(message, "title");

@@ -85,6 +85,18 @@ Open @("60:key:f6", "110:type:one", "140:key:enter")
 Until "a window opens in one of them" ($was + 1) { @((State).blocks | Where-Object folder -eq "$d\one").Count }
 Shut
 
+"-- links in a terminal"
+$line = "rexcee://session/one " * 3
+$link = ((& $bin new -n links -- powershell -NoProfile -Command "1..60 | % { '$line' }; Start-Sleep 600") | Out-String).Trim()
+Until "the links are written" True { (& $bin capture -b $link | Out-String).Contains("rexcee://session/one") }
+$links = @((State).sessions | Where-Object label -eq "links")[0].id
+Open @("200:move:460,200", "300:click:460,200,2") "rexcee://session/links"
+Until "the window shows them" $links { (Clients).session }
+# The frames of such a window come slowly here: the click may be 20 seconds away.
+foreach ($i in 1..40) { if ((Clients).session -eq $one) { break }; Start-Sleep -Milliseconds 500 }
+Until "a click with Ctrl opens one" $one { (Clients).session }
+Shut
+
 "-- the background, and the bar that hides"
 Open @("60:key:f8", "150:key:f7", "220:move:600,2")
 Until "a block goes there" 1 { @((& $bin ls) | Select-String -SimpleMatch "in the background").Count }

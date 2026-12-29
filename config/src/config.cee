@@ -107,7 +107,15 @@ public struct Config {
     public wheelSpeed: f32;
     /// How many rows of its past a terminal keeps.
     public scrollback: usize;
-    public asksToClose: bool;
+    public asksToClose: Asks;
+    /// For how many seconds what was closed can come back.
+    public undoTime: u32;
+    /// Links such as ssh://, which another program than a browser opens; and which of them need no question.
+    public appLinks: Allows;
+    public trustedLinks: String;
+    public clipboardWrite: bool;
+    public clipboardRead: Allows;
+    public programNotices: bool;
     public keeps: Keeps;
     public resumes: Resumes;
     /// The keys that may follow are listed, and those of the copy mode.
@@ -195,7 +203,13 @@ impl Config {
         optionIsAlt: false,
         wheelSpeed: 1.0,
         scrollback: 10000,
-        asksToClose: false,
+        asksToClose: Asks.Busy,
+        undoTime: 15,
+        appLinks: Allows.Ask,
+        trustedLinks: String.create(),
+        clipboardWrite: true,
+        clipboardRead: Allows.Ask,
+        programNotices: true,
         keeps: Keeps.All,
         resumes: Resumes.Ask,
         keyHints: true,
@@ -709,7 +723,11 @@ public fn sample() -> String {
         # wheel-speed = 1
         # How many rows of its past a new terminal keeps.
         # scrollback = 10000
-        # ask-before-closing = off
+        # Closing asks first: never, always, or busy: while a program there says that it works or waits for you, or has just
+        # ended what it did.
+        # ask-before-closing = busy
+        # For so many seconds what was closed can come back with its programs; 0 ends them at once.
+        # undo-time = 15
         # What the server keeps in a folder that is yours alone, and brings back when it starts again: all, with what the blocks
         # have shown; the layout; or nothing. There is a new shell in each block's folder.
         # keep-sessions = all
@@ -755,6 +773,14 @@ public fn sample() -> String {
 
         # Links that programs open go to the computer where the window is: BROWSER is set in new blocks, unless it was set. Not on Windows.
         # links-to-window = on
+        # Links such as ssh:// or vscode:// have another program do something: ask, always or never. Those named need no question.
+        # app-links = ask
+        # trusted-links = ssh vscode
+        # A program in the block with the keys may put text on the clipboard (OSC 52), and may read it: ask, always or never.
+        # clipboard-write = on
+        # clipboard-read = ask
+        # What programs tell with OSC 9 and OSC 777, and `rexcee notify`.
+        # program-notices = on
 
         # Other computers that have RexCee, for the window's sidebar and `rexcee --host laptop`: the address as ssh takes it,
         # and after a space how the command line is called there, if not `rexcee`.

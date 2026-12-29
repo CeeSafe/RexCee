@@ -162,7 +162,7 @@ fn printLog(count: usize, follows: bool) -> Result<i32, String> {
 /// What `open` was given, as a window can open it: an address, or a file's whole path.
 fn openable(given: StringView, isAway: bool) -> Result<String, String> {
     let there = (File.kind(given).ok() ?? null).isSome();
-    if (!there && isOpenable(given)) { return Ok(text(given)); }
+    if (!there && (isOpenable(given) || leadsToProgram(given))) { return Ok(text(given)); }
     if (!there) { return Err(String.format($"neither a file nor an address: {given}")); }
     if (isAway) { return Err(text("a file has to be there first: see `rexcee cp`")); }
     let bytes = given.bytes();

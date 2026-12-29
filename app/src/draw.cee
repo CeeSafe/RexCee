@@ -629,6 +629,7 @@ impl App {
             params.insert("rows", JsonValue.fromU64(tile.rows as u64));
             this.line.ask("block.size", params);
         }
+        this.seekLinks(i);
         if (types && this.onlyWatches) { this.say("You may only watch here"); }
     }
 
@@ -688,7 +689,10 @@ impl App {
         let opened = this.fieldFocus;
         this.fieldFocus = false;
         if (opened) { ui.setFocus(hashId("field")); }
-        if (ui.keyPressed(Key.Escape) || ui.pressedOutside(hashId("field-card"), 0)) {
+        // The press that opened it, on a link, is not one beside it.
+        if (ui.keyPressed(Key.Escape) || (!opened && ui.pressedOutside(hashId("field-card"), 0))) {
+            // The program waits for an answer.
+            if (this.inDoubt is Doubt.Reads(block)) { this.lendText(block, ""); }
             this.closeField();
             ui.requestFrame();
             return;
@@ -717,7 +721,10 @@ impl App {
                 if (this.host.length > 0) "Port to bring to this computer" else "Port to open in the browser",
             Asking.Programs => "Program whose number is to be copied",
             Asking.Sure =>
-                if (this.opening.length > 0) "The other computer wants this opened"
+                if (this.inDoubt == Doubt.Away) "The other computer wants this opened"
+                    else if (this.inDoubt == Doubt.Program) "Open this with another program?"
+                    else if (this.inDoubt == Doubt.Runs) "Open this file? That may run it"
+                    else if (this.inDoubt != Doubt.Nothing) "The program here wants to read the clipboard"
                     else if (this.installs()) "Install the new version?"
                     else if (this.restarts()) "Restart the server? All programs end"
                     else "Close it, with its programs?",
@@ -729,8 +736,8 @@ impl App {
         );
         // The click that opened the field ends outside of it, for which the field gives the keys away.
         if (opened) { ui.setFocus(hashId("field")); }
-        // What another computer asks for is not agreed to by what the user was typing just then.
-        if (this.fieldLength != before && this.opening.length == 0) { this.chosen = 0; }
+        // What a program asks for is not agreed to by what the user was typing just then.
+        if (this.fieldLength != before && this.inDoubt == Doubt.Nothing) { this.chosen = 0; }
         var act = String.create();
         if (this.asking == Asking.Command) {
             let all = offered(this.config, this.fieldText());

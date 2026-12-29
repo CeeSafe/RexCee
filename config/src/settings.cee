@@ -73,6 +73,33 @@ public enum Headers {
     Never,
 }
 
+/// Whether the user is asked before something closes.
+@derive(Equal)
+public enum Asks {
+    Never,
+    /// While a program there works, waits for the user, or has just ended what it did.
+    Busy,
+    Always,
+}
+
+/// What a program may have done that reaches beyond its terminal.
+@derive(Equal)
+public enum Allows {
+    Ask,
+    Always,
+    Never,
+}
+
+/// By the word of a setting; `Ask` for any other.
+fn allowsOf(word: StringView) -> Allows =>
+    if (word == "always") Allows.Always else if (word == "never") Allows.Never else Allows.Ask;
+
+fn allowsWord(value: Allows) -> String => String.from(match (value) {
+    Allows.Ask => "ask",
+    Allows.Always => "always",
+    Allows.Never => "never",
+});
+
 /// What becomes of the command that brings a program back, after the server was restarted.
 @derive(Equal)
 public enum Resumes {
@@ -92,7 +119,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 54;
+public const SETTINGS: usize = 60;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -120,7 +147,8 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("option-key", "Option Key on a Mac", SettingKind.Choice("text alt")),
     setting("wheel-speed", "Speed of the Wheel", SettingKind.Number(0.25, 10.0, 0.25)),
     setting("scrollback", "Rows Kept of the Past", SettingKind.Number(100.0, 100000.0, 1000.0)),
-    setting("ask-before-closing", "Ask Before Closing", SettingKind.Switch),
+    setting("ask-before-closing", "Ask Before Closing", SettingKind.Choice("never busy always")),
+    setting("undo-time", "Seconds to Undo Closing", SettingKind.Number(0.0, 600.0, 5.0)),
     setting("key-hints", "Show Which Keys May Follow", SettingKind.Switch),
     setting("keep-sessions", "Keep for a Restart of the Server", SettingKind.Choice("all layout nothing")),
     setting("resume-programs", "Programs That Can Start Again", SettingKind.Choice("ask always never")),
@@ -141,6 +169,11 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("activity-idle", "Idle Programs in Activity", SettingKind.Switch),
     setting("windows-in", "Where Windows Are Listed", SettingKind.Choice("both tabs sidebar")),
     setting("links-to-window", "Links of Programs Open Where the Window Is", SettingKind.Switch),
+    setting("app-links", "Links That Lead to Other Programs", SettingKind.Choice("ask always never")),
+    setting("trusted-links", "Such Links That Open Without a Question", SettingKind.Text),
+    setting("clipboard-write", "Programs May Put Text on the Clipboard", SettingKind.Switch),
+    setting("clipboard-read", "Programs May Read the Clipboard", SettingKind.Choice("ask always never")),
+    setting("program-notices", "Notices That Programs Send", SettingKind.Switch),
     setting("connect-hosts", "Connect to All Computers at the Start", SettingKind.Switch),
     setting("ssh-agent-for", "Computers That May Use Your SSH Agent", SettingKind.Text),
     setting("tray", "Icon in the Tray or Menu Bar", SettingKind.Switch),
@@ -217,7 +250,17 @@ impl Config {
         "option-key" => String.from(if (this.optionIsAlt) "alt" else "text"),
         "wheel-speed" => numberText(this.wheelSpeed as f64),
         "scrollback" => numberText(round<f64>(this.scrollback)),
-        "ask-before-closing" => wordOf(this.asksToClose),
+        "ask-before-closing" => String.from(match (this.asksToClose) {
+            Asks.Never => "never",
+            Asks.Busy => "busy",
+            Asks.Always => "always",
+        }),
+        "undo-time" => numberText(this.undoTime as f64),
+        "app-links" => allowsWord(this.appLinks),
+        "trusted-links" => this.trustedLinks.clone(),
+        "clipboard-write" => wordOf(this.clipboardWrite),
+        "clipboard-read" => allowsWord(this.clipboardRead),
+        "program-notices" => wordOf(this.programNotices),
         "key-hints" => wordOf(this.keyHints),
         "resume-programs" => String.from(match (this.resumes) {
             Resumes.Ask => "ask",
@@ -271,6 +314,8 @@ impl Config {
             SettingKind.Choice(words) => {
                 var known = false;
                 for (word in words.split(" ")) { if (word == value) { known = true; } }
+                // It was a switch before 1.5.
+                if (name == "ask-before-closing" && switchOf(value).isSome()) { known = true; }
                 if (!known) { return Some(String.format($"{name} is one of: {words}")); }
             }
             SettingKind.Text => {}
@@ -334,7 +379,27 @@ impl Config {
             "option-key" => { this.optionIsAlt = value == "alt"; }
             "wheel-speed" => { this.wheelSpeed = round<f32>(number); }
             "scrollback" => { this.scrollback = truncate<usize>(number); }
-            "ask-before-closing" => { this.asksToClose = on; }
+            "ask-before-closing" => {
+                let old = switchOf(value);
+                this.asksToClose = if (value == "always" || old == Some(true)) Asks.Always
+                    else if (value == "never" || old == Some(false)) Asks.Never else Asks.Busy;
+            }
+            "undo-time" => { this.undoTime = truncate<u32>(number); }
+            "app-links" => { this.appLinks = allowsOf(value); }
+            "trusted-links" => {
+                for (word in value.split(" ")) {
+                    for (b in word.bytes()) {
+                        let fits = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '+' || b == '.';
+                        if (!fits) {
+                            return Some(String.format($"{name} are the beginnings of links, such as: ssh vscode"));
+                        }
+                    }
+                }
+                this.trustedLinks = String.from(value);
+            }
+            "clipboard-write" => { this.clipboardWrite = on; }
+            "clipboard-read" => { this.clipboardRead = allowsOf(value); }
+            "program-notices" => { this.programNotices = on; }
             "key-hints" => { this.keyHints = on; }
             "resume-programs" => {
                 this.resumes =

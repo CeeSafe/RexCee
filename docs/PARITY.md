@@ -2,7 +2,7 @@
 
 What Rex says that it does and RexCee does not yet, and in which order that is to come. The source is what Rex 1.0.2 tells of itself:
 the help of its commands, and the lists of actions, methods and kinds of blocks that its command line prints. Its window lists 239
-actions, of which about 90 are single settings. RexCee's has 114 commands, 4 more that take a text or a number, and 54 settings; before phase 14 it had 47 commands.
+actions, of which about 90 are single settings. RexCee's has 114 commands, 4 more that take a text or a number, and 60 settings; before phase 14 it had 47 commands.
 
 | Phase | What comes | State |
 |---|---|---|
@@ -35,6 +35,19 @@ A third comparison, after 1.3.0, found these. They compare lists, not how each t
 | 31 | **Addresses and entries.** `rexcee://` on Windows and Linux, and an entry among Linux's programs | done |
 | 32 | **Smaller things.** Folders used lately, a chosen socket of the ssh agent, colour and strength of the active block's edge, block headers and a toolbar that hide, icons of windows | done; the icons are letters on a colour, not the logos of programs |
 | 33 | **Command line.** A terminal type of RexCee's own for other computers, names for connected windows, blocks without a window, a channel for updates | done; no version was put into the channel yet |
+
+A fourth comparison, after 1.4.0, read Rex's public reference pages (actions, settings, commands, events) and its list of changes up to
+its server 1.1.0-preview.4. It found:
+
+| Phase | What comes | State |
+|---|---|---|
+| 34 | **Links and questions.** Addresses and names of files in a terminal open with a click, which the window did not do at all; links to other programs ask first; programs reach the clipboard (OSC 52); closing asks while a program is at work; the time to undo; notices of programs can be off | done. Clicks were played by a script, not tried by hand |
+| 35 | **Quick terminal and tabs.** Its edge, size and computer, and whether it hides when it loses the keys; the last window of a session closed without the session; generated titles before those of shells; the corner of floats that were put away | to do |
+| 36 | **Command line.** The list of methods with what they take; hosts added, changed, removed and checked; completion for nushell; a port of here opened there for as long as it is needed | to do |
+| 37 | **Events.** A block's title, program, ports, size and state; windows renamed or made active; clients that come and go, for reactions in the configuration | to do |
+| 38 | **Looks.** Fonts for bold and italic, the colours of a selection, the thickness of the cursor, clear windows, how the edges of terminals are filled, iTerm2's colour files | to do; CeeUI decides how much of it can be done |
+| 39 | **Blocks of other kinds.** A browser of files and a viewer (text, tables, JSON, pictures, what is in archives) | to do. Rex has them in a preview |
+| 40 | **Blocks of another computer** beside those of this one, in one window | to do. Rex has them in a preview |
 
 These wait for CeeUI or CeeSafe: ligatures, space between letters, the pace of the cursor's blinking, smooth scrolling, trackpad
 gestures, animations, and an icon in Linux's tray.

@@ -124,3 +124,17 @@ fn reportsAreFoundInWhatIsWritten() -> Result<void, TestFailure> {
         "in their order",
     );
 }
+
+@test
+fn programsReachTheClipboard() -> Result<void, TestFailure> {
+    var n = Notices.create();
+    let all = n.feed("a\u{1B}]52;c;b25l\u{7}\u{1B}]52;c;?\u{1B}\\\u{1B}]52;c;%%\u{7}\u{1B}]52;c;\u{7}".bytes());
+    Check.isTrue(all.length == 2 && all[1] is Told.WantsClipboard, "a text, and a wish for one")?;
+    Check.isTrue(all[0] is Told.Copies(_), "the text")?;
+    if (borrow all[0] is Told.Copies(copied)) { Check.equalText("one", copied.view())?; }
+    // Longer than a notice may be.
+    var long = String.from("\u{1B}]52;;");
+    for (_ in 0..3000) { long.append("b25l"); }
+    long.append("\u{7}");
+    return Check.isTrue(n.feed(long.view().bytes()).length == 1, "a long one");
+}

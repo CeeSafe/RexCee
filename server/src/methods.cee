@@ -97,6 +97,7 @@ impl Server {
                 let config = Config.load();
                 this.shell = config.shell.clone();
                 this.past = config.scrollback;
+                this.undoFor = config.undoTime as u64 * 1000;
                 this.keeper.resumes = config.resumes;
                 this.setRecent(config.recentFolders);
                 config.chooseAgent();
