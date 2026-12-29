@@ -33,7 +33,7 @@ Those who show a block get `{"event": "clipboard", "block", "text"}` when its pr
 | server.stop | forget (nothing is kept, and what was is taken away) | |
 | config.reload | | the server reads the configuration again, and those who watch get `{"event": "config"}` |
 | state.undo | | block: the first of what was closed last with `undo` and is back |
-| client.show | session (that the user has before them, or 0), commands (a list of names), name (of the client, taken the first time) | |
+| client.show | session (that the user has before them, or 0), commands (a list of names), name (of the client, taken the first time), aside (this session is not one to begin with, as the quick terminal's) | |
 | client.list | all | the clients that gave commands, or all: client, session, commands, shows (blocks), idle (seconds since it was used), limited, asks (it is the one that asks), name |
 | client.do | name, client | that client, else the one used last, is told to do it |
 | client.do, with the name of one of the user's own commands | args, block | as script.run; no window is needed |
@@ -53,7 +53,7 @@ Those who show a block get `{"event": "clipboard", "block", "text"}` when its pr
 | folder.list | path, `~` for the home folder | path, windows (true there), folders, files: names without control characters |
 | file.begin | name | path of an empty file in `<socket>.files`, windows |
 | file.add | data: base64 of what follows, up to 64 MiB in all | |
-| state.get | | the state |
+| state.get | | the state; its `last` is the session that a window showed last |
 | state.watch | | the state as an event, now and with each change |
 | session.create | name, window (its name), and *start* | session, window, block |
 | session.rename, session.close | session; name | |

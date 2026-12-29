@@ -203,9 +203,55 @@ impl App {
         } else if (all[i].block != 0) {
             this.showBlock(all[i].block);
         } else {
-            this.session = all[i].session;
-            this.keyed = 0;
+            this.visitSession(all[i].session);
         }
+    }
+
+    /// Shows a session, in it the window that waits for its user, if one does that the user has not seen.
+    fn visitSession(borrow mut this, session: u64) {
+        let s = this.state.sessionAt(session) ?? { return; };
+        this.session = session;
+        this.keyed = 0;
+        let active = this.state.sessions[s].active;
+        var waits: u64 = 0;
+        for (w in 0..this.state.sessions[s].windows.length) {
+            let window = borrow this.state.sessions[s].windows[w];
+            if (window.muted) { continue; }
+            for (id in window.blocks()[..]) {
+                let one = borrow this.state.blocks[this.state.blockAt(id) ?? { continue; }];
+                if (!one.unread || (!one.alert && one.report.doing != Doing.Blocked)) { continue; }
+                // The window that shows anyway comes first.
+                if (window.id == active) { return; }
+                if (waits == 0) { waits = id; }
+            }
+        }
+        if (waits != 0) { this.line.ask("block.focus", blockParams(waits)); }
+    }
+
+    /// Notes which session shows, for the way back to it.
+    fn noteSession(borrow mut this) {
+        let n = this.visited.length;
+        if (this.shownSession().isNull() || (n > 0 && this.visited[n - 1] == this.session)) { return; }
+        var i: usize = 0;
+        while (i < this.visited.length) {
+            if (this.visited[i] == this.session || this.state.sessionAt(this.visited[i]).isNull()) {
+                let _ = this.visited.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        this.visited.push(this.session);
+    }
+
+    /// The session that showed last of those that are there, but for the one that shows; or 0.
+    fn lastSession(borrow this) -> u64 {
+        var i = this.visited.length;
+        while (i > 0) {
+            i -= 1;
+            let one = this.visited[i];
+            if (one != this.session && this.state.sessionAt(one).isSome()) { return one; }
+        }
+        return 0;
     }
 
     /// Shows a block, and gives it the keys.
@@ -366,6 +412,10 @@ impl App {
                         windowParams(this.state.sessions[at.session].windows[at.window].id),
                     );
                 }
+            }
+            "session-last" => {
+                let last = this.lastSession();
+                if (last != 0) { this.visitSession(last); } else { this.say("No other session was shown yet"); }
             }
             "session-up" => { this.moveSession(true); }
             "session-down" => { this.moveSession(false); }

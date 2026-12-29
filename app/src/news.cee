@@ -136,7 +136,9 @@ impl App {
         if (!this.known) { return; }
         let now = if (this.hasKeys(ui)) this.session else 0;
         if (this.told == Some(now)) { return; }
-        let params = shownParams(now, this.told.isNull() && this.host.length == 0);
+        var params = shownParams(now, this.told.isNull() && this.host.length == 0);
+        // The next window begins with what showed last, which the quick terminal's own is not.
+        if (this.isQuick) { params.insert("aside", JsonValue.fromBool(true)); }
         this.told = Some(now);
         this.line.ask("client.show", params);
     }

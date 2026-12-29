@@ -56,7 +56,7 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     method("client.list", "all:yes?", "list", "The windows that are connected; with all every connection"),
     method(
         "client.show",
-        "session:number? commands:words? name:text? asks:yes?",
+        "session:number? commands:words? name:text? asks:yes? aside:yes?",
         "",
         "A window tells what its user has before them and what it can do",
     ),

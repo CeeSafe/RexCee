@@ -159,9 +159,11 @@ public struct State {
     public revision: u64;
     /// A session stays when its last window went.
     public keepsEmpty: bool;
+    /// The session that a user had before them last, or 0.
+    public last: u64;
 
     public fn create() -> State => State {
-        sessions: Vector<Session>.create(), blocks: Vector<Block>.create(), next: 1, revision: 0, keepsEmpty: false,
+        sessions: Vector<Session>.create(), blocks: Vector<Block>.create(), next: 1, revision: 0, keepsEmpty: false, last: 0,
     };
 
     fn number(borrow mut this) -> u64 {
@@ -549,6 +551,7 @@ public struct State {
         }
         var out = JsonValue.object();
         out.insert("revision", JsonValue.fromU64(this.revision));
+        if (this.last != 0) { out.insert("last", JsonValue.fromU64(this.last)); }
         out.insert("sessions", sessions);
         out.insert("blocks", blocks);
         return out;
@@ -558,6 +561,7 @@ public struct State {
     public fn fromJson(value: borrow JsonValue) -> State? {
         var state = State.create();
         state.revision = numberAt(value, "revision") ?? { return null; };
+        state.last = numberAt(value, "last") ?? 0;
         let sessions = (value.get("sessions") ?? { return null; }).asArray() ?? { return null; };
         for (i in 0..sessions.length) {
             let from = borrow sessions[i];

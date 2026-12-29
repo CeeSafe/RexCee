@@ -100,6 +100,7 @@ impl App {
         this.state = one.state;
         this.known = one.known;
         this.session = one.session;
+        this.visited.clear();
         this.onlyWatches = one.onlyWatches;
         this.lost = one.lost;
         this.again = one.again;

@@ -80,7 +80,14 @@ is "with always it runs at once" "again with it's back" "$(cat "$dir/again" 2>/d
 printf 'resume-programs = never\n' > "$dir/config"; "$bin" config reload; rm -f "$dir/again"
 again; sleep 2; is "with never it does not" "" "$(cat "$dir/again" 2>/dev/null)$("$bin" resume -s back)"
 "$bin" close back; "$bin" close gone; "$bin" close mine
-: > "$dir/config"; "$bin" config reload; "$bin" new -n one >/dev/null
+: > "$dir/config"; "$bin" config reload
+"$bin" new -n quiet >/dev/null; "$bin" api session.fold '{"session":'"$("$bin" ls | sed -n 's/^s\([0-9]*\)  quiet.*/\1/p')"'}' >/dev/null
+"$bin" api window.mute '{"window":'"$("$bin" ls | sed -n '/quiet/,$p' | grep -o ' w[0-9]*' | head -1 | tr -d ' w')"'}' >/dev/null
+again; said=$("$bin" api state.get)
+is "a folded session stays folded" 1 "$(echo "$said" | grep -o '"folded":true' | wc -l | tr -d ' ')"
+is "and a muted window muted" 1 "$(echo "$said" | grep -o '"muted":true' | wc -l | tr -d ' ')"
+"$bin" api session.close '{"session":'"$("$bin" ls | sed -n 's/^s\([0-9]*\)  quiet.*/\1/p')"',"undo":true}' >/dev/null; "$bin" api state.undo >/dev/null; is "one that is brought back is still folded" 1 "$("$bin" api state.get | grep -o '"folded":true' | wc -l | tr -d ' ')"
+"$bin" close quiet; "$bin" new -n one >/dev/null
 p=$(pid); "$bin" server stop --forget >/dev/null; gone "$p" >/dev/null
 is "a server that is to forget does" "" "$("$bin" ls)"
 "$bin" new -n one >/dev/null; p=$(pid); "$bin" server stop >/dev/null; gone "$p" >/dev/null

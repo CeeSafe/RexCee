@@ -67,7 +67,8 @@ impl App {
                 for (i in 0..this.state.sessions.length) {
                     let one = borrow this.state.sessions[i];
                     if (one.label.view() == name.view() || Some(one.id) == number) {
-                        this.session = one.id;
+                        let id = one.id;
+                        this.visitSession(id);
                         return;
                     }
                 }

@@ -249,6 +249,10 @@ impl Server {
                 let session = numberAt(params, "session") ?? 0;
                 let another = this.clients[client].session != session;
                 this.clients[client].session = session;
+                if (!flagAt(params, "aside") && session != this.state.last && this.state.sessionAt(session).isSome()) {
+                    this.state.last = session;
+                    this.state.touch();
+                }
                 this.clients[client].used = Timer.now();
                 if (this.clients[client].name.length == 0) {
                     this.clients[client].name = this.freeName(textAt(params, "name"));

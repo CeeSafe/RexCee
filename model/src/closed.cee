@@ -11,6 +11,7 @@ public struct Closed {
     label: String;
     /// The session's place among the others.
     place: usize;
+    folded: bool;
     tabs: Vector<KeptTab>;
     public blocks: Vector<Block>;
 }
@@ -47,6 +48,7 @@ impl State {
             session: this.sessions[s].id,
             label: this.sessions[s].label.clone(),
             place: s,
+            folded: this.sessions[s].folded,
             tabs: Vector<KeptTab>.create(),
             blocks: Vector<Block>.create(),
         };
@@ -80,7 +82,7 @@ impl State {
                     label: closed.label.clone(),
                     windows: Vector<Tab>.create(),
                     active: 0,
-                    folded: false,
+                    folded: closed.folded,
                 },
             );
         }

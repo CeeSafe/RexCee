@@ -28,6 +28,7 @@ impl App {
         this.host = String.from(name);
         this.state = State.create();
         this.session = 0;
+        this.visited.clear();
         this.awaited = 0;
         this.follow = 0;
         this.again = Again.none();

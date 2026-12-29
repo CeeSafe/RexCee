@@ -260,6 +260,9 @@ the program gets any. Return sends them with a Return behind them, Shift-Return 
 until you come back. Files that you drop there and pictures that you paste go into the text as paths. `write-sends = command-return` has
 Return make lines, and Command-Return (elsewhere Ctrl-Return) send.
 
+When a session closes, the one that you used last shows, and "Last Used Session" goes back and forth between two. RexCee opens with the
+session that showed last. Going to a session shows the window in it whose program waits for you, unless you have seen that it does.
+
 A secondary click on a terminal or its head, on a window's tab or on a session or window in the sidebar shows what can be done with it: a window
 that does not show can be read, muted, renamed, moved and closed there without going to it. When a program in the terminal takes the
 mouse, the click there is the program's; the block's head and the sidebar still show their menus.

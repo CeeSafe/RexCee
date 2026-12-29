@@ -212,8 +212,12 @@ impl App {
         if (active != 0) { this.showBlock(active); }
         if ((to != 0 || active != 0) && this.asking == Asking.Filter) { this.closeField(); }
         if (to != 0) {
-            this.session = to;
-            this.keyed = 0;
+            if (toWindow != 0) {
+                this.session = to;
+                this.keyed = 0;
+            } else {
+                this.visitSession(to);
+            }
             ui.requestFrame();
         }
         if (toWindow != 0) { this.line.ask("window.focus", windowParams(toWindow)); }

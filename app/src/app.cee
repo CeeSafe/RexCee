@@ -218,6 +218,8 @@ struct App {
     writing: Writing;
     /// The window or session whose name is asked for, or 0 for the one that shows.
     naming: u64;
+    /// The sessions that showed here, the latest last.
+    visited: Vector<u64>;
 }
 
 fn blockParams(block: u64) -> JsonValue {
@@ -337,6 +339,7 @@ impl App {
         menu: Menu.none(),
         writing: Writing.none(),
         naming: 0,
+        visited: Vector<u64>.create(),
     };
 
     fn say(borrow mut this, what: StringView) {
@@ -519,7 +522,11 @@ impl App {
         // When the one that shows is gone, the one in its place.
         if (!this.isQuick && this.awaited == 0 && !this.isOver && this.shownSession().isNull() &&
             this.state.sessions.length > 0) {
-            this.session = this.state.sessions[before.min(this.state.sessions.length - 1)].id;
+            // The one used last, or for a window that has just opened, the one of the window before it.
+            let last = this.lastSession();
+            this.session = if (last != 0) last
+                else if (this.state.sessionAt(this.state.last).isSome()) this.state.last
+                else this.state.sessions[before.min(this.state.sessions.length - 1)].id;
         }
         var i: usize = 0;
         while (i < this.tiles.length) {
@@ -601,7 +608,7 @@ impl App {
     fn stepSession(borrow mut this, back: bool) {
         let s = this.shownSession() ?? { return; };
         let count = this.state.sessions.length;
-        this.session = this.state.sessions[(s + (if (back) count - 1 else 1)) % count].id;
+        this.visitSession(this.state.sessions[(s + (if (back) count - 1 else 1)) % count].id);
     }
 
     fn openField(borrow mut this, asking: Asking) {
@@ -936,6 +943,7 @@ impl WindowApp for App {
         if (this.hearsMore) { ui.requestFrame(); }
         this.renew(mut ui);
         this.trail.note(this.focusedBlock());
+        this.noteSession();
         this.keys(mut ui);
         this.actOnBlock(mut ui);
         this.tellShown(ui);

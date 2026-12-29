@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 130;
+public const COMMANDS: usize = 131;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -40,6 +40,7 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("window-before", "Previous Window", "cmd-shift-[", "ctrl-shift-tab"),
     command("session-next", "Next Session", "cmd-alt-]", ""),
     command("session-before", "Previous Session", "cmd-alt-[", ""),
+    command("session-last", "Last Used Session", "", ""),
     command("host-next", "Next Computer", "", ""),
     command("window-rename", "Rename Window", "cmd-shift-r", "ctrl-shift-r"),
     command("session-rename", "Rename Session", "", ""),
