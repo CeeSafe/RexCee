@@ -1,6 +1,7 @@
 # The command line and the server on Windows, with real programs, at a socket of their own:
-#   powershell -ExecutionPolicy Bypass -File live.ps1 path\to\rexcee.exe
-param([string]$bin)
+#   powershell -ExecutionPolicy Bypass -File live.ps1 path\to\rexcee.exe [path\to\ssh.exe]
+# The second one stands for ssh: it runs `$env:FAR_PROGRAM pipe` with $env:FAR_SOCKET as its REXCEE_SOCKET. Without it that part is left out.
+param([string]$bin, [string]$ssh)
 $env:REXCEE_SOCKET = Join-Path $env:TEMP ("rexcee-live-" + $PID + ".sock")
 $env:REXCEE_CONFIG = Join-Path $env:TEMP ("rexcee-live-" + $PID + ".config")
 Remove-Item Env:REXCEE_BLOCK -ErrorAction SilentlyContinue
@@ -156,6 +157,24 @@ Until 'q ends it' { @((& $bin api state.get | ConvertFrom-Json).blocks).Count -e
 Until 'a file is renamed, with a letter beyond ASCII' { Test-Path ("$things\b.csv" + [char]0xE9) }
 & $bin send -b $list q | Out-Null; Start-Sleep 1
 cmd /c "rmdir /s /q `"$things`""
+# A block of another computer, which is a second server here.
+if ($ssh) {
+$far = "$env:REXCEE_SOCKET-far"; $env:FAR_SOCKET = $far; $env:FAR_PROGRAM = $bin
+[IO.File]::AppendAllText($env:REXCEE_CONFIG, "`nhost far = me@far`n"); & $bin config reload | Out-Null
+$env:REXCEE_SSH = $ssh; & $bin server restart | Out-Null
+function Far { $near = $env:REXCEE_SOCKET; $env:REXCEE_SOCKET = $far; & $bin @args; $env:REXCEE_SOCKET = $near }
+$null = & $bin new -n away; $b = & $bin run -s away --on far
+Until 'a shell of another computer is here' { (& $bin capture -b $b --trim) -match 'PS ' }
+& $bin send -b $b --enter 'echo sum-$(6*7)' | Out-Null
+Until 'which runs what is typed' { (& $bin capture -b $b --trim | Out-String) -match '(?m)^sum-42' }
+Is 'it is there in no window' 1 @((Far ls) -match 'in the background').Count
+& $bin run -s away --on far --wait -- cmd /c exit 7 | Out-Null; Is 'a status comes from there' 7 $LASTEXITCODE
+& $bin server restart | Out-Null
+Until 'after a restart it is there again' { (& $bin capture -b $b --trim | Out-String) -match '(?m)^sum-42' }
+& $bin close $b | Out-Null
+Until 'closed here it ends there' { @((Far ls) -match 'in the background').Count -eq 0 }
+Far server stop --forget | Out-Null
+}
 & $bin server stop | Out-Null
 Until 'the server ended' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }
 Remove-Item $env:REXCEE_CONFIG -ErrorAction SilentlyContinue

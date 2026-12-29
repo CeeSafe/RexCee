@@ -184,6 +184,7 @@ impl Server {
             one.insert("block", JsonValue.fromU64(this.runners[i].block));
             one.insert("columns", JsonValue.fromU64(this.runners[i].terminal.width() as u64));
             one.insert("rows", JsonValue.fromU64(this.runners[i].terminal.rowCount() as u64));
+            if (borrow this.runners[i].away is Some(away)) { one.insert("carry", JsonValue.string(away.token.view())); }
             if (this.runners[i].resume.words.length > 0) {
                 one.insert("resume", this.runners[i].resume.toJson());
                 one.insert("stays", JsonValue.fromBool(this.runners[i].resume.holder == 0));
@@ -261,6 +262,26 @@ impl Server {
                     rows = (numberAt(all[i], "rows") ?? 24).max(2).min(MOST_CELLS);
                 }
             }
+        }
+        if (this.state.blocks[at].host.length > 0) {
+            // Its program went on where it is; what it wrote comes from there.
+            var token = String.create();
+            if (sizes is Some(list)) {
+                if (list.asArray() is Some(all)) {
+                    for (i in 0..all.length) {
+                        if (numberAt(all[i], "block") == Some(block)) { token = String.from(textAt(all[i], "carry")); }
+                    }
+                }
+            }
+            let host = this.state.blocks[at].host.clone();
+            if (token.length == 0 || !this.state.blocks[at].running || !isHost(
+                this.rules,
+                host.view(),
+            )) { return false; }
+            this.state.blocks[at].report = Report.none();
+            return this.beginAway(
+                block, Away { host: host, token: token }, "", truncate<usize>(columns), truncate<usize>(rows), false,
+            );
         }
         let shell = userShell(this.shell.view());
         let own = nameOf(shell.view());

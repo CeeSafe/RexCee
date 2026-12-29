@@ -59,6 +59,7 @@ const GUIDE: StringView<static> = """
 
     - `--json` with `ls`, `inspect`, `programs`, `ports` and others gives JSON.
     - `rexcee -H NAME …` does the same on another computer of the user's; `rexcee hosts` lists them.
+    - `rexcee split --on NAME`, and `run --on NAME`, run a program there and show it in a block here.
     - `rexcee COMMAND --help` has all options, `rexcee api` calls the server's methods.
     """;
 

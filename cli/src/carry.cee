@@ -1,0 +1,278 @@
+// `rexcee carry HOST TOKEN`: the program of a block whose own program is on another computer. The server starts it, for what was asked
+// for with `--on HOST`. When the connection breaks it connects again, and the program there goes on meanwhile.
+
+import args;
+import json;
+import rex_config;
+import rex_model;
+import rex_server;
+import rex_wire;
+
+/// How long it waits before each try to connect again, in seconds; the last holds for all that follow.
+const CARRY_DELAYS: [u64; 6] = [1, 2, 4, 8, 15, 30];
+/// How soon an end there, or another size here, is seen.
+const TURN_MS: i32 = 50;
+/// The status when the user gave up on a program there, as ssh has it. The server closes the block then.
+const GIVEN_UP: i32 = 255;
+/// How many messages from there wait to be read.
+const MOST_TOLD: usize = 64;
+
+/// What stays from one connection to the next.
+struct Holding {
+    /// What is to be started there; empty once it was.
+    start: String;
+    /// Our terminal, once ssh has asked what it wants to know.
+    screen: OwnScreen?;
+}
+
+/// How a connection to the program there ended.
+enum Carried {
+    /// The program did, with this status.
+    Ended(i32),
+    /// There is none with this token.
+    Gone,
+    /// The connection did. Why, and whether it may be tried again at once.
+    Lost(String, bool),
+    /// The terminal here is gone.
+    Left,
+}
+
+/// The block there that has this token.
+fn carriedAt(state: borrow State, token: StringView) -> u64? {
+    for (b in 0..state.blocks.length) { if (state.blocks[b].work.view() == token) { return Some(state.blocks[b].id); } }
+    return null;
+}
+
+/// Has the server there start the program. Its block is kept when that ends, so that its status is not missed while
+/// there is no connection.
+fn startCarried(
+    server: borrow mut Caller,
+    start: StringView,
+    token: StringView,
+    size: [usize; 2],
+) -> Result<u64, String> {
+    var params = Json.parse(start.bytes()).ok() ?? { return Err(text("what is to be started makes no sense")); };
+    params.insert("keep", JsonValue.fromBool(true));
+    params.insert("work", JsonValue.string(token));
+    let made = server.call("block.run", params)?;
+    let block = numberAt(made, "block") ?? { return Err(text("the server there is of another version")); };
+    server.call("block.size", sizedParams(block, size))?;
+    return Ok(block);
+}
+
+fn sizedParams(block: u64, size: [usize; 2]) -> JsonValue {
+    var out = blockParams(block);
+    out.insert("columns", JsonValue.fromU64(size[0] as u64));
+    out.insert("rows", JsonValue.fromU64(size[1] as u64));
+    return out;
+}
+
+/// Writes what comes to our terminal, and hands on the messages, until the connection ends.
+fn bringOut(from: Fd, block: u64, told: borrow Channel<Vector<u8>>) {
+    var link = Link.over(from);
+    var waits = Waits.create();
+    var to = Console.output();
+    while (!link.broken) {
+        waits.clear();
+        waits.add(link.fd, true, false);
+        waits.wait(60000);
+        link.fill();
+        var wrote = false;
+        loop {
+            let frame = link.next() ?? { break; };
+            if (frame.kind == FrameKind.Message) {
+                // What is told comes after all that was written before it.
+                if (wrote && to.flush().isErr()) { return; }
+                if (told.send(frame.bytes).isErr()) { return; }
+            } else if (frame.block == block) {
+                if (to.write(frame.bytes[..]).isErr()) { return; }
+                wrote = true;
+            }
+        }
+        if (wrote && to.flush().isErr()) { return; }
+    }
+}
+
+/// Connects, and carries until something ends.
+fn carryOnce(
+    host: borrow Host,
+    token: StringView,
+    asks: bool,
+    held: borrow mut Holding,
+) -> Carried {
+    var server = match (Caller.openHost(host, asks)) { Ok(c) => c, Err(why) => { return Carried.Lost(why, false); } };
+    let state = match (server.state()) {
+        Ok(s) => s,
+        Err(why) => {
+            let broke = match (borrow server.away) { Some(away) => away.end().broke, null => false };
+            let may = broke && mayPass(why.view());
+            return Carried.Lost(why, may);
+        }
+    };
+    // Only now, as ssh may have asked for a password before.
+    if (held.screen.isNull()) { held.screen = OwnScreen.openPlain(); }
+    var size: [usize; 2] = [80, 24];
+    if (borrow held.screen is Some(own)) { size = own.size(); } else { return Carried.Left; }
+    var block: u64 = 0;
+    if (carriedAt(state, token) is Some(there)) {
+        block = there;
+        let _ = server.call("block.size", sizedParams(block, size));
+    } else {
+        if (held.start.length == 0) { return Carried.Gone; }
+        match (startCarried(mut server, held.start.view(), token, size)) {
+            Ok(made) => { block = made; }
+            Err(why) => { return Carried.Lost(why, false); }
+        }
+    }
+    held.start = String.create();
+    // Nothing of before: all that is there is sent again.
+    Console.write("\u{1B}c");
+    Console.flush();
+    let told = Channel<Vector<u8>>.create(MOST_TOLD);
+    let tells = told.clone();
+    let from = server.link.fd.twin();
+    let brings = Thread.service("carry-out", move () => {
+        bringOut(from, block, tells);
+        tells.close();
+    });
+    if (brings.isErr()) { return Carried.Lost(text("not enough threads"), false); }
+    server.link.send(request(1000000, "block.show", blockParams(block)));
+    server.link.send(request(1000001, "block.wait", blockParams(block)));
+    loop {
+        server.link.flush();
+        let typed = match (borrow mut held.screen) {
+            Some(own) => own.read(TURN_MS),
+            null => null,
+        } ?? { return Carried.Left; };
+        if (typed.length > 0) { server.link.sendBytes(FrameKind.Input, block, typed[..]); }
+        if (borrow held.screen is Some(own)) {
+            let now = own.size();
+            if (now != size) {
+                size = now;
+                server.link.send(request(1000002, "block.size", sizedParams(block, size)));
+            }
+        }
+        loop {
+            // Asked first: the last message may come just before the end.
+            let isOver = told.isClosed();
+            let message = match (told.tryRecv()) {
+                Some(bytes) => bytes,
+                null => {
+                    if (!isOver) { break; }
+                    let end = match (borrow server.away) { Some(away) => away.end(), null => Ended.plain() };
+                    let may = end.broke && mayPass(end.why.view());
+                    return Carried.Lost(if (end.why.length > 0) end.why else text("it was ended there"), may);
+                }
+            };
+            let Ok(answer) = Json.parse(message[..]) else { continue; };
+            if (numberAt(answer, "id") != Some(1000001)) { continue; }
+            // It was closed there by someone else.
+            let result = answer.get("result") ?? { return Carried.Gone; };
+            let status = statusOf(result);
+            let _ = server.link.send(request(1000003, "block.close", blockParams(block)));
+            server.link.flush();
+            // Until it is heard of: ssh would be gone before it is on its way.
+            let until = Timer.now() + 2000;
+            while (Timer.now() < until) {
+                match (told.recvTimeout(200)) {
+                    Ok(Some(bytes)) => {
+                        let Ok(heard) = Json.parse(bytes[..]) else { continue; };
+                        if (numberAt(heard, "id") == Some(1000003)) { break; }
+                    }
+                    Ok(null) => { break; }
+                    Err(_) => {}
+                }
+            }
+            return Carried.Ended(status);
+        }
+    }
+}
+
+/// Waits so long, or for ever, for Enter (true) or Ctrl+C (false). True at the end of the time as well.
+fn waitForUser(held: borrow mut Holding, ms: u64?) -> bool {
+    let until = Timer.now() + (ms ?? 0);
+    loop {
+        if (ms.isSome() && Timer.now() >= until) { return true; }
+        let typed = match (borrow mut held.screen) {
+            Some(own) => own.read(200) ?? { return false; },
+            null => {
+                // There was no connection yet, so that the terminal is as a shell has it.
+                Console.flush();
+                var line = [0u8; 1];
+                var input = Console.input();
+                let n = input.read(mut line[..]).ok() ?? 0;
+                if (n == 0) { return false; }
+                if (line[0] == '\n') { return true; }
+                continue;
+            }
+        };
+        for (b in typed) {
+            if (b == '\r' || b == '\n') { return true; }
+            if (b == 3) { return false; }
+        }
+    }
+}
+
+/// What the terminal may still have from a program there that is not heard of any longer.
+const CALM: StringView<static> =
+    "\u{1B}[?1049l\u{1B}[?1000l\u{1B}[?1002l\u{1B}[?1003l\u{1B}[?1006l\u{1B}[?1004l\u{1B}[?2004l\u{1B}[?1l\u{1B}[?25h\u{1B}[0m";
+
+fn carry(host: borrow Host, token: StringView) -> Result<i32, String> {
+    var held = Holding { start: String.from(Environment.variable(START_VARIABLE) ?? ""), screen: null };
+    let _ = Environment.removeVariable(START_VARIABLE);
+    var tries: usize = 0;
+    // The first time, and when the user is there, ssh may ask for a password.
+    var asks = true;
+    loop {
+        let began = Timer.now();
+        let end = carryOnce(host, token, asks, mut held);
+        if (Timer.now() - began > 30000) { tries = 0; }
+        var why = String.create();
+        var again = false;
+        match (end) {
+            Carried.Ended(status) => {
+                Console.write(CALM);
+                Console.flush();
+                return Ok(status);
+            }
+            Carried.Left => { return Ok(GIVEN_UP); }
+            Carried.Gone => {
+                Console.write(CALM);
+                Console.write(
+                    String.format($"\r\n[The program on {host.name} has ended. Enter closes this]\r\n").view(),
+                );
+                let _ = waitForUser(mut held, null);
+                return Ok(GIVEN_UP);
+            }
+            Carried.Lost(reason, may) => {
+                why = reason;
+                again = may && held.screen.isSome();
+            }
+        }
+        Console.write(CALM);
+        if (again) {
+            let delay = CARRY_DELAYS[tries.min(CARRY_DELAYS.length - 1)];
+            tries += 1;
+            Console.write(
+                String.format($"\r\n[{host.name}: {why}. Trying again in {delay} s; Enter tries now]\r\n").view(),
+            );
+            if (!waitForUser(mut held, Some(delay * 1000))) { return Ok(GIVEN_UP); }
+            asks = false;
+            continue;
+        }
+        Console.write(String.format($"\r\n[{host.name}: {why}. Enter tries again, Ctrl+C ends this]\r\n").view());
+        if (!waitForUser(mut held, null)) { return Ok(GIVEN_UP); }
+        // A thread waits for keys on Windows, and would take the password's.
+        asks = !onWindows() || held.screen.isNull();
+        if (asks) { held.screen = null; }
+    }
+}
+
+/// Ends the program there. One that is not there is no mistake.
+fn endCarried(host: borrow Host, token: StringView) -> Result<i32, String> {
+    var server = Caller.openHost(host, false)?;
+    let state = server.state()?;
+    let block = carriedAt(state, token) ?? { return Ok(0); };
+    server.call("block.close", blockParams(block))?;
+    return Ok(0);
+}

@@ -1,0 +1,70 @@
+// Blocks of another computer beside those of this one: the server connects, and the window only says which computer.
+
+import ceeui;
+import json;
+import rex_config;
+import rex_model;
+
+/// Where a block is, in short: its folder, or the computer that its program is on.
+fn whereOf(block: borrow Block) -> StringView =>
+    if (block.host.length > 0) block.host.view() else shortFolder(block.folder.view());
+
+impl App {
+    /// Whether a block's program is on another computer than the server.
+    fn isAway(borrow this, block: u64) -> bool {
+        let b = this.state.blockAt(block) ?? { return false; };
+        return this.state.blocks[b].host.length > 0;
+    }
+
+    /// Asks for the computer that a new block or window is to be on.
+    fn askHost(borrow mut this, asking: Asking) {
+        if (this.host.length > 0) {
+            // Which computers there are, that server's configuration has.
+            this.say("Show the sessions of this computer first");
+        } else if (this.config.hosts.length == 0) {
+            this.say("The configuration has no hosts");
+        } else {
+            this.openField(asking);
+        }
+    }
+
+    /// The computers whose names have what was typed.
+    fn listComputers(borrow mut this, ui: borrow mut Ui, entered: bool) {
+        let typed = String.from(this.fieldText().trim());
+        var found = Vector<usize>.create();
+        for (i in 0..this.config.hosts.length) {
+            if (this.config.hosts[i].name.view().indexOfIgnoreAsciiCase(typed.view()).isSome()) { found.push(i); }
+        }
+        if (found.length == 0) {
+            ui.label("Nothing is called that", look(13.0, this.colors.quiet));
+            return;
+        }
+        this.chosen = this.chosen.min(found.length - 1);
+        if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found.length; }
+        if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found.length - 1) % found.length; }
+        var taken: usize? = if (entered) Some(this.chosen) else null;
+        let from = if (this.chosen >= MOST_ROWS) this.chosen + 1 - MOST_ROWS else 0;
+        for (own in from..found.length.min(from + MOST_ROWS)) {
+            let row = String.format($"computer-{own}");
+            let one = borrow this.config.hosts[found[own]];
+            if (choiceRow(mut ui, this.colors, row.view(), one.name.view(), one.address.view(), own == this.chosen)) {
+                taken = Some(own);
+            }
+        }
+        let name = this.config.hosts[found[taken ?? { return; }]].name.clone();
+        let splits = this.asking == Asking.SplitOn;
+        this.closeField();
+        ui.requestFrame();
+        let block = this.focusedBlock();
+        if (splits && block != 0) {
+            var params = blockParams(block);
+            params.insert("way", JsonValue.string("right"));
+            params.insert("host", JsonValue.string(name.view()));
+            this.line.ask("block.split", params);
+        } else if (this.shownSession().isSome()) {
+            var params = sessionParams(this.session);
+            params.insert("host", JsonValue.string(name.view()));
+            this.line.ask("window.create", params);
+        }
+    }
+}

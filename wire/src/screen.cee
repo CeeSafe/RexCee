@@ -8,11 +8,21 @@ public struct OwnScreen {
     typed: Channel<Vector<u16>>?;
     /// The first half of a character beyond the 16-bit ones.
     half: u16?;
+    /// Whether nothing was asked of the terminal, so that nothing is to be taken back.
+    isPlain: bool;
 
     /// Null when we run in no terminal. Another screen than the shell's, no cursor, the mouse's buttons and wheel, and marks around
     /// what is pasted.
     public fn open() -> OwnScreen? {
-        var out = OwnScreen { unix: null, windows: null, typed: null, half: null };
+        var out = OwnScreen.openPlain() ?? { return null; };
+        out.isPlain = false;
+        Console.write("\u{1B}[?1049h\u{1B}[?25l\u{1B}[?1000h\u{1B}[?1006h\u{1B}[?2004h");
+        return Some(out);
+    }
+
+    /// Keys come as they are typed, and all else is left to what is written.
+    public fn openPlain() -> OwnScreen? {
+        var out = OwnScreen { unix: null, windows: null, typed: null, half: null, isPlain: true };
         if (onWindows()) {
             out.windows = windowsRaw();
             if (out.windows.isNull()) { return null; }
@@ -28,7 +38,6 @@ public struct OwnScreen {
             if (out.unix.isNull()) { return null; }
             watchSize();
         }
-        Console.write("\u{1B}[?1049h\u{1B}[?25l\u{1B}[?1000h\u{1B}[?1006h\u{1B}[?2004h");
         return Some(out);
     }
 
@@ -70,7 +79,9 @@ public struct OwnScreen {
     drop {
         // One that was never opened leaves nothing to put back.
         if (this.unix.isNull() && this.windows.isNull()) { return; }
-        Console.write("\u{1B}[?2004l\u{1B}[?1006l\u{1B}[?1000l\u{1B}[0m\u{1B}[?25h\u{1B}[?1049l");
+        if (!this.isPlain) {
+            Console.write("\u{1B}[?2004l\u{1B}[?1006l\u{1B}[?1000l\u{1B}[0m\u{1B}[?25h\u{1B}[?1049l");
+        }
         Console.flush();
         if (this.unix is Some(was)) { unixUsual(was); }
         if (this.windows is Some(was)) { windowsUsual(was); }

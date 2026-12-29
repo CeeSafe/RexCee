@@ -55,6 +55,9 @@ enum Asking {
     /// The ports that programs listen on, and the programs of a block.
     Listening,
     Programs,
+    /// The computer for a new block, or for a new window.
+    SplitOn,
+    WindowOn,
     /// Whether something is to close.
     Sure,
 }
@@ -724,9 +727,16 @@ impl App {
                     var words = JsonValue.array();
                     for (word in ["rexcee", "files"]) { words.push(JsonValue.string(word)); }
                     params.insert("command", words);
+                    // Beside a block of another computer, the files there.
+                    if (this.state.blockAt(block) is Some(b)) {
+                        let there = this.state.blocks[b].host.clone();
+                        if (there.length > 0) { params.insert("host", JsonValue.string(there.view())); }
+                    }
                     this.line.ask("block.split", params);
                 }
             }
+            "split-host" => { if (block != 0) { this.askHost(Asking.SplitOn); } }
+            "window-host" => { this.askHost(Asking.WindowOn); }
             "float-new" => {
                 if (this.shownWindow() is Some(at)) {
                     this.line.ask("window.float", windowParams(this.state.sessions[at.session].windows[at.window].id));

@@ -1,0 +1,142 @@
+// Blocks of other computers in windows of this one: `host` with what starts a program. In the block runs `rexcee carry HOST TOKEN`, which has
+// the other computer's server run the program in the background, and brings here what it writes and there what is typed. The program
+// goes on when the connection ends, and when this server does. Its block there has the token as its `work`, so that nothing but the
+// token has to be kept to find it again.
+
+import code_terminal;
+import json;
+import rex_config;
+import rex_model;
+import rex_wire;
+
+/// Where `rexcee carry` finds what it is to start, as JSON; without it, it starts nothing. Not among its arguments: those
+/// everyone on this computer can read, and a variable may be secret.
+public const START_VARIABLE: StringView<static> = "REXCEE_START";
+
+/// The program of a block that is on another computer.
+struct Away {
+    host: String;
+    token: String;
+}
+
+/// 128 bits that nobody guesses, and that no two blocks share.
+fn newToken() -> String? {
+    var bytes = [0u8; 16];
+    if (Random.fill(mut bytes[..]).isErr()) { return null; }
+    var out = String.from("carry-");
+    for (b in bytes) { out.append(String.format($"{b:02x}").view()); }
+    return Some(out);
+}
+
+/// What is started there, of what was asked for here.
+fn startThere(params: borrow JsonValue) -> String {
+    var out = JsonValue.object();
+    for (name in ["command", "folder", "label", "env", "shell"]) {
+        if (params.get(name) is Some(value)) { out.insert(name, value.clone()); }
+    }
+    let Ok(bytes) = Json.encode(out) else { return String.from("{}"); };
+    return String.from(StringView.fromUtf8(bytes[..]) ?? "{}");
+}
+
+/// Whether the configuration has this computer, or it is an address itself.
+fn isHost(config: borrow Config, name: StringView) -> bool =>
+    config.hostOf(name).isSome() || (name.contains("@") && isAddress(name));
+
+fn carryWords(own: StringView, away: borrow Away, ends: bool) -> Vector<String> {
+    var out = Vector<String>.create();
+    out.push(String.from(own));
+    out.push(String.from("carry"));
+    if (ends) { out.push(String.from("--end")); }
+    out.push(String.from("--"));
+    out.push(away.host.clone());
+    out.push(away.token.clone());
+    return out;
+}
+
+impl Server {
+    /// A new block whose program is on another computer.
+    fn startAway(
+        borrow mut this,
+        params: borrow JsonValue,
+        host: StringView,
+        command: Slice<String>,
+        from: u64,
+    ) -> Result<u64, String> {
+        if (!isHost(this.rules, host)) {
+            return Err(
+                String.format(
+                    $"no host is called {host}: give it a line `host {host} = user@computer` in the configuration",
+                ),
+            );
+        }
+        let away = Away {
+            host: String.from(host),
+            token: newToken() ?? { return Err(String.from("no random numbers")); },
+        };
+        var columns: usize = 80;
+        var rows: usize = 24;
+        if (this.runnerOf(from) is Some(i)) {
+            columns = this.runners[i].terminal.width();
+            rows = this.runners[i].terminal.rowCount();
+        }
+        let start = startThere(params);
+        let block = this.state.newBlock(textAt(params, "label"), homeOf().view());
+        if (!this.beginAway(block, away, start.view(), columns, rows, flagAt(params, "keep"))) {
+            return this.notStarted(block, "there is no `rexcee` beside this server, which would connect");
+        }
+        if (this.state.blockAt(block) is Some(at)) {
+            this.state.blocks[at].title = String.from(if (command.length > 0) nameOf(command[0].view()) else "shell");
+            this.state.blocks[at].host = String.from(host);
+        }
+        return Ok(block);
+    }
+
+    /// Starts the program that brings another computer's here. With `start` it starts one there, else it looks for the one that runs.
+    fn beginAway(
+        borrow mut this,
+        block: u64,
+        away: Away,
+        start: StringView,
+        columns: usize,
+        rows: usize,
+        keep: bool,
+    ) -> bool {
+        let own = ownCommand() ?? { return false; };
+        let home = homeOf();
+        var environment = environmentFor(block, this.socket.view(), home.view(), this.rules);
+        // Which ssh, and which computers: as this server has it.
+        for (name in ["REXCEE_SSH", "REXCEE_CONFIG"]) {
+            let value = Environment.variable(name) ?? "";
+            if (value.length > 0) { environment.push(String.format($"{name}={value}")); }
+        }
+        if (start.length > 0) { environment.push(String.format($"{START_VARIABLE}={start}")); }
+        let words = carryWords(own.view(), away, false);
+        if (!this.begin(
+            block,
+            own.view(),
+            words[..],
+            environment[..],
+            home.view(),
+            columns,
+            rows,
+            keep,
+        )) { return false; }
+        let i = this.runners.length - 1;
+        this.runners[i].away = Some(away);
+        return true;
+    }
+
+    /// Ends the program there, once its block here is closed for good. It takes as long as ssh does, so another process does it.
+    fn endAway(borrow this, away: borrow Away) {
+        let own = ownCommand() ?? { return; };
+        let words = carryWords(own.view(), away, true);
+        var arguments = Vector<StringView>.create();
+        for (i in 1..words.length) { arguments.push(words[i].view()); }
+        if (Process.spawn(own.view(), arguments, ChildOptions.quiet()) is Ok(started)) {
+            let _ = Thread.service("ending", move () => {
+                var child = started;
+                let _ = child.wait();
+            });
+        }
+    }
+}

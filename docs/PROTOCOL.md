@@ -97,7 +97,8 @@ programs then run on for as long as `undo-time` says, usually 15 seconds, in whi
 and `block.close` the window's other blocks. Those who show a block that was cleared get `{"event": "clear", "block"}`. In the state a block has `unread`, when it wrote
 something that no user had before them, and `alert`, when it rang the bell or told something then.
 
-*start*: `command` (a list of texts; else the login shell), `folder`, `label`, `keep` (whether the block stays when the program
+*start*: `host` (a computer of the server's configuration, or its address: the program runs there, as `block.run` of the server there with a token
+as its `work`, and the block here runs `rexcee carry HOST TOKEN`; `folder` is one there), `command` (a list of texts; else the login shell), `folder`, `label`, `keep` (whether the block stays when the program
 ended), `env` (a list of `NAME=value`), `shell` (that starts it; `none` for the program alone).
 
 The server writes what it did into `<socket>.log`: when it started and stopped, clients and blocks by their numbers, and why a program did

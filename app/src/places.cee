@@ -104,8 +104,8 @@ impl App {
                 let window = borrow session.windows[w];
                 if (onlyWindows && here is Some(at)) { if (at.session == s && at.window == w) { continue; } }
                 let label = session.label.view();
-                let folder: StringView = if (this.state.blockAt(window.focused) is Some(b)) shortFolder(
-                    this.state.blocks[b].folder.view(),
+                let folder: StringView = if (this.state.blockAt(window.focused) is Some(b)) whereOf(
+                    this.state.blocks[b],
                 ) else "";
                 out.push(Goal {
                     title: String.from(this.windowTitle(window)),
@@ -118,7 +118,7 @@ impl App {
                 if (onlyWindows || blocks.length < 2) { continue; }
                 for (id in blocks[..]) {
                     let b = this.state.blockAt(id) ?? { continue; };
-                    let inside = shortFolder(this.state.blocks[b].folder.view());
+                    let inside = whereOf(this.state.blocks[b]);
                     out.push(Goal {
                         title: String.from(this.blockTitle(b)),
                         beside: String.format($"{label}  {inside}"),
@@ -132,7 +132,7 @@ impl App {
         if (onlyWindows) { return out; }
         for (id in this.state.loose()[..]) {
             let b = this.state.blockAt(id) ?? { continue; };
-            let inside = shortFolder(this.state.blocks[b].folder.view());
+            let inside = whereOf(this.state.blocks[b]);
             out.push(Goal {
                 title: String.from(this.blockTitle(b)),
                 beside: String.format($"background  {inside}"),

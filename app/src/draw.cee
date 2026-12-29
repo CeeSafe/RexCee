@@ -178,7 +178,7 @@ impl App {
                 this.drawProgram(mut ui, window);
                 ui.label(this.windowTitle(window), this.sideLook(13.0, if (active) c.ink else c.quiet));
                 if (this.state.blockAt(window.focused) is Some(b)) {
-                    ui.label(shortFolder(this.state.blocks[b].folder.view()), this.sideLook(11.0, c.quiet));
+                    ui.label(whereOf(this.state.blocks[b]), this.sideLook(11.0, c.quiet));
                 }
                 ui.close();
                 let _ = ui.access(hashId(row.view()), AccessRole.Button, this.windowTitle(window).bytes());
@@ -566,7 +566,7 @@ impl App {
         );
         ui.close();
         ui.label(this.blockTitle(b), look(12.0, if (focused) c.ink else c.quiet));
-        ui.label(shortFolder(this.state.blocks[b].folder.view()), look(11.0, c.quiet));
+        ui.label(whereOf(this.state.blocks[b]), look(11.0, c.quiet));
         if (zoomed) { ui.label("zoomed", look(11.0, c.accent)); }
         if (!this.state.blocks[b].running) {
             let exit = this.state.blocks[b].exit;
@@ -781,6 +781,8 @@ impl App {
             Asking.File => "File of this computer",
             Asking.Listening =>
                 if (this.host.length > 0) "Port to bring to this computer" else "Port to open in the browser",
+            Asking.SplitOn => "Computer for the block beside",
+            Asking.WindowOn => "Computer for the new window",
             Asking.Programs => "Program whose number is to be copied",
             Asking.Sure =>
                 if (this.inDoubt == Doubt.Away) "The other computer wants this opened"
@@ -827,6 +829,8 @@ impl App {
         if (paths) { this.listPaths(mut ui, entered); }
         let runs = this.asking == Asking.Listening || this.asking == Asking.Programs;
         if (runs) { this.listRunning(mut ui, entered); }
+        let picks = this.asking == Asking.SplitOn || this.asking == Asking.WindowOn;
+        if (picks) { this.listComputers(mut ui, entered); }
         let adds = this.asking == Asking.HostName;
         let ports = this.asking == Asking.Ports || this.asking == Asking.PortsBack;
         if (entered && adds) { this.addHost(); }
@@ -839,7 +843,7 @@ impl App {
             this.closeField();
             this.perform(act.view());
             ui.requestFrame();
-        } else if (entered && !goes && !paths && !runs && !adds && !ports && !own &&
+        } else if (entered && !goes && !paths && !runs && !picks && !adds && !ports && !own &&
             this.asking != Asking.Command && this.asking != Asking.Theme) {
             this.giveName();
             ui.requestFrame();

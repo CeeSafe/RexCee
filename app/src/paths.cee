@@ -83,6 +83,8 @@ fn pathWord(path: StringView, windows: bool) -> String? {
     return Some(if (plain) String.from(path) else if (windows) String.format($"\"{path}\"") else quoted(path));
 }
 
+const NOT_SENT: StringView<static> = "Files are not sent to a block of another computer: `rexcee cp` does it";
+
 impl App {
     fn openPaths(borrow mut this, asking: Asking) {
         this.openField(asking);
@@ -320,6 +322,10 @@ impl App {
             this.say("You may only watch here");
             return;
         }
+        if (this.isAway(block)) {
+            this.say(NOT_SENT);
+            return;
+        }
         if (paths.length > MOST_DROPPED) {
             this.say("Those are too many files at once");
             return;
@@ -353,6 +359,10 @@ impl App {
     }
 
     fn giveFile(borrow mut this, block: u64, path: StringView) {
+        if (this.isAway(block)) {
+            this.say(NOT_SENT);
+            return;
+        }
         if (this.host.length == 0) {
             this.writePath(block, path, onWindows());
             return;

@@ -121,6 +121,16 @@ The window's sidebar then has the computers, and every command takes one:
     rexcee hosts add attic me@attic.local         # also change (an address, --rename, --program) and remove
     rexcee hosts check                            # tries all of them at once, or one, and says what is wrong
 
+A block of another computer can also stand beside those of this one, in the same window:
+
+    rexcee split --on laptop                      # also with new, run and float
+    rexcee run --on work --wait -- make test      # ends as the program there does
+
+In the window that is "Split on Another Computer…" and "New Window on Another Computer…". Its header names the computer, and "Browse Files Beside" lists the
+files there. The program runs in the background of the RexCee there. It goes on when the connection breaks, and also when the server here restarts, and
+then the block shows it again. Closing the block ends it; if the computer cannot be reached then, it stays, and `rexcee -H laptop ls` lists it.
+RexCee has to be there too, 1.4.0 or later. Files dropped on such a block are not sent.
+
 The system's `ssh` and `scp` do it, with your keys, your `~/.ssh/config` and your known hosts. Connect once with `ssh` before, so that the
 computer is known; the window cannot ask for a password. Sessions there go on when the connection ends. The window connects again by
 itself when the network failed, after a second at first and then every 30 at the most. It does not when the key is refused or the

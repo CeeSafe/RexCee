@@ -72,7 +72,7 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     method("client.limit", "", "", "From now on this connection may only watch"),
     method(
         "session.create",
-        "name:text? window:text? command:words? folder:text? label:text? keep:yes? env:words? shell:text?",
+        "name:text? window:text? command:words? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
         "session:number window:number block:number",
         "A new session with one window",
     ),
@@ -83,13 +83,13 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     method("session.close", "session:number undo:yes?", "", "Closes a session; with undo it can come back for a while"),
     method(
         "window.create",
-        "session:number name:text? focus:yes? command:words? folder:text? label:text? keep:yes? env:words? shell:text?",
+        "session:number name:text? focus:yes? command:words? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
         "session:number window:number block:number",
         "A new window in a session",
     ),
     method(
         "window.float",
-        "window:number focus:yes? x:part? y:part? w:part? h:part? command:words? folder:text? label:text? keep:yes? env:words? shell:text?",
+        "window:number focus:yes? x:part? y:part? w:part? h:part? command:words? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
         "session:number window:number block:number",
         "A new block that floats over a window",
     ),
@@ -110,13 +110,13 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     method("window.close", "window:number undo:yes? others:yes?", "", "Closes a window, or the session's others"),
     method(
         "block.run",
-        "command:words? folder:text? label:text? keep:yes? env:words? shell:text?",
+        "command:words? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
         "block:number",
         "Runs something in the background, in no window",
     ),
     method(
         "block.split",
-        "block:number way:way? ratio:part? focus:yes? command:words? folder:text? label:text? keep:yes? env:words? shell:text?",
+        "block:number way:way? ratio:part? focus:yes? command:words? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
         "session:number window:number block:number",
         "A new block beside one",
     ),

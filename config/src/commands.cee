@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 127;
+public const COMMANDS: usize = 129;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -86,6 +86,8 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("reconnect", "Connect Again", "", ""),
     command("split-left", "Split Left", "", ""),
     command("split-up", "Split Up", "", ""),
+    command("split-host", "Split on Another Computer…", "", ""),
+    command("window-host", "New Window on Another Computer…", "", ""),
     command("split-fit", "Split Where There Is Room", "", ""),
     command("push-left", "Move Block Left", "cmd-ctrl-alt-left", ""),
     command("push-right", "Move Block Right", "cmd-ctrl-alt-right", ""),

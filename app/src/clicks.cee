@@ -226,7 +226,8 @@ impl App {
                 Some(b) => this.state.blocks[b].folder.clone(),
                 null => String.create(),
             };
-            let (aim, from, to, faint) = aimAt(spot, folder.view(), this.host.length == 0);
+            let isHere = this.host.length == 0 && !this.isAway(this.tiles[i].block);
+            let (aim, from, to, faint) = aimAt(spot, folder.view(), isHere);
             this.aim = aim;
             this.tiles[i].view.tellDeed(from, to, "", faint);
         }

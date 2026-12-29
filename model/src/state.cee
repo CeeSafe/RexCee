@@ -138,6 +138,8 @@ public struct Block {
     public report: Report;
     /// What it does beside showing a program: "forward", or "".
     public work: String;
+    /// The computer that its program is on, by its name in the configuration; "" for the server's own.
+    public host: String;
 }
 
 const HELD: u64 = 0xFFFFFFFFFFFFFFFF;
@@ -232,6 +234,7 @@ public struct State {
             alert: false,
             report: Report.none(),
             work: String.create(),
+            host: String.create(),
         });
         return id;
     }
@@ -602,6 +605,7 @@ public struct State {
                 alert: flagAt(from, "alert"),
                 report: match (from.get("report")) { Some(v) => Report.fromJson(v), null => Report.none() },
                 work: String.from(textAt(from, "work")),
+                host: String.from(textAt(from, "host")),
             });
         }
         return Some(state);
@@ -649,6 +653,7 @@ public fn blockJson(block: borrow Block) -> JsonValue {
     out.insert("exit", JsonValue.fromI64(block.exit));
     out.insert("unread", JsonValue.fromBool(block.unread));
     out.insert("alert", JsonValue.fromBool(block.alert));
+    if (block.host.length > 0) { out.insert("host", JsonValue.string(block.host.view())); }
     if (block.work.length > 0) { out.insert("work", JsonValue.string(block.work.view())); }
     if (block.report.doing != Doing.Nothing) { out.insert("report", block.report.toJson()); }
     return out;

@@ -260,7 +260,7 @@ impl App {
         whole.append(this.windowTitle(window));
         if (this.state.blockAt(window.focused) is Some(b)) {
             whole.append(" ");
-            whole.append(shortFolder(this.state.blocks[b].folder.view()));
+            whole.append(whereOf(this.state.blocks[b]));
         }
         return (rankOf(whole.view(), this.fieldText()) ?? 2) < 2;
     }

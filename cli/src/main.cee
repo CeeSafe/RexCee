@@ -73,6 +73,7 @@ fn starting(command: borrow mut Command) -> Result<void, ArgError> {
     )?;
     command.option(named("shell", "SHELL", "The shell that starts it; none for the program alone"))?;
     command.option(flagOf("no-focus", "Leave the focus where it is"))?;
+    command.option(named("on", "HOST", "Run it on another computer of the server's configuration, and show it here"))?;
     command.option(jsonOption())?;
     return command.argument(
         Arg.named("command").many().trailing().help("The program and its arguments; a shell if left out"),
@@ -466,6 +467,15 @@ fn commandLine() -> Result<Command, ArgError> {
     pipe.option(flagOf("watch", "Hand it on for looking alone"))?;
     pipe.option(flagOf("agent", "Let programs here use the ssh agent that came along"))?;
     all.subcommand(pipe)?;
+
+    var carried = Command.create(
+        "carry",
+        "Show a program of another computer here; the server starts this for `--on`",
+    )?;
+    carried.option(flagOf("end", "End that program"))?;
+    carried.argument(Arg.named("computer").required().help("Where it is"))?;
+    carried.argument(Arg.named("token").required().help("What the server gave it"))?;
+    all.subcommand(carried)?;
     return Ok(all);
 }
 
@@ -508,8 +518,11 @@ impl Caller {
     }
 
     /// The server of another computer, which `rexcee pipe` starts there.
-    fn openAway(host: borrow Host) -> Result<Caller, String> {
-        let away = reachRemote(host.address.view(), host.program.view(), true, false)?;
+    fn openAway(host: borrow Host) -> Result<Caller, String> => Caller.openHost(host, true);
+
+    /// With `asks`, ssh may ask for a password in our terminal.
+    fn openHost(host: borrow Host, asks: bool) -> Result<Caller, String> {
+        let away = reachRemote(host.address.view(), host.program.view(), asks, false)?;
         return Ok(Caller { link: Link.over(away.fd.twin()), next: 1, away: Some(away) });
     }
 
@@ -671,11 +684,13 @@ fn startOf(m: borrow Matches, isAway: bool) -> Result<JsonValue, String> {
     // The server's own folder is another.
     let here = match (Directory.current()) { Ok(d) => d, Err(_) => text("/") };
     let folder = m.value("folder") ?? here.view();
+    let on = m.value("on") ?? "";
+    if (on.length > 0) { out.insert("host", JsonValue.string(on)); }
     let bytes = folder.bytes();
     // On Windows also `\\server`, `\folder` and `C:`.
     let rooted = folder.startsWith("/") ||
         (onWindows() && (folder.startsWith("\\") || (bytes.length > 1 && bytes[1] == ':')));
-    if (isAway) {
+    if (isAway || on.length > 0) {
         // This computer's folder is none there.
         out.insert("folder", JsonValue.string(m.value("folder") ?? ""));
     } else if (rooted) {
@@ -802,6 +817,7 @@ fn isLocal(name: StringView) -> bool {
         "themes",
         "hosts",
         "pipe",
+        "carry",
         "cp",
         "forward",
         "forwards",
@@ -949,6 +965,11 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
                 "remove" => removeDevice(device),
                 _ => listDevices(),
             };
+        }
+        "carry" => {
+            let host = hostNamed(Config.load(), m.value("computer") ?? "")?;
+            let token = m.value("token") ?? "";
+            return if (m.flag("end")) endCarried(host, token) else carry(host, token);
         }
         "pipe" => {
             var own = Caller.open(true)?;
@@ -1480,12 +1501,13 @@ fn printState(state: borrow State) {
                     window,
                     id,
                 )) "  (floating, put away)" else "  (floating)") else "";
+                let place = if (b.host.length > 0) String.format($"{b.host}:") else b.folder.clone();
                 let news = if (b.alert) "  (wants you)" else if (b.unread) "  (unread)" else "";
                 let does = if (b.report.doing != Doing.Nothing) String.format(
                     "  ({})",
                     b.report.doing.word(),
                 ) else String.create();
-                Console.writeLine($"      {here} b{id}  {b.label}  {b.title}  {b.folder}{more}{where}{news}{does}");
+                Console.writeLine($"      {here} b{id}  {b.label}  {b.title}  {place}{more}{where}{news}{does}");
             }
         }
     }

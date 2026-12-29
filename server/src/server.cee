@@ -53,6 +53,8 @@ struct Runner {
     marked: bool;
     /// How its program starts again.
     resume: Resume;
+    /// The program that it stands for, when that is on another computer.
+    away: Away?;
     /// It wrote something.
     hasSpoken: bool;
     /// Since when it is in its folder, and whether that was noted.
@@ -411,7 +413,8 @@ impl Server {
         let _ = this.runners[i].terminal.takeSigns();
         // The server answers for all clients, also when there is none.
         let replies = this.runners[i].terminal.takeReplies();
-        this.runners[i].unsent.extend(replies[..]);
+        // The program of another computer has its answers from the server there. On Windows the system's own terminal asks.
+        if (this.runners[i].away.isNull() || onWindows()) { this.runners[i].unsent.extend(replies[..]); }
         let block = this.runners[i].block;
         for (c in 0..this.clients.length) {
             if (this.showsBlock(c, block)) { this.clients[c].link.sendBytes(FrameKind.Output, block, chunk[..n]); }
@@ -661,10 +664,12 @@ impl Server {
             if (this.runners[i].over) { continue; }
             let at = this.state.blockAt(this.runners[i].block) ?? { continue; };
             this.lookAtResume(i);
-            let title = this.runners[i].pty.frontName();
-            var folder = this.runners[i].pty.frontFolder();
+            // What is here of another computer's program is only what carries it.
+            let isAway = this.runners[i].away.isSome();
+            let title = if (isAway) String.create() else this.runners[i].pty.frontName();
+            var folder = if (isAway) String.create() else this.runners[i].pty.frontFolder();
             // Where the system does not tell, the shell may.
-            if (folder.length == 0) { folder = String.from(this.runners[i].terminal.shellFolder()); }
+            if (folder.length == 0 && !isAway) { folder = String.from(this.runners[i].terminal.shellFolder()); }
             var changed = false;
             if (title.length > 0 && title.view() != this.state.blocks[at].title.view()) {
                 this.state.blocks[at].title = title;
@@ -705,7 +710,9 @@ impl Server {
                 gone.push(block);
                 continue;
             }
-            let failedSoon = status != 0 && Timer.now() < this.runners[i].started + SOON_MS;
+            // The user has read why already, and wants it closed.
+            let isGivenUp = status == 255 && this.runners[i].away.isSome();
+            let failedSoon = status != 0 && !isGivenUp && Timer.now() < this.runners[i].started + SOON_MS;
             if (this.runners[i].keep || failedSoon) {
                 this.runners[i].records.stopped();
                 if (this.state.blockAt(block) is Some(at)) {
@@ -740,6 +747,7 @@ impl Server {
         for (c in 0..this.clients.length) { this.hide(c, block); }
         if (!runner.over) {
             this.dismissWaiters(block, null);
+            if (borrow runner.away is Some(away)) { this.endAway(away); }
             runner.pty.stop(false);
             this.leaving.push(Leaving { pty: runner.pty, since: Timer.now(), forced: false });
         }
@@ -788,6 +796,8 @@ impl Server {
                 );
             }
         }
+        let host = textAt(params, "host");
+        if (host.length > 0) { return this.startAway(params, host, command[..], from); }
         // The folder that is asked for, or that of the block it comes from.
         var folder = String.from(textAt(params, "folder"));
         if (folder.length == 0) {
@@ -887,6 +897,7 @@ impl Server {
             reportDue: 0,
             marked: false,
             resume: Resume.none(),
+            away: null,
             hasSpoken: false,
             folderAt: Timer.now(),
             folderNoted: false,
