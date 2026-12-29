@@ -48,7 +48,15 @@ Free, in all markets, without a trial, for the public. A submission that passed 
 > - For other computers, ssh has to be set up on them, with a key.
 > - RexCee runs the shells you have, such as PowerShell and Command Prompt. It does not bring its own.
 
-**What's new in this version**: leave it empty for the first one.
+**What's new in this version** (up to 1500), for 1.3.0. Leave it empty while no version was published.
+
+> - A form for all settings, themes of your own, and many more settings
+> - Sessions come back after a restart, with their layout, folders and what they showed
+> - Lists to go to any session, window or block, and to see which ports your programs listen on
+> - Copy mode, keys that follow one another, and keys that type text or run your own commands
+> - Activity: programs can say whether they work, wait for you, failed or are done
+> - Drop files on a terminal, paste pictures as files
+> - Floating terminals can be put away and brought back
 
 **Product features** (up to 20, each up to 200)
 
@@ -62,7 +70,10 @@ Free, in all markets, without a trial, for the public. A submission that passed 
 8. A device can be allowed to watch without typing
 9. The command "rexcee" for scripts, with JSON answers
 10. Dark and light themes, your own colours and keys
-11. An icon in the notification area to start, stop and restart the server
+11. A form for all settings, and themes of your own
+12. Sessions come back after a restart, each with a new shell
+13. A list of the ports that your programs listen on
+14. An icon in the notification area to start, stop and restart the server
 
 **Screenshots** (PNG, at least 1366 × 768; these are 1920 × 1080, taken on Windows)
 
