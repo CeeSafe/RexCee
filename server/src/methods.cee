@@ -338,6 +338,12 @@ impl Server {
                 let place = truncate<usize>(numberAt(params, "place") ?? MOST_CELLS);
                 return if (this.state.moveWindow(window, session, place)) done() else refused("no such session");
             }
+            "window.out" => {
+                let session = this.state.windowOut(numberAt(params, "window") ?? 0) ?? {
+                    return refused("no such window");
+                };
+                return one("session", session);
+            }
             "window.close" => {
                 let window = numberAt(params, "window") ?? 0;
                 var blocks = this.state.blocksOfWindow(window);

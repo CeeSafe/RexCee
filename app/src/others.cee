@@ -1,0 +1,146 @@
+// The windows that the user opens beside the main one. Each is an App of its own with its own connection, as the quick terminal
+// is, and closes with the session that it shows. What is told once, such as notices and the number in the Dock, the main one tells.
+
+import ceeui;
+import ceeui_desktop;
+import json;
+import rex_wire;
+
+/// How many there may be beside the main one: each has memory set aside, which Windows counts though it is not used.
+const MOST_OTHERS: usize = 5;
+/// How far each is from the one before it, so that none hides another.
+const STAGGER: f32 = 28.0;
+
+/// What another window is to show.
+struct Opening {
+    host: String;
+    /// Its session, or 0 for a new one.
+    session: u64;
+    /// The window that leaves its session for the new one, or 0.
+    window: u64;
+}
+
+/// A place for another window. It stays when that closes, for the next.
+struct Other<region r> {
+    app: App;
+    pane: Pane<r>;
+    window: Window?;
+    drops: Drops;
+}
+
+/// The blocks that the user has before them in another window, of which the main one is not to tell.
+struct Seen {
+    host: String;
+    blocks: Vector<u64>;
+}
+
+impl Seen {
+    fn none() -> Seen => Seen { host: String.create(), blocks: Vector<u64>.create() };
+
+    fn has(borrow this, host: StringView, block: u64) -> bool {
+        if (this.host.view() != host) { return false; }
+        for (b in this.blocks[..]) { if (b == block) { return true; } }
+        return false;
+    }
+}
+
+impl App {
+    fn createOther(opening: Opening) -> App {
+        var app = App.create();
+        app.isOther = true;
+        app.host = opening.host.clone();
+        app.session = opening.session;
+        app.begins = Some(opening);
+        return app;
+    }
+
+    /// Whether this is the window that does what is to be done once.
+    fn isMain(borrow this) -> bool => !this.isQuick && !this.isOther;
+
+    /// Asks for another window.
+    fn openOther(borrow mut this, session: u64, window: u64) {
+        this.others.push(Opening { host: this.host.clone(), session: session, window: window });
+    }
+
+    fn openWindowOut(borrow mut this) {
+        let at = this.shownWindow() ?? { return; };
+        let window = this.state.sessions[at.session].windows[at.window].id;
+        this.openOther(0, window);
+    }
+
+    /// The first state came to another window: it has its session made, unless it is to show one that is there.
+    fn beginOther(borrow mut this) {
+        let opening = this.begins.take() ?? { return; };
+        if (opening.session != 0) { return; }
+        if (opening.window != 0) {
+            this.awaited = this.line.ask("window.out", windowParams(opening.window));
+        } else {
+            this.newSession();
+        }
+    }
+
+    /// What the user sees here.
+    fn seen(borrow this) -> Seen {
+        var out = Seen.none();
+        let at = this.shownWindow() ?? { return out; };
+        out.host = this.host.clone();
+        for (id in this.state.sessions[at.session].windows[at.window].blocks()[..]) {
+            if (this.shows(id)) { out.blocks.push(id); }
+        }
+        return out;
+    }
+}
+
+/// Makes a place for one more window. It is large, so this is apart from the loop, whose stack it would fill: Windows gives little.
+fn addPlace<region r>(
+    others: borrow mut Vector<Other<r>>,
+    memory: borrow(r) FixedBufferAllocator,
+    room: AppRoom,
+    pixels: usize,
+    size: WindowSize,
+) -> bool {
+    // The main window has 1, the quick terminal 2.
+    let id = truncate<u32>(others.length) + 3;
+    let Ok(pane) = Pane.create(memory, id, room.elements, room.commands, pixels, size) else { return false; };
+    others.push(Other { app: App.create(), pane: pane, window: null, drops: Drops.create() });
+    return true;
+}
+
+impl<region r> Other<r> {
+    /// Has a window that was opened show what it is for.
+    fn begin(
+        borrow mut this,
+        opening: Opening,
+        window: Window,
+        mac: bool,
+        dark: bool,
+        raster: borrow mut Raster,
+    ) {
+        var own = window;
+        // The keys of the window that was here.
+        freeKeys(mut this.pane.ui, this.app.config);
+        this.app = App.createOther(opening);
+        this.app.onMac = mac;
+        this.pane.ui.setSecondaryIsCommand(mac);
+        this.pane.ui.setDarkMode(dark);
+        this.app.start(mut this.pane.ui, mut own, mut raster);
+        this.window = Some(own);
+    }
+}
+
+/// Opens a window for `place`, the number of others that are open already.
+fn openBeside(main: borrow Window, place: usize) -> Window? {
+    var window = Window.open("RexCee", WIDTH, HEIGHT).ok() ?? { return null; };
+    let all = main.workArea();
+    let (width, height) = (round<f32>(WIDTH), round<f32>(HEIGHT));
+    let off = STAGGER * round<f32>(place + 1);
+    if (all.width > width + off && all.height > height + off) {
+        let _ = window.setFrame(WindowArea {
+            x: round<f32>(all.x + (all.width - width) / 2.0 + off).min(all.x + all.width - width),
+            y: round<f32>(all.y + (all.height - height) / 2.0 + off).min(all.y + all.height - height),
+            width: width,
+            height: height,
+        });
+    }
+    return Some(window);
+}

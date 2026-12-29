@@ -72,6 +72,12 @@ next, docs/PROTOCOL.md what goes over the socket, CEESAFE_FINDINGS.md what is mi
 
 Tests: `ceesafec test` in each folder, and `cli/tests/live.sh` for a real server with real shells.
 
+## Several windows
+
+⌥⌘N, or "Open Another RexCee Window" in the list of commands, opens one more window with a session of its own, up to five beside the
+first. "Show Session in Another RexCee Window" and "Move Window to Another RexCee Window" take what is there along. Closing such a
+window ends nothing: its session stays. It closes by itself when its session ends. RexCee runs until the last window is closed.
+
 ## On a Mac
 
 - **Quick terminal.** `quick-key = ctrl-alt-space` in the configuration names a key that shows and hides a terminal at the top of the

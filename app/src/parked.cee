@@ -136,7 +136,7 @@ impl App {
 
     /// Connects to all of the configuration.
     fn connectAll(borrow mut this) {
-        if (this.isQuick) { return; }
+        if (!this.isMain()) { return; }
         for (i in 0..this.config.hosts.length) {
             let name = this.config.hosts[i].name.clone();
             if (this.host.view() == name.view()) { continue; }

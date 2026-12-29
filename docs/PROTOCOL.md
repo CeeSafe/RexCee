@@ -53,6 +53,7 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | window.rename, window.focus, window.close, window.balance | window; name | |
 | window.mute | window, on (the other way round if left out) | |
 | window.move | window, session (else its own), place (from 0; else after all others) | |
+| window.out | window | session: the new one, or its own if it has that to itself |
 | window.float | window, focus, x, y, w, h, and *start* | session, window, block |
 | window.ratio | window, split, ratio | |
 | block.split | block, way, ratio, focus, and *start* | session, window, block |

@@ -141,7 +141,7 @@ impl App {
         let now = Timer.now();
         this.hearFetched();
         let looks = this.config.looksForUpdates || (this.config.installsUpdates && systemName() == "mac");
-        if (looks && !this.isQuick && !isPackaged() && now >= this.updates.due) {
+        if (looks && this.isMain() && !isPackaged() && now >= this.updates.due) {
             this.updates.due = now + LOOK_EVERY_MS;
             this.askForUpdate();
         }

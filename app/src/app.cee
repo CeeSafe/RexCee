@@ -135,11 +135,19 @@ struct App {
     copied: String?;
     /// Whether this is the quick terminal, which shows a session of its own.
     isQuick: bool;
+    /// Whether this is a window beside the main one.
+    isOther: bool;
+    /// What this other window is to show, until its first state came.
+    begins: Opening?;
+    /// The windows that are to be opened beside this one.
+    others: Vector<Opening>;
+    /// What the user has before them in another window that has the keys.
+    elsewhere: Seen;
     /// Whether the windows are on a Mac's screen, not a script's.
     onMac: bool;
     /// The quick terminal is to be shown, or hidden if it shows.
     turnsQuick: bool;
-    /// The quick terminal's session ended: its window is to go.
+    /// The session of the quick terminal or of another window ended: its window is to go.
     isOver: bool;
     /// The window is to close.
     leaves: bool;
@@ -244,6 +252,10 @@ impl App {
         noticeUntil: 0,
         copied: null,
         isQuick: false,
+        isOther: false,
+        begins: null,
+        others: Vector<Opening>.create(),
+        elsewhere: Seen.none(),
         onMac: false,
         turnsQuick: false,
         isOver: false,
@@ -402,9 +414,10 @@ impl App {
 
     fn know(borrow mut this, state: State) {
         let before = this.shownSession() ?? 0;
+        let had = this.known && this.shownSession().isSome();
         this.hearReports(state);
         // One that closed the last session here means to go; a server that ended, or another computer, does not count.
-        if (this.known && !this.isQuick && this.host.length == 0 && this.config.closesWithLast && this.awaited == 0 &&
+        if (this.known && this.isMain() && this.host.length == 0 && this.config.closesWithLast && this.awaited == 0 &&
             this.state.sessions.length > 0 && state.sessions.length == 0) {
             this.leaves = true;
         }
@@ -413,10 +426,15 @@ impl App {
         this.known = true;
         if (first) { this.again.worked(Timer.now()); }
         if (this.isQuick) { this.knowQuick(); }
-        if (first && !this.again.returns && !this.isQuick && this.state.sessions.length == 0) { this.newSession(); }
+        if (this.isOther) { this.beginOther(); }
+        if (first && !this.again.returns && !this.isQuick && this.awaited == 0 && this.state.sessions.length == 0) {
+            this.newSession();
+        }
         this.followBlock();
+        if (this.isOther && had && this.shownSession().isNull()) { this.isOver = true; }
         // When the one that shows is gone, the one in its place.
-        if (!this.isQuick && this.shownSession().isNull() && this.state.sessions.length > 0) {
+        if (!this.isQuick && this.awaited == 0 && !this.isOver && this.shownSession().isNull() &&
+            this.state.sessions.length > 0) {
             this.session = this.state.sessions[before.min(this.state.sessions.length - 1)].id;
         }
         var i: usize = 0;
@@ -602,6 +620,10 @@ impl App {
                 }
             }
             "session-new" => { this.newSession(); }
+            "app-window-new" => { this.openOther(0, 0); }
+            "app-window-close" => { if (this.isMain()) { this.leaves = true; } else { this.isOver = true; } }
+            "session-out" => { if (this.shownSession().isSome()) { this.openOther(this.session, 0); } }
+            "window-out" => { this.openWindowOut(); }
             "split-right" => { this.split("right"); }
             "split-down" => { this.split("down"); }
             "block-close" => { if (block != 0) { this.close("block.close", blockParams(block)); } }

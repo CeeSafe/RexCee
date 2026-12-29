@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 108;
+public const COMMANDS: usize = 112;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -89,6 +89,10 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("window-right", "Move Window Right", "cmd-shift-right", "ctrl-shift-right"),
     command("window-to-next", "Move Window to Next Session", "", ""),
     command("window-to-before", "Move Window to Previous Session", "", ""),
+    command("app-window-new", "Open Another RexCee Window", "cmd-alt-n", ""),
+    command("app-window-close", "Close This RexCee Window", "", ""),
+    command("session-out", "Show Session in Another RexCee Window", "", ""),
+    command("window-out", "Move Window to Another RexCee Window", "", ""),
     command("windows-others", "Close Other Windows", "", ""),
     command("session-up", "Move Session Up", "", ""),
     command("session-down", "Move Session Down", "", ""),

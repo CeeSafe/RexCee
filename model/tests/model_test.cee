@@ -208,6 +208,18 @@ fn order(state: borrow State) -> String {
 }
 
 @test
+fn aWindowGetsItsOwnSession() -> Result<void, TestFailure> {
+    var state = State.create();
+    let one = state.newSession("a");
+    let first = state.newWindow(one, "", state.newBlock("", "/"), true) ?? 0;
+    let second = state.newWindow(one, "", state.newBlock("", "/"), true) ?? 0;
+    let made = state.windowOut(second) ?? 0;
+    Check.equalText(String.format($"a:{first} session-{made}:{second}").view(), order(state).view())?;
+    Check.isTrue(state.windowOut(second) == Some(made), "one that has a session to itself stays")?;
+    return Check.isTrue(state.windowOut(999).isNull(), "there is no such window");
+}
+
+@test
 fn windowsAndSessionsMove() -> Result<void, TestFailure> {
     var state = State.create();
     let one = state.newSession("a");

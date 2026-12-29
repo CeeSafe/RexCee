@@ -33,6 +33,14 @@ impl State {
         return true;
     }
 
+    /// Gives a window a session of its own. That session's number; one that has its session to itself stays in it.
+    public fn windowOut(borrow mut this, id: u64) -> u64? {
+        let spot = this.windowAt(id) ?? { return null; };
+        if (this.sessions[spot.session].windows.length < 2) { return Some(this.sessions[spot.session].id); }
+        let session = this.newSession("");
+        return if (this.moveWindow(id, session, 0)) Some(session) else null;
+    }
+
     /// Gives a block a window of its own, after the one that it was in. The window's number; null for a block that is alone.
     public fn moveOut(borrow mut this, block: u64) -> u64? {
         let spot = this.spotOf(block) ?? { return null; };

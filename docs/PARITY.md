@@ -2,7 +2,7 @@
 
 What Rex says that it does and RexCee does not yet, and in which order that is to come. The source is what Rex 1.0.2 tells of itself:
 the help of its commands, and the lists of actions, methods and kinds of blocks that its command line prints. Its window lists 239
-actions, of which about 90 are single settings. RexCee's has 108 commands, 4 more that take a text or a number, and 44 settings; before phase 14 it had 47 commands.
+actions, of which about 90 are single settings. RexCee's has 112 commands, 4 more that take a text or a number, and 44 settings; before phase 14 it had 47 commands.
 
 | Phase | What comes | State |
 |---|---|---|
@@ -26,13 +26,27 @@ A second comparison of Rex's own lists with RexCee found more that was missing:
 | 27 | **Server and diagnosis.** The ports that programs listen on, what a block runs, restart of the server from the window, a report to copy, a guide for coding agents | done |
 | 28 | **Updates that install themselves** on a Mac | done; off unless the user wants it |
 
+A third comparison, after 1.3.0, found these. They compare lists, not how each thing behaves:
+
+| Phase | What comes | State |
+|---|---|---|
+| 29 | **Several windows.** More than one window of the app; a session or a window that goes to another one | done; tried with windows that a script plays, not yet on a real screen. Which were open is not kept |
+| 30 | **Programs that start again.** A program tells the command that brings it back after the server was restarted; the user allows it | |
+| 31 | **Addresses and entries.** `rexcee://` on Windows and Linux, and an entry among Linux's programs | |
+| 32 | **Smaller things.** Folders used lately, a chosen socket of the ssh agent, colour and strength of the active block's edge, block headers and a toolbar that hide, icons of windows | |
+| 33 | **Command line.** A terminal type of RexCee's own for other computers, names for connected windows, blocks without a window, a channel for updates | |
+
+These wait for CeeUI or CeeSafe: ligatures, space between letters, the pace of the cursor's blinking, smooth scrolling, trackpad
+gestures, animations, and an icon in Linux's tray.
+
 ## What needs a decision
 
 - **The configuration's language.** Decided: a small one of our own, in the same file. Rex reads Lua, so its scripts have to be written
   anew. Rex describes the arguments of its actions; here a value is what it looks like.
 - **A telephone.** Rex pairs with its own app for the iPhone. RexCee has none, so `rexcee pair` lets in what speaks ssh.
 - **A private network in the server.** Rex can be a device of a Tailscale network itself. RexCee is reached over ssh, which works over such a
-  network too, but does not join one by itself (docs/PAIRING.md).
+  network too, but does not join one by itself (docs/PAIRING.md). Any VPN that
+  runs as a program of its own can be that network.
 
 ## What cannot be done now
 

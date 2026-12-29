@@ -35,7 +35,7 @@ fn signColor(c: Colors, doing: Doing) -> u32 => match (doing) {
 impl App {
     /// A new state came: what programs began to say since the last one is told.
     fn hearReports(borrow mut this, next: borrow State) {
-        if (this.isQuick || !this.known) { return; }
+        if (!this.isMain() || !this.known) { return; }
         var all = newsBetween(this.state, next, this.host.view());
         while (all.length > 0) { this.news.push(all.remove(0)); }
     }
@@ -51,7 +51,7 @@ impl App {
 
     /// The number at the icon in the Dock: the blocks that want the user, or that something waits in.
     fn countNews(borrow mut this) {
-        if (!this.onMac || this.isQuick) { return; }
+        if (!this.onMac || !this.isMain()) { return; }
         var count = this.countIn(this.state);
         for (p in 0..this.parked.length) { count += this.countIn(this.parked[p].state); }
         if (count == this.badge) { return; }

@@ -1,5 +1,5 @@
-// The loop of the app's two windows: the main one, and the quick terminal, which is there from its first use on. One raster
-// draws both. It is ceeui_desktop's `runApp` for more than one window.
+// The loop of the app's windows: the main one, the others beside it, and the quick terminal, which is there from its first use on.
+// One raster draws all. It is ceeui_desktop's `runApp` for more than one window.
 
 import ceeui;
 import ceeui_desktop;
@@ -43,7 +43,7 @@ fn hearSystem(from: Fd, out: borrow TaskSender<String>) {
     }
 }
 
-/// What the frames of both windows are drawn with.
+/// What the frames of all windows are drawn with.
 struct Tools {
     share: RasterShare;
     styles: SystemStyles;
@@ -101,6 +101,14 @@ fn takeQuickKey(app: borrow mut App) {
     if (!well) { app.say(String.format($"{keys} cannot be caught in all programs here").view()); }
 }
 
+/// Which of the others has the keys.
+fn focusedOther<region r>(others: borrow Vector<Other<r>>) -> usize? {
+    for (o in 0..others.length) {
+        if (others[o].window.isSome() && others[o].app.hasKeys(others[o].pane.ui)) { return Some(o); }
+    }
+    return null;
+}
+
 fn runWindows() -> i32 {
     var app = App.create();
     var quick = App.createQuick();
@@ -116,7 +124,7 @@ fn runWindows() -> i32 {
     let capacity = rasterCapacityFor(window);
     let pixels = capacity.width * capacity.height;
     // Memory that is not used is not taken from the machine.
-    var storage = zeros(Pane.bytes(room.elements, room.commands, pixels) * 2 + capacity.restBytes());
+    var storage = zeros(Pane.bytes(room.elements, room.commands, pixels) * (2 + MOST_OTHERS) + capacity.restBytes());
     let memory = FixedBufferAllocator.over(mut storage.viewMut());
     var rasterStorage = RasterStorage.create(capacity);
     let Ok(var pane) = Pane.create(memory, 1, room.elements, room.commands, pixels, window.size()) else {
@@ -161,6 +169,9 @@ fn runWindows() -> i32 {
     var shows = true;
     var quickShows = false;
     var quickRuns = false;
+    var others = Vector<Other>.create();
+    // The configuration's text that all windows were told of.
+    var told = app.fileText.clone();
     // Who had the keys before the quick terminal.
     var before: [u32; 2]? = null;
 
@@ -169,11 +180,34 @@ fn runWindows() -> i32 {
         drops.poll(mut window, mut pane.platform);
         var quickClosed = false;
         if (borrow mut quickWindow is Some(w)) { quickClosed = quickPane.takeEvents(mut w); }
-        if (closed) {
-            // Closed alone, with a key that shows the other: the app stays for that one.
-            if (quickClosed || caught.length == 0 || quickWindow.isNull()) { break; }
+        var open: usize = 0;
+        var went = closed;
+        for (o in 0..others.length) {
+            let other = borrow mut others[o];
+            var ends = other.app.isOver;
+            if (borrow mut other.window is Some(w)) {
+                if (other.pane.takeEvents(mut w)) { ends = true; }
+                other.drops.poll(mut w, mut other.pane.platform);
+            } else {
+                continue;
+            }
+            if (!ends) {
+                open += 1;
+                continue;
+            }
+            other.app.stop();
+            other.window = null;
+            other.pane.forget(mut tools.share);
+            went = true;
+        }
+        if (closed && shows) {
+            // It is not ended while another needs it, for it holds the menus and tells what is new.
             window.setVisible(false);
             shows = false;
+        }
+        if (went && !shows && open == 0) {
+            // With a key that shows the quick terminal the app stays for that one, unless the user quits, which closes all.
+            if (quickClosed || caught.length == 0 || quickWindow.isNull()) { break; }
         } else if (quickClosed) {
             quick.isOver = true;
         }
@@ -183,6 +217,7 @@ fn runWindows() -> i32 {
                 dark = now;
                 pane.ui.setDarkMode(dark);
                 quickPane.ui.setDarkMode(dark);
+                for (o in 0..others.length) { others[o].pane.ui.setDarkMode(dark); }
             }
         }
 
@@ -193,8 +228,11 @@ fn runWindows() -> i32 {
             }
         }
         let quickFocused = quickShows && quick.hasKeys(quickPane.ui);
+        let focused = focusedOther(others);
         if (quickFocused) {
             takeMenuChoices(mut window, menus, mut quickPane.platform);
+        } else if (focused is Some(o)) {
+            takeMenuChoices(mut window, menus, mut others[o].pane.platform);
         } else {
             takeMenuChoices(mut window, menus, mut pane.platform);
         }
@@ -229,7 +267,23 @@ fn runWindows() -> i32 {
             }
         }
 
-        let turns = replace(mut app.turnsQuick, false) || replace(mut quick.turnsQuick, false);
+        // What one window changed in the configuration is read by the others.
+        let text = match (focused) {
+            Some(o) => others[o].app.fileText.clone(),
+            null => if (quickFocused) told.clone() else app.fileText.clone(),
+        };
+        if (text.view() != told.view()) {
+            app.rereads = app.rereads || app.fileText.view() != text.view();
+            quick.rereads = quickRuns && quick.fileText.view() != text.view();
+            for (o in 0..others.length) {
+                others[o].app.rereads = others[o].window.isSome() && others[o].app.fileText.view() != text.view();
+            }
+            told = text;
+        }
+        app.elsewhere = match (focused) { Some(o) => others[o].app.seen(), null => Seen.none() };
+
+        var turns = replace(mut app.turnsQuick, false) || replace(mut quick.turnsQuick, false);
+        for (o in 0..others.length) { if (replace(mut others[o].app.turnsQuick, false)) { turns = true; } }
         if (quickShows && (quick.isOver || (turns && quickFocused))) {
             if (borrow mut quickWindow is Some(w)) { w.setVisible(false); }
             quickShows = false;
@@ -278,12 +332,59 @@ fn runWindows() -> i32 {
                 delay = delay.min(quickPane.ui.frameDelayMs(IDLE_MS));
             }
         }
+        var again = app.turnsQuick || quick.turnsQuick || quick.isOver && quickShows || app.leaves;
+        for (o in 0..others.length) {
+            let other = borrow mut others[o];
+            if (borrow mut other.window is Some(w)) {
+                if (!frameOf(mut other.app, mut other.pane, mut w, true, mut raster, mut tools)) {
+                    app.stop();
+                    return cannot("a window cannot be drawn");
+                }
+                if (other.app.landed.take() is Some(on)) {
+                    if (other.drops.pathsOf(on.number) is Some(paths)) { other.app.takeFiles(on.block, paths[..]); }
+                    other.pane.ui.requestFrame();
+                }
+                busy = busy || other.pane.ui.needsFrame();
+                delay = delay.min(other.pane.ui.frameDelayMs(IDLE_MS));
+                again = again || other.app.turnsQuick || other.app.isOver;
+            }
+        }
+
+        var asked = replace(mut app.others, Vector<Opening>.create());
+        while (quick.others.length > 0) { asked.push(quick.others.remove(0)); }
+        for (o in 0..others.length) {
+            while (others[o].app.others.length > 0) { asked.push(others[o].app.others.remove(0)); }
+        }
+        while (asked.length > 0) {
+            again = true;
+            let opening = asked.remove(0);
+            // One that was closed leaves its place.
+            var free: usize = 0;
+            while (free < others.length && others[free].window.isSome()) { free += 1; }
+            if (free == MOST_OTHERS) {
+                app.say(String.format($"There may be {MOST_OTHERS} windows beside the first").view());
+                continue;
+            }
+            let beside = openBeside(window, free) ?? {
+                app.say("Another window cannot be opened");
+                continue;
+            };
+            if (free == others.length) {
+                if (!addPlace(mut others, memory, room, pixels, beside.size())) {
+                    app.say("There is not enough memory for another window");
+                    continue;
+                }
+            }
+            others[free].begin(opening, beside, mac, dark, mut raster);
+            tools.share.setWindows(2);
+        }
         // What was asked for in this frame is done at once.
-        if (app.turnsQuick || quick.turnsQuick || quick.isOver && quickShows) { continue; }
+        if (again) { continue; }
         if (busy) { window.waitFrame(); } else { Window.waitAny(delay); }
     }
     system.cancel();
     app.stop();
     if (quickRuns) { quick.stop(); }
+    for (o in 0..others.length) { if (others[o].window.isSome()) { others[o].app.stop(); } }
     return 0;
 }
