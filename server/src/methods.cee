@@ -87,6 +87,7 @@ impl Server {
                 let config = Config.load();
                 this.shell = config.shell.clone();
                 this.past = config.scrollback;
+                this.keeper.resumes = config.resumes;
                 if (config.keeps != this.keeper.keeps) { this.setKeeping(config.keeps); }
                 this.takeRules(config);
                 this.happened.push(happening("config", 0));
@@ -485,6 +486,25 @@ impl Server {
                 return if (this.runners[i].records.apply(
                     textAt(params, "id"), textAt(params, "state"), report,
                 )) done() else refused("no such state, or no such id");
+            }
+            "block.resume" => {
+                if (params.get("command") is Some(given)) {
+                    let words = resumedWords(given) ?? {
+                        return refused(
+                            "a command is a list of words without control characters, of 4096 bytes at most",
+                        );
+                    };
+                    if (resumeLine(words[..], onWindows()).isNull()) {
+                        return refused("Windows' shells read such words in different ways: put the command in a file");
+                    }
+                    if (!this.setResume(i, words, flagAt(params, "stays"))) {
+                        return refused("Windows does not tell when a program ends: say --stay");
+                    }
+                }
+                var out = JsonValue.object();
+                out.insert("command", this.runners[i].resume.toJson());
+                out.insert("stays", JsonValue.fromBool(this.runners[i].resume.holder == 0));
+                return Answer.Now(out);
             }
             "block.mark" => {
                 let at = this.state.blockAt(block) ?? { return refused("no such block"); };

@@ -55,7 +55,7 @@ fn sectionOf(name: StringView) -> usize => match (name) {
     "font" | "font-size" | "line-height" | "contrast" | "cursor" | "cursor-blink" | "cursor-by-programs" | "bold-is-bright" | "padding-x" | "padding-y" | "sidebar-text-size" | "dim-others" | "active-edge" =>
         0,
     "option-key" | "copy-on-select" | "wheel-speed" | "scrollback" | "shell" | "focus-follows-mouse" => 1,
-    "sidebar" | "sidebar-width" | "wide-tabs" | "even-splits" | "focus-wraps" | "last-window" | "windows-in" | "ask-before-closing" | "key-hints" | "tray" | "look-for-updates" | "install-updates" =>
+    "sidebar" | "sidebar-width" | "wide-tabs" | "even-splits" | "focus-wraps" | "last-window" | "resume-programs" | "windows-in" | "ask-before-closing" | "key-hints" | "tray" | "look-for-updates" | "install-updates" =>
         2,
     "notices" | "notices-for" | "sounds-for" | "sound-volume" | "badge-for" | "activity" | "activity-order" | "activity-idle" | "links-to-window" =>
         3,
@@ -72,7 +72,9 @@ fn hintOf(name: StringView) -> StringView<static> => match (name) {
     "scrollback" => "For terminals that are opened from now on.",
     "shell" => "By its whole path. Your own shell if left empty.",
     "session-folder" => "Your home folder if left empty.",
-    "keep-sessions" => "all keeps what the blocks have shown, too. Programs are not started again.",
+    "keep-sessions" => "all keeps what the blocks have shown, too. Each has a new shell.",
+    "resume-programs" =>
+        "The command that a program gave to bring it back: ask has it at the new shell's prompt, always runs it.",
     "look-for-updates" => "Asks GitHub. It tells you, and installs nothing.",
     "install-updates" => "On a Mac. Looks once a day; a new one takes its place when no server runs.",
     "links-to-window" => "In terminals that are opened from now on. Not on Windows, nor where BROWSER is set.",

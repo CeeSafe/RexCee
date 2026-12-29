@@ -130,6 +130,15 @@ $shell = & $bin new -n again
 Until 'a shell is there' { (& $bin capture -b $shell --trim) -match 'PS ' }
 & $bin send -b $shell --enter "& '$bin' server restart" | Out-Null
 Until 'from one of its own blocks too' { $now = (& $bin server status 2>$null | ConvertFrom-Json).process; $now -and $now -ne $was }
+# A command that brings a program back.
+$back = & $bin new -n back
+& $bin resume -b $back -- echo it-is-back 2>$null | Out-Null; Is 'a command needs --stay here' 1 $LASTEXITCODE
+& $bin resume --stay -b $back -- echo it-is-back 'two words' | Out-Null; Is 'and is taken with it' 0 $LASTEXITCODE
+& $bin server restart | Out-Null
+Until 'after a restart it stands at the prompt' { (& $bin capture -b $back --trim) -match 'echo it-is-back "two words"' }
+Is 'and did not run' 0 @((& $bin capture -b $back --trim) -match '^it-is-back').Count
+& $bin send-key -b $back enter | Out-Null
+Until 'Enter runs it' { (& $bin capture -b $back --trim) -match '^two words' }
 & $bin server stop | Out-Null
 Until 'the server ended' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }
 Remove-Item $env:REXCEE_CONFIG -ErrorAction SilentlyContinue

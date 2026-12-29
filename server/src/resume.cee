@@ -1,0 +1,142 @@
+// Programs that start again: a program, or the user, tells the command that brings it back. After the server was restarted the block's
+// new shell has that command at its prompt, where the user runs it with Enter; `resume-programs = always` runs it at once.
+//
+// The command is in the kept file and in no state that clients get: its words may be secret.
+
+import code_terminal;
+import json;
+import rex_config;
+import rex_wire;
+
+/// How long a command may be, in bytes and in words.
+const MOST_RESUMED: usize = 4096;
+const MOST_WORDS: usize = 200;
+/// A new shell gets the command once it has written nothing for this long, or at last after so long.
+const READY_MS: u64 = 300;
+const UNREADY_MS: u64 = 5000;
+
+/// How a block's program comes back.
+struct Resume {
+    /// The command; empty for none.
+    words: Vector<String>;
+    /// The program it belongs to: when another has the terminal, the command is forgotten. 0 for one that stays until it is taken away.
+    holder: u32;
+    /// What is still to be written into a new shell.
+    typed: String;
+}
+
+impl Resume {
+    fn none() -> Resume => Resume { words: Vector<String>.create(), holder: 0, typed: String.create() };
+
+    fn toJson(borrow this) -> JsonValue {
+        var out = JsonValue.array();
+        for (w in this.words[..]) { out.push(JsonValue.string(w.view())); }
+        return out;
+    }
+}
+
+/// The words of a command, or null when they are none. A control character could press Enter, or more, in the user's shell.
+fn resumedWords(given: borrow JsonValue) -> Vector<String>? {
+    let all = given.asArray() ?? { return null; };
+    if (all.length > MOST_WORDS) { return null; }
+    var out = Vector<String>.create();
+    var length: usize = 0;
+    for (i in 0..all.length) {
+        let word = all[i].asStr() ?? { return null; };
+        for (b in word.bytes()) { if (b < 0x20 || b == 0x7F) { return null; } }
+        // The control characters from U+0080 on, which some terminals heed.
+        if (word.contains("\u{85}") || word.contains("\u{9B}")) { return null; }
+        length += word.length + 1;
+        out.push(String.from(word));
+    }
+    if (length > MOST_RESUMED || (out.length > 0 && out[0].length == 0)) { return null; }
+    return Some(out);
+}
+
+fn isPlainWord(word: StringView) -> bool {
+    for (b in word.bytes()) {
+        let isLetter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9');
+        if (!isLetter && b != '-' && b != '_' && b != '.' && b != '/' && b != ':' && b != '+' && b != ',' && b != '@') {
+            return false;
+        }
+    }
+    return word.length > 0;
+}
+
+/// The command as a line for a shell. On Windows null for words that its shells read in different ways.
+fn resumeLine(words: Slice<String>, windows: bool) -> String? {
+    var out = String.create();
+    for (i in 0..words.length) {
+        if (i > 0) { out.append(" "); }
+        let word = words[i].view();
+        if (if (windows) isPlainPath(word) else isPlainWord(word)) {
+            out.append(word);
+        } else if (!windows) {
+            out.append(quoted(word).view());
+        } else {
+            // A quoted first word is a text for PowerShell, and not a command.
+            if (i == 0) { return null; }
+            for (bad in ["\"", "%", "$", "`", "!", "^"]) { if (word.contains(bad)) { return null; } }
+            if (word.endsWith("\\")) { return null; }
+            out.append(String.format($"\"{word}\"").view());
+        }
+    }
+    return Some(out);
+}
+
+/// PowerShell has its own meaning for `,` and `@`.
+fn isPlainPath(word: StringView) -> bool {
+    if (word.contains(",") || word.contains("@")) { return false; }
+    for (part in word.split("\\")) { if (part.length > 0 && !isPlainWord(part)) { return false; } }
+    return word.length > 0;
+}
+
+impl Server {
+    /// Takes over how a block's program comes back. With `stays` it is for the block, whatever runs there.
+    fn setResume(borrow mut this, i: usize, words: Vector<String>, stays: bool) -> bool {
+        var holder: u32 = 0;
+        // Given at the shell's prompt it is for the block: the program that has the terminal then is `rexcee` itself.
+        if (words.length > 0 && !stays && this.runners[i].pty.frontName().view() != "rexcee") {
+            holder = this.runners[i].pty.frontProcess();
+            // Windows does not tell who has the terminal.
+            if (holder == 0) { return false; }
+        }
+        this.runners[i].resume = Resume { words: words, holder: holder, typed: String.create() };
+        this.state.touch();
+        return true;
+    }
+
+    /// Forgets the command of a program that has ended, and writes one into a new shell that is ready.
+    fn lookAtResume(borrow mut this, i: usize) {
+        if (this.runners[i].resume.typed.length > 0) {
+            let now = Timer.now();
+            let isReady = now >= this.runners[i].heard + READY_MS && this.runners[i].hasSpoken;
+            if (!isReady && now < this.runners[i].started + UNREADY_MS) { return; }
+            let line = replace(mut this.runners[i].resume.typed, String.create());
+            this.runners[i].unsent.extend(line.view().bytes());
+            if (this.runners[i].resume.holder != 0) {
+                this.runners[i].resume.holder = this.runners[i].pty.frontProcess();
+            }
+            return;
+        }
+        let holder = this.runners[i].resume.holder;
+        if (holder == 0 || this.runners[i].pty.frontProcess() == holder) { return; }
+        this.runners[i].resume = Resume.none();
+        this.state.touch();
+    }
+
+    /// A block came back: its command, as the file has it, is to be written into its shell.
+    fn takeResume(borrow mut this, i: usize, kept: borrow JsonValue) {
+        if (this.keeper.resumes == Resumes.Never) { return; }
+        let given = kept.get("resume") ?? { return; };
+        let words = resumedWords(given) ?? { return; };
+        if (words.length == 0) { return; }
+        var line = resumeLine(words[..], onWindows()) ?? {
+            this.log.write("a command could not be written for this shell");
+            return;
+        };
+        if (this.keeper.resumes == Resumes.Always) { line.append("\r"); }
+        let stays = match (kept.get("stays")) { Some(v) => v.asBool() ?? false, null => false };
+        this.runners[i].resume = Resume { words: words, holder: if (stays) 0 else 1, typed: line };
+    }
+}

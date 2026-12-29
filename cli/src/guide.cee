@@ -49,6 +49,10 @@ const GUIDE: StringView<static> = """
         rexcee report working "Running the tests" --progress 40        # beside the block's name; also blocked, done, error, clear
         rexcee notify "The build is done"
 
+    ## Come back after a restart
+
+        rexcee resume -- my-agent --continue 1234                      # the new shell has it at its prompt; the user runs it
+
     ## More
 
     - `--json` with `ls`, `inspect`, `programs`, `ports` and others gives JSON.

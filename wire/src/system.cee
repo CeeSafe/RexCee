@@ -474,6 +474,10 @@ public struct Pty {
         return match (borrow this.windows) { Some(one) => one.number(), null => 0 };
     }
 
+    /// The number of the program that has the terminal now, or 0, as always on Windows.
+    public fn frontProcess(borrow this) -> u32 =>
+        match (borrow this.unix) { Some(one) => truncate<u32>(one.front()), null => 0 };
+
     /// The name of the program that has the terminal now, or "", as always on Windows, which does not say.
     public fn frontName(borrow this) -> String =>
         match (borrow this.unix) { Some(one) => one.frontName(), null => String.create() };

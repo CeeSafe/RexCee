@@ -39,6 +39,7 @@ public fn serve() -> Result<void, ServeError> {
     server.log.write(String.format($"RexCee {VERSION} started, process {process}").view());
     server.keeper.folder = keptFolder(path.view());
     let config = Config.load();
+    server.keeper.resumes = config.resumes;
     server.setKeeping(config.keeps);
     server.takeRules(config);
     dropFiles(path.view());

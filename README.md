@@ -230,6 +230,17 @@ names, folders and what the blocks showed, each with a new shell. No program is 
 show in a folder beside its socket that you alone may enter; passwords that a program shows are in it too. `keep-sessions = layout` keeps
 the sessions without that, `keep-sessions = nothing` keeps nothing and removes what was kept. `rexcee server stop --forget` ends all for good.
 
+Programs are not started again by themselves. A program, or a script around it, can give the command that brings it back:
+
+```sh
+rexcee resume -- my-tool --continue 1234    # inside the program: forgotten when it ends
+rexcee resume --stay -b dev -- npm run dev  # for a block, whatever runs there, until --clear
+rexcee resume -b dev                        # show it
+```
+
+After a restart the block's new shell has the command at its prompt, and Enter runs it. `resume-programs = always` runs it at once, and
+`never` leaves it out. A command that you give at the prompt stays like one with `--stay`, which Windows always needs.
+
 `rexcee server restart`, or "Restart the Server" among the window's commands, starts it anew, as after an update: all programs in blocks end. From
 one of its own blocks it works too, and with `--host` for another computer.
 

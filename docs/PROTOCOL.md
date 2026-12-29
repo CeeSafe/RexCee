@@ -66,6 +66,7 @@ and OSC 777), and one that gave commands gets `{"event": "do", "name"}`. A windo
 | window.away | window, on (else it changes): all its floating blocks | |
 | block.place | block, x, y, w, h | |
 | block.notify | block, title, text | |
+| block.resume | block, command (a list of words; an empty one takes it away; without it nothing changes), stays (it outlives the program) | command, stays |
 | block.report | block, state (idle, working, blocked, error, done or clear), message, title, app, kind, id, progress | |
 | block.mark | block, unread (true if left out) | |
 | block.zoom | block, on (else it changes) | |
@@ -102,6 +103,9 @@ With `keep-sessions` other than `nothing`, the server has the folder `<socket>.k
 the state and the terminals' sizes, written within 2 seconds of a change, and with `all` a file `b<number>` for each block, what it shows
 as text with colours, up to 2 MiB, written every 30 seconds at most and when the server ends. A server that starts takes the sessions over with
 their numbers, and starts a shell in each block's folder. What programs were started with, their words and variables, is not kept.
+
+The exception is a command that was given with `block.resume`. It is in `sessions.json` beside the terminal's size, and in no state that
+clients get. It belongs to the program that has the terminal when it is given, and is forgotten once another has it.
 
 ## What programs say they are doing
 

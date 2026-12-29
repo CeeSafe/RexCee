@@ -51,6 +51,10 @@ struct Runner {
     reportDue: u64;
     /// The user marked it as unread, and still has it before them.
     marked: bool;
+    /// How its program starts again.
+    resume: Resume;
+    /// It wrote something.
+    hasSpoken: bool;
 }
 
 struct Client {
@@ -381,6 +385,7 @@ impl Server {
         }
         let now = Timer.now();
         this.runners[i].heard = now;
+        this.runners[i].hasSpoken = true;
         this.runners[i].terminal.feed(chunk[..n]);
         this.hearNews(i, chunk[..n], now);
         let _ = this.runners[i].terminal.takeSigns();
@@ -621,6 +626,7 @@ impl Server {
         for (i in 0..this.runners.length) {
             if (this.runners[i].over) { continue; }
             let at = this.state.blockAt(this.runners[i].block) ?? { continue; };
+            this.lookAtResume(i);
             let title = this.runners[i].pty.frontName();
             var folder = this.runners[i].pty.frontFolder();
             // Where the system does not tell, the shell may.
@@ -838,6 +844,8 @@ impl Server {
             records: Records.create(),
             reportDue: 0,
             marked: false,
+            resume: Resume.none(),
+            hasSpoken: false,
         });
         return true;
     }
@@ -924,6 +932,8 @@ impl Server {
     fn typeInto(borrow mut this, block: u64, bytes: Slice<u8>) -> bool {
         let i = this.runnerOf(block) ?? { return false; };
         if (this.runners[i].over) { return false; }
+        // What the user types is not to be mixed with it.
+        this.runners[i].resume.typed.clear();
         this.runners[i].unsent.extend(bytes);
         this.feedProgram(i);
         return true;

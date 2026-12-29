@@ -94,6 +94,7 @@ public struct Config {
     public scrollback: usize;
     public asksToClose: bool;
     public keeps: Keeps;
+    public resumes: Resumes;
     /// The keys that may follow are listed, and those of the copy mode.
     public keyHints: bool;
     /// Where new sessions begin; "" for the home folder.
@@ -172,6 +173,7 @@ impl Config {
         scrollback: 10000,
         asksToClose: false,
         keeps: Keeps.All,
+        resumes: Resumes.Ask,
         keyHints: true,
         sessionFolder: String.create(),
         sidebar: true,
@@ -678,8 +680,11 @@ public fn sample() -> String {
         # scrollback = 10000
         # ask-before-closing = off
         # What the server keeps in a folder that is yours alone, and brings back when it starts again: all, with what the blocks
-        # have shown; the layout; or nothing. Programs are not started again, but a shell in each block's folder.
+        # have shown; the layout; or nothing. There is a new shell in each block's folder.
         # keep-sessions = all
+        # A program can give the command that brings it back (`rexcee resume`). Then the new shell has it at its prompt, and Enter runs it:
+        # ask; or it runs at once: always; or never.
+        # resume-programs = ask
         # Where new sessions begin; the home folder if left out.
         # session-folder =
         # sidebar = on

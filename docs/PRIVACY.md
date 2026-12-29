@@ -13,6 +13,8 @@ for updates by itself unless you have it do so.
   showed, to a folder on your computer that only your account may enter. `keep-sessions = layout` leaves out what they showed, and
   `keep-sessions = nothing` keeps nothing and removes what was kept. Anything that is shown there, passwords included, can be seen by
   whoever can use your account on that computer.
+- **Commands that bring programs back**, if a program or you gave one with `rexcee resume`. They are kept in that folder too, unless
+  `keep-sessions = nothing`.
 - **Names of sessions, programs and folders**, to show them in the window. They are kept in the same way.
 - **Your configuration**, if you make one: a text file in your own folder, with the addresses of other computers if you add any.
 - **Keys of devices**, if you use `rexcee pair`: the public key goes into the file that your computer's ssh reads. You see it before.

@@ -268,6 +268,16 @@ fn commandLine() -> Result<Command, ArgError> {
     report.argument(Arg.named("message").help("One line about it"))?;
     all.subcommand(report)?;
 
+    var resume = Command.create("resume", "Give the command that brings a block's program back after a restart")?;
+    targets(mut resume)?;
+    resume.option(flagOf("stay", "Keep it when the program ends, until --clear"))?;
+    resume.option(flagOf("clear", "Forget it"))?;
+    resume.option(jsonOption())?;
+    resume.argument(
+        Arg.named("command").many().trailing().help("The program and its arguments; without, what was given is shown"),
+    )?;
+    all.subcommand(resume)?;
+
     var activity = Command.create("activity", "List what programs say they are doing, the most urgent first")?;
     activity.option(jsonOption())?;
     all.subcommand(activity)?;
@@ -1214,6 +1224,31 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
                 params.insert("progress", JsonValue.fromU64(percent));
             }
             tell(m, server.call("block.report", params)?);
+        }
+        "resume" => {
+            let Ok(words) = m.values("command") else { return Err(text("not enough memory")); };
+            if (m.flag("clear") && words.length > 0) { return Err(text("--clear has no command")); }
+            if (m.flag("clear") || words.length > 0) {
+                var command = JsonValue.array();
+                for (w in words[..]) { command.push(JsonValue.string(w)); }
+                params.insert("command", command);
+                params.insert("stays", JsonValue.fromBool(m.flag("stay")));
+            }
+            let answer = server.call("block.resume", params)?;
+            if (m.flag("json")) {
+                printJson(answer);
+            } else if (words.length == 0 && !m.flag("clear")) {
+                var line = String.create();
+                if (answer.get("command") is Some(given)) {
+                    if (given.asArray() is Some(parts)) {
+                        for (w in 0..parts.length) {
+                            if (w > 0) { line.append(" "); }
+                            line.append(parts[w].asStr() ?? "");
+                        }
+                    }
+                }
+                if (line.length > 0) { Console.writeLine(line.view()); }
+            }
         }
         "mark" => {
             params.insert("unread", JsonValue.fromBool(!m.flag("read")));

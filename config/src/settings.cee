@@ -58,6 +58,15 @@ public enum Keeps {
     Nothing,
 }
 
+/// What becomes of the command that brings a program back, after the server was restarted.
+@derive(Equal)
+public enum Resumes {
+    /// It stands at the shell's prompt, and the user runs it.
+    Ask,
+    Always,
+    Never,
+}
+
 @derive(Equal)
 public enum CaretLook {
     Block,
@@ -68,7 +77,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 44;
+public const SETTINGS: usize = 45;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -94,6 +103,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("ask-before-closing", "Ask Before Closing", SettingKind.Switch),
     setting("key-hints", "Show Which Keys May Follow", SettingKind.Switch),
     setting("keep-sessions", "Keep for a Restart of the Server", SettingKind.Choice("all layout nothing")),
+    setting("resume-programs", "Programs That Can Start Again", SettingKind.Choice("ask always never")),
     setting("last-window", "After the Last Session Closed", SettingKind.Choice("stay close")),
     setting("even-splits", "Blocks Always Share Equally", SettingKind.Switch),
     setting("focus-wraps", "Focus Goes Around the Edges", SettingKind.Switch),
@@ -171,6 +181,11 @@ impl Config {
         "scrollback" => numberText(round<f64>(this.scrollback)),
         "ask-before-closing" => wordOf(this.asksToClose),
         "key-hints" => wordOf(this.keyHints),
+        "resume-programs" => String.from(match (this.resumes) {
+            Resumes.Ask => "ask",
+            Resumes.Always => "always",
+            Resumes.Never => "never",
+        }),
         "keep-sessions" => String.from(match (this.keeps) {
             Keeps.All => "all",
             Keeps.Layout => "layout",
@@ -257,6 +272,10 @@ impl Config {
             "scrollback" => { this.scrollback = truncate<usize>(number); }
             "ask-before-closing" => { this.asksToClose = on; }
             "key-hints" => { this.keyHints = on; }
+            "resume-programs" => {
+                this.resumes =
+                    if (value == "always") Resumes.Always else if (value == "never") Resumes.Never else Resumes.Ask;
+            }
             "keep-sessions" => {
                 this.keeps = if (value == "all") Keeps.All else if (value == "layout") Keeps.Layout else Keeps.Nothing;
             }

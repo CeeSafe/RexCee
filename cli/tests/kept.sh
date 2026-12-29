@@ -52,6 +52,34 @@ is "with nothing there is no folder" 1 "$([ -e "$dir/s.kept" ]; echo $?)"
 p=$(pid); "$bin" server stop >/dev/null; gone "$p" >/dev/null
 is "and nothing comes back" "" "$("$bin" ls)"
 
+: > "$dir/config"; "$bin" config reload
+# Programs that start again. The one in `back` gives its command itself; `gone` ends after that; `mine` has one from its prompt.
+cat > "$dir/prog" <<END
+#!/bin/sh
+[ -n "\$1" ] && echo "again with \$1" >> $dir/again
+$bin resume -- $dir/prog "it's back"
+echo ready; sleep \${2:-70}
+END
+chmod +x "$dir/prog"
+"$bin" new -n back >/dev/null; "$bin" send -s back --enter "$dir/prog"; "$bin" wait -s back --text ready --for 5s
+"$bin" new -n gone >/dev/null; "$bin" send -s gone --enter "$dir/prog '' 1; echo over\$((1+1))"; "$bin" wait -s gone --text over2 --for 8s
+"$bin" new -n mine >/dev/null; "$bin" send -s mine --enter "$bin resume -- echo by hand; echo set\$((1+1))"; "$bin" wait -s mine --text set2 --for 5s; sleep 1
+is "a program gives its command" "$dir/prog it's back" "$("$bin" resume -s back)"
+is "that goes when the program ends" "" "$("$bin" resume -s gone)"
+is "one given at the prompt stays" "echo by hand" "$("$bin" resume -s mine)"
+"$bin" api block.resume '{"block":'"$("$bin" ls | sed -n '/mine/,$p' | grep -o ' b[0-9]*' | head -1 | tr -d ' b')"',"command":["echo a\nrm b"]}' >/dev/null 2>&1; is "a command cannot press Enter" 1 $?
+lacks "clients are not told of it" "by hand" "$("$bin" api state.get)"
+again() { p=$(pid); "$bin" server stop >/dev/null; gone "$p" >/dev/null; "$bin" ls >/dev/null; }
+again; "$bin" wait -s back --text "it'\\''s back'" --for 8s; is "after a restart it stands at the prompt" 0 $?
+sleep 1; is "and does not run by itself" "" "$(cat "$dir/again" 2>/dev/null)"
+"$bin" send-key -s back enter; "$bin" wait -s back --text ready --for 8s; sleep 1
+is "Enter runs it" "again with it's back" "$(cat "$dir/again")"
+printf 'resume-programs = always\n' > "$dir/config"; "$bin" config reload; rm "$dir/again"
+again; i=0; while [ ! -e "$dir/again" ] && [ $i -lt 80 ]; do sleep 0.1; i=$((i + 1)); done
+is "with always it runs at once" "again with it's back" "$(cat "$dir/again" 2>/dev/null)"
+printf 'resume-programs = never\n' > "$dir/config"; "$bin" config reload; rm -f "$dir/again"
+again; sleep 2; is "with never it does not" "" "$(cat "$dir/again" 2>/dev/null)$("$bin" resume -s back)"
+"$bin" close back; "$bin" close gone; "$bin" close mine
 : > "$dir/config"; "$bin" config reload; "$bin" new -n one >/dev/null
 p=$(pid); "$bin" server stop --forget >/dev/null; gone "$p" >/dev/null
 is "a server that is to forget does" "" "$("$bin" ls)"

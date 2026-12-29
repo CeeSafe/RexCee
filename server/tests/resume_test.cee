@@ -1,0 +1,30 @@
+// The command that brings a program back, as a shell reads it.
+
+import json;
+
+fn wordsOf(all: Slice<StringView>) -> Vector<String> {
+    var out = Vector<String>.create();
+    for (w in all) { out.push(String.from(w)); }
+    return out;
+}
+
+@test
+fn aCommandIsALineForAShell() -> Result<void, TestFailure> {
+    let words = wordsOf(["/bin/my-tool", "it's", "$(rm x)", "a=b", ""][..]);
+    let line = resumeLine(words[..], false) ?? String.create();
+    Check.equalText("/bin/my-tool 'it'\\''s' '$(rm x)' 'a=b' ''", line.view())?;
+    let onWindows = resumeLine(wordsOf(["C:\\bin\\tool.exe", "two words", "a,b"][..])[..], true) ?? String.create();
+    Check.equalText("C:\\bin\\tool.exe \"two words\" \"a,b\"", onWindows.view())?;
+    Check.isTrue(resumeLine(wordsOf(["tool", "%PATH%"][..])[..], true).isNull(), "a variable of cmd's")?;
+    return Check.isTrue(resumeLine(wordsOf(["my tool", "x"][..])[..], true).isNull(), "a text for PowerShell");
+}
+
+@test
+fn aCommandHasNoControlCharacters() -> Result<void, TestFailure> {
+    for (bad in ["[\"a\\nb\"]", "[\"a\\u001b\"]", "[\"a\\u0085\"]", "[\"\"]", "[1]", "\"a\""]) {
+        let Ok(value) = Json.parse(bad.bytes()) else { return Check.isTrue(false, bad); };
+        Check.isTrue(resumedWords(value).isNull(), bad)?;
+    }
+    let Ok(good) = Json.parse("[\"a\", \"b c\"]".bytes()) else { return Check.isTrue(false, "no JSON"); };
+    return Check.isTrue((resumedWords(good) ?? Vector<String>.create()).length == 2, "two words");
+}
