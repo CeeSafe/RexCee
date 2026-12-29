@@ -1,5 +1,7 @@
 // `rexcee guide`: how a coding agent uses RexCee, for one that has never seen it.
 
+import rex_config;
+
 const GUIDE: StringView<static> = """
     ---
     name: rexcee

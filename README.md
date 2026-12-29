@@ -180,7 +180,7 @@ end
 ### Coming from another terminal
 
 ```
-rexcee import ghostty            # prints what its configuration comes to here; also kitty, alacritty and windows-terminal
+rexcee import ghostty            # prints what its configuration comes to here; also kitty, alacritty, windows-terminal and iterm2
 rexcee import ghostty --write    # puts that into RexCee's configuration
 ```
 
@@ -203,8 +203,8 @@ never is. `rexcee server restart` has a running server be the new one.
 On a Mac, Finder's menu for a folder has "New RexCee Window Here" under Services, once RexCee.app is in Applications.
 
 A theme of your own is a file `NAME.theme` in the folder `themes` beside the configuration, with a line such as `paper = #1b1030` for each colour.
-`rexcee import ghostty FILE --theme "Violet Night"` makes one of another terminal's file (Ghostty, kitty, Alacritty, Windows Terminal); it then stands in the lists of
-themes first.
+`rexcee import ghostty FILE --theme "Violet Night"` makes one of another terminal's file (Ghostty, kitty, Alacritty, Windows Terminal, iTerm2's `.itermcolors`); it then stands in the lists of
+themes first. "Theme from a File" in the settings does the same, and uses it at once. Of iTerm2 only its colours are read.
 
 ### Several computers at once
 
@@ -254,7 +254,8 @@ rexcee mute tests                               # hear nothing of that window; -
 finds windows by name or folder, a click on the arrow folds a session, and `windows-in` lists windows in the tabs, the sidebar or both.
 `tab-bar = hover` and `block-headers = hover` hide the bar with the tabs and the lines above blocks until the pointer is there, and
 `window-icons = on` gives each window a sign for its program. The block with the keys has an edge with `active-edge = on`, whose
-colour and width are yours to choose.
+colour and width are yours to choose. `window-opacity = 85` lets through what is behind the window, on macOS and Windows; its text
+fades with it.
 
 ### In the background
 
@@ -305,7 +306,7 @@ looks for such; any other folder of skills will do. It writes nothing but `rexce
 
 ### Settings
 
-"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 87 of them, on pages: general, appearance, terminal,
+"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 88 of them, on pages: general, appearance, terminal,
 windows, quick terminal, notifications, links and clipboard, sessions, computers, keys, colours, and the file. On a Mac the menu "Settings"
 opens each page; everywhere the list of commands does ("Settings: Terminal"). The field at the top finds a setting or a command by its name.
 

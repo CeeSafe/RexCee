@@ -290,6 +290,19 @@ public fn setBadge(count: u64) {
     letGo(label);
 }
 
+/// How much a window covers of what is behind it, from 0 to 1: `window` is an NSWindow that is open, as `Window.nativeHandle`
+/// gives it. To be called on the main thread.
+/// Safety: `setAlphaValue:` takes a double, and gives nothing.
+public fn setMacOpacity(window: u64, share: f64) {
+    let call = functionOf("objc_msgSend\0");
+    let method = named("sel_registerName\0", "setAlphaValue:\0");
+    if (!onMac() || window == 0 || call == 0 || method == 0) { return; }
+    unsafe {
+        let does = call as extern "C" fn(usize, usize, f64);
+        does(window as usize, method, share);
+    }
+}
+
 /// Plays one of the system's sounds, by its name there, with a volume from 0 to 1. To be called on the main thread.
 /// Safety: `setVolume:` takes a float, and gives nothing.
 public fn playMac(name: StringView, volume: f32) {

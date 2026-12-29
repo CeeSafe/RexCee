@@ -128,6 +128,8 @@ public struct Config {
     public sidebarRight: bool;
     public tabSigns: bool;
     public outsideCommands: bool;
+    /// How much a window of the app covers of what is behind it, in percent.
+    public opacity: f32;
     /// A session stays when its last window closed.
     public keepsEmpty: bool;
     /// Blocks are called as their programs and shells say (OSC 0 and 2), not by the program's name.
@@ -258,6 +260,7 @@ impl Config {
         sidebarRight: false,
         tabSigns: true,
         outsideCommands: true,
+        opacity: 100.0,
         keepsEmpty: false,
         programTitles: false,
         awayAtTop: false,
@@ -756,6 +759,9 @@ public fn sample() -> String {
         # Blocks are called by the program that runs in them, or by the title that it gives itself, as many shells do.
         # titles-by-programs = off
         # floats-corner = bottom-right
+
+        # Less than 100 lets through what is behind the window. Its text fades with it.
+        # window-opacity = 85
 
         # More of how it looks and works; the settings in the window say what each does.
         # Other fonts for bold and italic text, by name or file; else the font's own faces.

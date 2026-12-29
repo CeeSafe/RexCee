@@ -366,7 +366,7 @@ fn commandLine() -> Result<Command, ArgError> {
 
     var taking = Command.create("import", "Take over what another terminal's configuration has")?;
     taking.argument(
-        Arg.named("terminal").required().choices(["ghostty", "kitty", "alacritty", "windows-terminal"][..]),
+        Arg.named("terminal").required().choices(["ghostty", "kitty", "alacritty", "windows-terminal", "iterm2"][..]),
     )?;
     taking.argument(Arg.named("file").help("Its file, if not where that terminal has it"))?;
     taking.option(flagOf("write", "Put the lines into RexCee's configuration, and do not print them"))?;

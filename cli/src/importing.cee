@@ -1,0 +1,32 @@
+// `rexcee import`: what another terminal's configuration has, as lines of RexCee's. The other file is only read.
+
+import args;
+import rex_config;
+
+fn importFrom(m: borrow Matches) -> Result<i32, String> {
+    let terminal = m.value("terminal") ?? "";
+    let path = if (m.value("file") is Some(given)) String.from(given) else usualFile(terminal) ?? {
+        return Err(String.format($"no file of {terminal} was found: give its path"));
+    };
+    let all = readTerminal(terminal, path.view()) ?? { return Err(String.format($"{path} cannot be read")); };
+    let moved = moveAll(terminal, all);
+    if (m.value("theme") is Some(name)) {
+        let to = importTheme(terminal, path.view(), name)?;
+        Console.writeLine($"The theme {name} is in {to}. Choose it in the window, or with `theme = {name}`.");
+        return Ok(0);
+    }
+    let writes = m.flag("write");
+    if (!writes) {
+        Console.writeLine($"# From {path}. `--write` puts these into RexCee's configuration.");
+        for (line in moved.lines[..]) { Console.writeLine(line.view()); }
+    } else if (moved.lines.length > 0) {
+        let to = keepLines(moved.lines[..])?;
+        let count = moved.lines.length;
+        Console.writeLine($"{count} lines are in {to}");
+    }
+    // Not among the lines, which may go into a file.
+    for (line in moved.left[..]) { Console.writeErrorLine($"left: {line}"); }
+    let keys = moved.keys;
+    if (keys > 0) { Console.writeErrorLine($"left: {keys} keys, which `rexcee keys` helps to set anew"); }
+    return Ok(0);
+}

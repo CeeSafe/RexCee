@@ -1,5 +1,3 @@
-import rex_config;
-
 fn movedFrom(terminal: StringView, name: StringView, text: StringView) -> String {
     let folder = Environment.variable("TMPDIR") ?? "/tmp";
     let process = Process.id();
@@ -162,3 +160,48 @@ fn windowsTerminalMovesIn() -> Result<void, TestFailure> => Check.equalText(
 
     """).view(),
 );
+
+@test
+fn colorsOfITermMoveIn() -> Result<void, TestFailure> => Check.equalText(
+    """
+    theme = light
+    light.paper = #ff8000
+    light.1 = #cc0000
+    light.cursor = #0000ff
+    left Link Color = #000000
+    0 keys
+    """,
+    movedFrom(
+        "iterm2",
+        "Night.itermcolors",
+        """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <plist version="1.0">
+        <dict>
+          <key>Background Color</key>
+          <dict>
+            <key>Alpha Component</key> <real>1</real>
+            <key>Blue Component</key> <real>0.0</real>
+            <key>Color Space</key> <string>sRGB</string>
+            <key>Green Component</key> <real>0.50196078431372548</real>
+            <key>Red Component</key> <real>1</real>
+          </dict>
+          <key>Ansi 1 Color</key>
+          <dict><key>Blue Component</key><real>0</real><key>Green Component</key><real>0</real><key>Red Component</key><real>0.8</real></dict>
+          <key>Cursor Color</key>
+          <dict><key>Blue Component</key><integer>1</integer></dict>
+          <key>Link Color</key>
+          <dict></dict>
+        </dict>
+        </plist>
+        """,
+    ).view(),
+);
+
+@test
+fn filesAreKnownByTheirNames() -> Result<void, TestFailure> {
+    Check.equalText("iterm2", terminalOf("/none/a.itermcolors"))?;
+    Check.equalText("alacritty", terminalOf("a.toml"))?;
+    Check.equalText("Violet Night", themeNameOf("/x/Violet Night.itermcolors"))?;
+    return Check.equalText("a.b", themeNameOf("a.b.conf"));
+}

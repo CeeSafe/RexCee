@@ -36,7 +36,7 @@ fn group<region r>(page: usize, title: StringView<r>, names: StringView<r>) -> F
 fn allGroups() -> [FormGroup<static>; GROUPS] => [
     group(0, "RexCee", "tray last-window key-hints outside-commands"),
     group(0, "New Versions", "look-for-updates install-updates update-channel"),
-    group(1, "Window", "window-icons tab-signs notice-place"),
+    group(1, "Window", "window-opacity window-icons tab-signs notice-place"),
     group(1, "Blocks", "block-headers titles-by-programs padding-x padding-y"),
     group(1, "The Block with the Keys", "active-edge active-edge-width active-edge-color dim-others"),
     group(2, "Font", "font font-size line-height letter-spacing"),
@@ -84,6 +84,7 @@ fn hintOf(name: StringView) -> StringView<static> => match (name) {
     "command-marks" => "Beside each command, coloured by how it ended. The shell has to tell: see `rexcee marks`.",
     "cursor-width" => "Of the bar, in points.",
     "cursor-without-keys" => "In blocks that do not have the keys.",
+    "window-opacity" => "Less than 100 lets through what is behind it. Its text fades with it.",
     "option-key" => "text writes the letter's own sign, alt gives the program Alt.",
     "cursor-by-programs" => "Off keeps the cursor as it is set here, whatever a program asks for.",
     "alt-wheel-speed" => "How many times as far, while Alt is held.",

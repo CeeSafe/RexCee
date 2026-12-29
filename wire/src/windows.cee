@@ -1110,3 +1110,24 @@ fn windowsListening() -> Vector<Holding> {
     }
     return out;
 }
+
+/// How much a window covers of what is behind it, from 0 to 1: `window` is an HWND that is open, as `Window.nativeHandle` gives it.
+/// Safety: the types are those of GetWindowLongPtrW, SetWindowLongPtrW and SetLayeredWindowAttributes. The numbers are
+/// GWL_EXSTYLE, WS_EX_LAYERED and LWA_ALPHA. They keep nothing of ours.
+public fn setWindowsOpacity(window: u64, share: f64) {
+    if (cfg("target.windows")) {
+        let get = loaded("user32.dll", "GetWindowLongPtrW");
+        let set = loaded("user32.dll", "SetWindowLongPtrW");
+        let shade = loaded("user32.dll", "SetLayeredWindowAttributes");
+        if (get == 0 || set == 0 || shade == 0) { return; }
+        unsafe {
+            let read = get as extern "C" fn(usize, i32) -> usize;
+            let write = set as extern "C" fn(usize, i32, usize) -> usize;
+            let cover = shade as extern "C" fn(usize, u32, u8, u32) -> i32;
+            let style = read(window as usize, -20);
+            let clears = share < 1.0;
+            write(window as usize, -20, if (clears) style | 0x80000 else style & ~0x80000usize);
+            if (clears) { cover(window as usize, 0, saturatingTruncate<u8>(share * 255.0 + 0.5), 2); }
+        }
+    }
+}

@@ -258,7 +258,7 @@ impl App {
             let section = this.form.section;
             if (section == LOOKS) {
                 this.formHeading(mut ui, "Theme");
-                this.formThemes(mut ui);
+                this.formThemes(mut ui, metrics);
             }
             if (section == COMPUTERS) { this.formComputers(mut ui, metrics); }
             if (section == QUICK_PAGE) { this.formQuickKey(mut ui, metrics); }
@@ -492,7 +492,24 @@ impl App {
         ui.requestFrame();
     }
 
-    fn formThemes(borrow mut this, ui: borrow mut Ui) {
+    /// Makes a theme of the file that was named, and uses it where it fits.
+    fn addThemeFile(borrow mut this) {
+        let path = wholePath(this.form.textOf("theme-file").view().trim());
+        let name = String.from(themeNameOf(path.view()));
+        let before = configText();
+        var done = importTheme(terminalOf(path.view()), path.view(), name.view());
+        if (done.isOk()) {
+            this.config = Config.load();
+            let one = this.config.themeCalled(name.view()) ?? { return; };
+            var lines = Vector<String>.create();
+            if (this.config.hasOneTheme()) { lines.push(String.format("theme = {}", this.config.lookWord())); }
+            lines.push(String.format("{} = {}", if (one.isDark) "dark-theme" else "light-theme", name.view()));
+            done = keepLines(lines[..]);
+        }
+        if (this.formChanged("theme-file", before, done)) { this.form.empty("theme-file"); }
+    }
+
+    fn formThemes(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         let c = this.colors;
         let word = this.config.lookWord();
         var lines = Vector<String>.create();
@@ -527,6 +544,16 @@ impl App {
             ui.close();
         }
         this.formWrong(mut ui, "theme");
+        this.formRow(mut ui, "Theme from a File");
+        let _ = this.formText(mut ui, metrics, "theme-file", "", "~/Downloads/Night.itermcolors", 300.0);
+        let adds = formButton(mut ui, c, "form-theme-add", "Add", false);
+        ui.close();
+        formNote(mut ui, c, "Of iTerm2, Ghostty, kitty, Alacritty or Windows Terminal. It gets the file's name.");
+        this.formWrong(mut ui, "theme-file");
+        if (adds) {
+            this.addThemeFile();
+            ui.requestFrame();
+        }
         if (lines.length == 0) { return; }
         this.formChanged("theme", configText(), keepLines(lines[..]));
         ui.requestFrame();
@@ -839,7 +866,9 @@ impl App {
         let query = String.from(this.fieldText());
         let found = settingsFor(query.view(), ui.usesCommand());
         for (one in found) { this.formSetting(mut ui, metrics, one); }
-        if (rankOf("Theme Look Colours", query.view()) is Some(rank)) { if (rank < 2) { this.formThemes(mut ui); } }
+        if (rankOf("Theme Look Colours", query.view()) is Some(rank)) {
+            if (rank < 2) { this.formThemes(mut ui, metrics); }
+        }
         this.formKeys(mut ui, metrics, query.view());
     }
 }

@@ -2,7 +2,7 @@
 
 What Rex says that it does and RexCee does not yet, and in which order that is to come. The source is what Rex 1.0.2 tells of itself:
 the help of its commands, and the lists of actions, methods and kinds of blocks that its command line prints. Its window lists 239
-actions, of which about 90 are single settings. RexCee's has 126 commands, 4 more that take a text or a number, and 87 settings; before phase 14 it had 47 commands.
+actions, of which about 90 are single settings. RexCee's has 126 commands, 4 more that take a text or a number, and 88 settings; before phase 14 it had 47 commands.
 
 | Phase | What comes | State |
 |---|---|---|
@@ -45,12 +45,12 @@ its server 1.1.0-preview.4. It found:
 | 35 | **Quick terminal and tabs.** Its edge, size and computer, and whether it hides when it loses the keys; the last window of a session closed without the session; generated titles before those of shells; the corner of floats that were put away | done; it opens on the main window's screen, and on no other by choice |
 | 36 | **Command line.** The list of methods with what they take; hosts added, changed, removed and checked; completion for nushell; a page of there opened here for as long as it is needed | done; the completion for nushell was not tried in it |
 | 37 | **Events.** A block's title, program, ports, size and state; windows renamed or made active; clients that come and go, for reactions in the configuration | done, but for text that was selected or put on the clipboard and links that were clicked |
-| 38 | **Looks.** Fonts for bold and italic, the colours of a selection, the thickness of the cursor, clear windows, how the edges of terminals are filled, iTerm2's colour files | in part: fonts for bold and italic, space between letters, the cursor's width and its look without the keys, the places of tabs, sidebar and notices, a menu and pages for the settings. Clear windows, the edges of terminals and iTerm2's files are to do |
+| 38 | **Looks.** Fonts for bold and italic, the colours of a selection, the thickness of the cursor, clear windows, how the edges of terminals are filled, iTerm2's colour files | done but for two: fonts for bold and italic, space between letters, the cursor's width and its look without the keys, the places of tabs, sidebar and notices, a menu and pages for the settings. iTerm2's colours, by the command and in the settings; a window's opacity on macOS and Windows. Not: backgrounds alone that are clear while the text is not, and edges of terminals in the colour of the program beside them (CEESAFE_FINDINGS.md, 36 and 37) |
 | 39 | **Blocks of other kinds.** A browser of files and a viewer (text, tables, JSON, pictures, what is in archives) | to do. Rex has them in a preview |
 | 40 | **Blocks of another computer** beside those of this one, in one window | to do. Rex has them in a preview |
 
 These wait for CeeUI or CeeSafe: ligatures, the pace of the cursor's blinking, smooth scrolling, trackpad
-gestures, animations, and an icon in Linux's tray.
+gestures, animations, an icon in Linux's tray, windows whose background alone is clear, and edges of terminals in a program's colour.
 
 ## What needs a decision
 

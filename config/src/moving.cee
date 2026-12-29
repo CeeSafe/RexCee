@@ -1,8 +1,6 @@
 // `rexcee import`: what another terminal's configuration has, as lines of RexCee's. The other file is only read.
 
-import args;
 import json;
-import rex_config;
 import rex_wire;
 
 /// Files that name one another end somewhere.
@@ -10,20 +8,20 @@ const MOST_FILES: usize = 16;
 const MOST_FILE: usize = 4 * 1024 * 1024;
 
 /// `name = value` of the other terminal's file, as it stands there.
-struct OtherLine {
+public struct OtherLine {
     name: String;
     value: String;
 }
 
-struct Moved {
-    lines: Vector<String>;
+public struct Moved {
+    public lines: Vector<String>;
     /// What has no counterpart, or none that this computer can take.
-    left: Vector<String>;
+    public left: Vector<String>;
     dark: bool;
-    keys: usize;
+    public keys: usize;
 }
 
-fn textOfFile(path: StringView) -> String? {
+public fn textOfFile(path: StringView) -> String? {
     var file = File.openRegular(path).ok() ?? { return null; };
     var bytes = Vector<u8>.create();
     var room = [0u8; 16384];
@@ -37,7 +35,7 @@ fn textOfFile(path: StringView) -> String? {
 }
 
 /// Where a terminal has its file.
-fn usualFile(terminal: StringView) -> String? {
+public fn usualFile(terminal: StringView) -> String? {
     let home = Environment.variable(if (onWindows()) "USERPROFILE" else "HOME") ?? "";
     let given = Environment.variable("XDG_CONFIG_HOME") ?? "";
     let folder = if (given.length > 0) String.from(given) else String.format($"{home}/.config");
@@ -75,7 +73,7 @@ fn beside(path: StringView, other: StringView) -> String {
     return String.format("{}/{}", path[..at], other);
 }
 
-fn unquoted(text: StringView) -> StringView {
+fn bareValue(text: StringView) -> StringView {
     let bare = text.trim();
     for (mark in ["\"", "'"]) {
         if (bare.length >= 2 && bare.startsWith(mark) && bare.endsWith(mark)) { return bare[1..bare.length - 1]; }
@@ -95,10 +93,10 @@ fn readLines(path: StringView, isKitty: bool, out: borrow mut Vector<OtherLine>,
         if (bare.length == 0 || bare.startsWith("#")) { continue; }
         let halves = bare.splitOnce(if (isKitty) " " else "=") ?? { continue; };
         let name = halves.left.trim();
-        let value = unquoted(halves.right);
+        let value = bareValue(halves.right);
         if (name == (if (isKitty) "include" else "config-file")) {
             let _ = readLines(
-                beside(path, if (value.startsWith("?")) unquoted(value[1..]) else value).view(),
+                beside(path, if (value.startsWith("?")) bareValue(value[1..]) else value).view(),
                 isKitty,
                 mut out,
                 mut files,
@@ -138,11 +136,11 @@ fn endOf(text: StringView, sign: u8) -> usize {
 fn takeToml(above: StringView, line: StringView, out: borrow mut Vector<OtherLine>) {
     let at = endOf(line, '=');
     if (at >= line.length) { return; }
-    let own = unquoted(line[..at]);
+    let own = bareValue(line[..at]);
     let name = if (above.length > 0) String.format($"{above}.{own}") else String.from(own);
     let value = line[at + 1..].trim();
     if (!value.startsWith("{") || !value.endsWith("}")) {
-        out.push(OtherLine { name: name, value: String.from(unquoted(value)) });
+        out.push(OtherLine { name: name, value: String.from(bareValue(value)) });
         return;
     }
     var rest = value[1..value.length - 1];
@@ -188,7 +186,9 @@ fn readToml(path: StringView, out: borrow mut Vector<OtherLine>, files: borrow m
         let list = own[i].value.view().trim();
         if (!list.startsWith("[") || !list.endsWith("]")) { continue; }
         for (one in list[1..list.length - 1].split(",")) {
-            if (unquoted(one).length > 0) { let _ = readToml(beside(path, unquoted(one)).view(), mut out, mut files); }
+            if (bareValue(one).length > 0) {
+                let _ = readToml(beside(path, bareValue(one)).view(), mut out, mut files);
+            }
         }
     }
     while (own.length > 0) { out.push(own.remove(0)); }
@@ -288,6 +288,54 @@ fn readWindowsTerminal(path: StringView, out: borrow mut Vector<OtherLine>) -> b
     return true;
 }
 
+/// iTerm2's colours, a file `NAME.itermcolors`: Apple's XML, with a table for each colour whose parts go from 0 to 1.
+fn readITerm(path: StringView, out: borrow mut Vector<OtherLine>) -> bool {
+    let whole = textOfFile(path) ?? { return false; };
+    if (!whole.view().contains("<plist")) { return false; }
+    var name = String.create();
+    var part = String.create();
+    var parts = [0.0f64; 3];
+    var deep: usize = 0;
+    var rest = whole.view();
+    while (rest.indexOf("<") is Some(at)) {
+        rest = rest[at + 1..];
+        let end = rest.indexOf(">") ?? { break; };
+        let tag = rest[..end];
+        rest = rest[end + 1..];
+        let inside = rest[..rest.indexOf("<") ?? rest.length].trim();
+        match (tag) {
+            "key" => {
+                if (deep > 1) { part = String.from(inside); } else { name = String.from(inside); }
+            }
+            "dict" => {
+                deep += 1;
+                parts = [0.0; 3];
+                part.clear();
+            }
+            "real" | "integer" => {
+                let value = inside.parseFloat<f64>() ?? { continue; };
+                let k: usize = match (part.view()) {
+                    "Red Component" => 0,
+                    "Green Component" => 1,
+                    "Blue Component" => 2,
+                    _ => { continue; }
+                };
+                parts[k] = value.max(0.0).min(1.0);
+            }
+            "/dict" => {
+                deep = if (deep > 0) deep - 1 else 0;
+                if (deep != 1 || name.length == 0) { continue; }
+                var color: u32 = 0;
+                for (k in 0..3usize) { color = color << 8 | saturatingTruncate<u32>(parts[k] * 255.0 + 0.5); }
+                out.push(OtherLine { name: name.clone(), value: String.format($"#{color:06x}") });
+                name.clear();
+            }
+            _ => {}
+        }
+    }
+    return out.length > 0;
+}
+
 // ---- their names, and ours -----------------------------------------------------------------------------------------
 
 /// The eight colours in their order, as most call them.
@@ -296,15 +344,22 @@ const EIGHT: [StringView<static>; 8] = ["black", "red", "green", "yellow", "blue
 /// Which of our colours one is; null when it is none.
 fn colorName(terminal: StringView, name: StringView) -> String? {
     let plain = match (name) {
-        "background" | "colors.primary.background" | "scheme.background" => "paper",
-        "foreground" | "colors.primary.foreground" | "scheme.foreground" => "ink",
-        "selection-background" | "selection_background" | "colors.selection.background" | "scheme.selectionBackground" =>
+        "Background Color" | "background" | "colors.primary.background" | "scheme.background" => "paper",
+        "Foreground Color" | "foreground" | "colors.primary.foreground" | "scheme.foreground" => "ink",
+        "Selection Color" | "selection-background" | "selection_background" | "colors.selection.background" | "scheme.selectionBackground" =>
             "selected",
-        "selection-foreground" | "selection_foreground" | "colors.selection.text" => "selected-ink",
-        "cursor-color" | "colors.cursor.cursor" | "scheme.cursorColor" => "cursor",
+        "Selected Text Color" | "selection-foreground" | "selection_foreground" | "colors.selection.text" =>
+            "selected-ink",
+        "Cursor Color" | "cursor-color" | "colors.cursor.cursor" | "scheme.cursorColor" => "cursor",
         _ => "",
     };
     if (plain.length > 0) { return Some(String.from(plain)); }
+    if (terminal == "iterm2") {
+        // `Ansi 0 Color`. Those with `(Dark)` or `(Light)` behind them are left.
+        if (!name.startsWith("Ansi ") || !name.endsWith(" Color")) { return null; }
+        let n = name[5..name.length - 6].parseInt<u32>() ?? { return null; };
+        return if (n < 16) Some(String.format($"{n}")) else null;
+    }
     if (terminal == "kitty" && name.startsWith("color")) {
         let n = name[5..].parseInt<u32>() ?? { return null; };
         return if (n < 16) Some(String.format($"{n}")) else null;
@@ -473,7 +528,7 @@ fn isDarkColor(color: StringView) -> bool {
     return r * 3 + g * 6 + b < 1280;
 }
 
-fn moveAll(terminal: StringView, all: borrow Vector<OtherLine>) -> Moved {
+public fn moveAll(terminal: StringView, all: borrow Vector<OtherLine>) -> Moved {
     var out = Moved { lines: Vector<String>.create(), left: Vector<String>.create(), dark: true, keys: 0 };
     var colors = Vector<OtherLine>.create();
     var given = Vector<OtherLine>.create();
@@ -554,50 +609,48 @@ fn setFound(all: borrow mut Vector<OtherLine>, name: StringView, value: StringVi
     all.push(OtherLine { name: String.from(name), value: String.from(value) });
 }
 
-fn readTerminal(terminal: StringView, path: StringView) -> Vector<OtherLine>? {
+public fn readTerminal(terminal: StringView, path: StringView) -> Vector<OtherLine>? {
     var all = Vector<OtherLine>.create();
     var files: usize = 0;
     let well = match (terminal) {
         "ghostty" => readLines(path, false, mut all, mut files),
         "kitty" => readLines(path, true, mut all, mut files),
         "alacritty" => readToml(path, mut all, mut files),
+        "iterm2" => readITerm(path, mut all),
         _ => readWindowsTerminal(path, mut all),
     };
     return if (well) Some(all) else null;
 }
 
-fn importFrom(m: borrow Matches) -> Result<i32, String> {
-    let terminal = m.value("terminal") ?? "";
-    let path = if (m.value("file") is Some(given)) String.from(given) else usualFile(terminal) ?? {
-        return Err(String.format($"no file of {terminal} was found: give its path"));
-    };
-    let all = readTerminal(terminal, path.view()) ?? { return Err(String.format($"{path} cannot be read")); };
+/// Which terminal a file is of, by its name and what is in it.
+public fn terminalOf(path: StringView) -> StringView<static> {
+    let text = textOfFile(path) ?? String.create();
+    if (path.endsWith(".itermcolors") || text.view().contains("<plist")) { return "iterm2"; }
+    if (path.endsWith(".toml")) { return "alacritty"; }
+    if (path.endsWith(".json")) { return "windows-terminal"; }
+    if (path.endsWith(".conf")) { return "kitty"; }
+    return "ghostty";
+}
+
+/// Makes a theme of the user's own of the colours in another terminal's file. Its path.
+public fn importTheme(terminal: StringView, path: StringView, name: StringView) -> Result<String, String> {
+    let all = readTerminal(terminal, path) ?? { return Err(String.format($"{path} cannot be read")); };
     let moved = moveAll(terminal, all);
-    if (m.value("theme") is Some(name)) {
-        var text = String.format($"# From {terminal}\n");
-        for (i in 0..moved.lines.length) {
-            let line = moved.lines[i].view();
-            if (!line.startsWith("dark.") && !line.startsWith("light.")) { continue; }
-            text.append(line[if (line.startsWith("dark.")) 5 else 6..]);
-            text.append("\n");
-        }
-        if (!text.view().contains(" = ")) { return Err(String.format($"{path} has no colours")); }
-        let to = keepOwnTheme(name, text.view())?;
-        Console.writeLine($"The theme {name} is in {to}. Choose it in the window, or with `theme = {name}`.");
-        return Ok(0);
+    var text = String.format($"# From {terminal}\n");
+    for (i in 0..moved.lines.length) {
+        let line = moved.lines[i].view();
+        if (!line.startsWith("dark.") && !line.startsWith("light.")) { continue; }
+        text.append(line[if (line.startsWith("dark.")) 5 else 6..]);
+        text.append("\n");
     }
-    let writes = m.flag("write");
-    if (!writes) {
-        Console.writeLine($"# From {path}. `--write` puts these into RexCee's configuration.");
-        for (line in moved.lines[..]) { Console.writeLine(line.view()); }
-    } else if (moved.lines.length > 0) {
-        let to = keepLines(moved.lines[..])?;
-        let count = moved.lines.length;
-        Console.writeLine($"{count} lines are in {to}");
-    }
-    // Not among the lines, which may go into a file.
-    for (line in moved.left[..]) { Console.writeErrorLine($"left: {line}"); }
-    let keys = moved.keys;
-    if (keys > 0) { Console.writeErrorLine($"left: {keys} keys, which `rexcee keys` helps to set anew"); }
-    return Ok(0);
+    if (!text.view().contains(" = ")) { return Err(String.format($"{path} has no colours")); }
+    return keepOwnTheme(name, text.view());
+}
+
+/// A file's name without its folder and its end.
+public fn themeNameOf(path: StringView) -> StringView {
+    var name = path;
+    for (mark in ["/", "\\"]) { if (name.lastIndexOf(mark) is Some(at)) { name = name[at + 1..]; } }
+    if (name.lastIndexOf(".") is Some(at)) { if (at > 0) { name = name[..at]; } }
+    return name;
 }

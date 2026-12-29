@@ -64,6 +64,15 @@ fn frameOf<region r>(
 ) -> bool {
     if (app.sparse > 0 && Timer.now() >= app.sparseUntil) { app.sparse = 0; }
     app.update(mut pane.ui);
+    if (app.config.opacity != app.covers) {
+        app.covers = app.config.opacity;
+        let share = app.covers as f64 / 100.0;
+        match (window.nativeHandle()) {
+            WindowHandle.AppKit(own, _) => { setMacOpacity(own, share); }
+            WindowHandle.Win32(own, _) => { setWindowsOpacity(own, share); }
+            _ => {}
+        }
+    }
     pane.begin(mut window);
     app.frame(mut pane.ui, raster);
     if (!pane.end(mut window, raster)) {

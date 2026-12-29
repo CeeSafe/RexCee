@@ -36,6 +36,14 @@ changes() { printf '%s\n' "$first" | diff - "$dir/config" | sed -n 's/^> //p; s/
 
 "$bin" new -n here >/dev/null
 try "a theme from the list" "dark-theme = Abyss" 70:click:190,134 85:click:860,190 100:key:down 120:key:enter
+cat > "$dir/Violet Night.itermcolors" <<'END'
+<plist version="1.0"><dict><key>Background Color</key><dict><key>Blue Component</key><real>0.2</real>
+<key>Green Component</key><real>0</real><key>Red Component</key><real>0.1</real></dict></dict></plist>
+END
+try "a theme from a file of iTerm2" "dark-theme = Violet Night" \
+    70:click:190,134 85:click:760,274 "95:type:$dir/Violet_Night.itermcolors" 125:click:950,274
+try "but not from one that is not there" "" 70:click:190,134 85:click:760,274 "95:type:$dir/None.itermcolors" 125:click:950,274
+try "the window's opacity" "window-opacity = 95" 70:click:190,134 85:click:838,372
 try "a look" "theme = light" 70:click:190,134 85:click:950,148
 try "a number by its button" "font-size = 14" 70:click:190,166 85:click:958,202
 try "a number that is written" "font-size = 17" 70:click:190,166 85:click:900,202 95:key:backspace 100:key:backspace 110:type:17 125:key:enter

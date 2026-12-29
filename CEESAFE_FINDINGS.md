@@ -309,3 +309,20 @@ With `CEESAFE_WINDOW_DUMP` a window writes its picture with every frame. When an
 
 Wanted: a frame that is not written to the file, and a window that goes on; or a file that is written beside it and then renamed.
 Instead: `app/tests/window.ps1` opens the picture so that it can be written meanwhile.
+
+## 36. A window's pixels are always shown as opaque
+
+`Window.present` and `presentChanged` set every pixel's alpha to 255 on macOS, unless a `VideoView` or a call's video is under them. A program can make
+its NSWindow clear through `Window.nativeHandle`, and CeeUI's raster keeps the alpha, but what is behind then shows only at the title bar:
+elsewhere a background with an alpha of 60% comes out as 60% over black.
+
+Wanted: a `WindowStyle`, or a call, that has the window show its pixels with their alpha.
+Instead: RexCee's `window-opacity` fades the whole window, the text with it, with `setAlphaValue:` and `SetLayeredWindowAttributes`.
+
+## 37. The terminal does not tell the colours of its cells
+
+`TerminalView` paints a cell's background only within the grid. `Terminal` gives text, but no cell's colours, so that who draws the space
+around the view cannot go on with the colour of a full-screen program there, and an edge in the theme's colour stays around it.
+
+Wanted: a cell's colours by row and column, or a view that paints its own padding.
+Instead: nothing; the edge has the theme's colour.

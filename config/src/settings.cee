@@ -145,7 +145,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 87;
+public const SETTINGS: usize = 88;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -190,6 +190,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("active-edge-color", "Colour of That Edge", SettingKind.Text),
     setting("block-headers", "Line Above a Block", SettingKind.Choice("several always hover never")),
     setting("tab-bar", "Bar With the Tabs", SettingKind.Choice("always hover")),
+    setting("window-opacity", "Opacity of the RexCee Window, in Percent", SettingKind.Number(30.0, 100.0, 5.0)),
     setting("window-icons", "Signs of Programs Beside Windows", SettingKind.Switch),
     setting("focus-follows-mouse", "Keys Go Where the Pointer Is", SettingKind.Switch),
     setting("copy-on-select", "Copy What Is Selected at Once", SettingKind.Switch),
@@ -369,6 +370,7 @@ impl Config {
         "sidebar-at" => String.from(if (this.sidebarRight) "right" else "left"),
         "tab-signs" => wordOf(this.tabSigns),
         "outside-commands" => wordOf(this.outsideCommands),
+        "window-opacity" => numberText(this.opacity as f64),
         "undo-time" => numberText(this.undoTime as f64),
         "app-links" => allowsWord(this.appLinks),
         "trusted-links" => this.trustedLinks.clone(),
@@ -559,6 +561,7 @@ impl Config {
             "sidebar-at" => { this.sidebarRight = value == "right"; }
             "tab-signs" => { this.tabSigns = on; }
             "outside-commands" => { this.outsideCommands = on; }
+            "window-opacity" => { this.opacity = round<f32>(number); }
             "undo-time" => { this.undoTime = truncate<u32>(number); }
             "app-links" => { this.appLinks = allowsOf(value); }
             "trusted-links" => {
