@@ -301,3 +301,11 @@ terminal draws up to 5000 elements each, so that some full ones with a colour in
 
 Wanted: a frame that leaves out what does not fit, and says so.
 Instead: RexCee's loop goes on, and draws the block with the keys alone for two seconds.
+
+## 35. On Windows a picture that is being read ends the app
+
+With `CEESAFE_WINDOW_DUMP` a window writes its picture with every frame. When another program reads the file without letting others write, as
+`Copy-Item` does, that frame cannot be written, `Pane.draw` is false, and `runApp` takes that for the end.
+
+Wanted: a frame that is not written to the file, and a window that goes on; or a file that is written beside it and then renamed.
+Instead: `app/tests/window.ps1` opens the picture so that it can be written meanwhile.
