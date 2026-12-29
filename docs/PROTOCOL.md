@@ -77,7 +77,7 @@ Those who show a block get `{"event": "clipboard", "block", "text"}` when its pr
 | window.away | window, on (else it changes): all its floating blocks | |
 | block.place | block, x, y, w, h | |
 | block.notify | block, title, text | |
-| block.resume | block, command (a list of words; an empty one takes it away, and what programs reported too; without it nothing changes), stays (it outlives the program) | command, stays; folder for one that a program reported |
+| block.resume | block, command (a list of words; an empty one takes it away, and what programs reported too; without it nothing changes), stays (it outlives the program), process (one that the block's program has started, which tells it: refused if it is another's, or if the user has given a command that stays) | command, stays; folder for one that a program reported |
 | block.again | block, process (that will be the program) | command, folder, named (the program gave the folder itself). Once only; an error when none waits |
 | block.report | block, state (idle, working, blocked, error, done or clear), message, title, app, kind, id, progress | |
 | block.mark | block, unread (true if left out) | |

@@ -773,6 +773,19 @@ impl App {
                     this.line.ask("block.split", params);
                 }
             }
+            "agents-install" => {
+                // In a block, so that what was done, and what an agent wants to be asked, can be read.
+                if (block != 0) {
+                    var params = blockParams(block);
+                    params.insert("way", JsonValue.string("down"));
+                    params.insert("shell", JsonValue.string("none"));
+                    params.insert("keep", JsonValue.fromBool(true));
+                    var words = JsonValue.array();
+                    for (word in ["rexcee", "agents", "install"]) { words.push(JsonValue.string(word)); }
+                    params.insert("command", words);
+                    this.line.ask("block.split", params);
+                }
+            }
             "split-host" => { if (block != 0) { this.askHost(Asking.SplitOn); } }
             "window-host" => { this.askHost(Asking.WindowOn); }
             "float-new" => {

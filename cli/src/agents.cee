@@ -1,0 +1,499 @@
+// `rexcee agents`: tells coding agents of RexCee, each where it looks. A short text goes to their skills, which sends them to
+// `rexcee guide`, so that it stays right when RexCee is updated. For those that run a command when a session begins, that command says
+// which block they are in, and leaves the server what brings the session back.
+//
+// Where they look is from their own documentation: code.claude.com/docs/en/skills.md and hooks.md,
+// learn.chatgpt.com/docs/build-skills.md and hooks, opencode.ai/docs/skills.md, pi.dev/docs/latest/skills, antigravity.google/docs/skills.md.
+
+import json;
+import rex_config;
+import rex_model;
+import rex_wire;
+
+/// What tells that a text is ours.
+const MADE_BY: StringView<static> = "rexcee agents install";
+/// What `rexcee guide --into` wrote.
+const OURS_WHOLE: StringView<static> = "\n# RexCee for agents\n";
+/// What tells that a hook is ours.
+const HELLO: StringView<static> = " agents hello ";
+
+/// How something stands that is to be there.
+@derive(Equal)
+enum Standing {
+    Current,
+    Outdated,
+    Missing,
+    /// Somebody else's has its name.
+    Foreign,
+    /// It is there and cannot be understood, so it is left alone.
+    Unreadable,
+}
+
+fn nameOf(one: Standing) -> StringView<static> => match (one) {
+    Standing.Current => "current",
+    Standing.Outdated => "outdated",
+    Standing.Missing => "missing",
+    Standing.Foreign => "foreign",
+    Standing.Unreadable => "unreadable",
+};
+
+/// A coding agent on this computer.
+struct Agent {
+    name: String;
+    title: String;
+    found: bool;
+    /// The folder of its skills, which several may share.
+    skills: String;
+    /// The file with its hooks; empty for one that has none that we know.
+    hooks: String;
+}
+
+/// A folder that a variable names, or the usual one.
+fn folderBy(variable: StringView, usual: String) -> String {
+    let given = Environment.variable(variable) ?? "";
+    return if (given.length > 0) String.from(given) else usual;
+}
+
+fn isFolder(path: StringView) -> bool => (File.kind(path).ok() ?? null) == Some(PathKind.Directory);
+
+/// The home folder; Windows has another name for it.
+fn agentsHome() -> Result<String, String> {
+    if (onWindows()) {
+        let home = Environment.variable("USERPROFILE") ?? "";
+        return if (home.length > 0) Ok(String.from(home)) else Err(String.from("there is no home folder"));
+    }
+    return Ok(String.from(homeFolder()?));
+}
+
+/// All that are known. With `project`, the folder of one, nothing personal is touched, and there are no hooks.
+fn allAgents(project: StringView?) -> Result<Vector<Agent>, String> {
+    let home = agentsHome()?;
+    let claude = folderBy("CLAUDE_CONFIG_DIR", String.format($"{home}/.claude"));
+    let codex = folderBy("CODEX_HOME", String.format($"{home}/.codex"));
+    let settings = folderBy("XDG_CONFIG_HOME", String.format($"{home}/.config"));
+    let shared = match (project) {
+        Some(folder) => String.format("{}/.agents/skills", folder),
+        null => String.format($"{home}/.agents/skills"),
+    };
+    let own = match (project) {
+        Some(folder) => String.format("{}/.claude/skills", folder),
+        null => String.format($"{claude}/skills"),
+    };
+    let isMine = project.isNull();
+    var out = Vector<Agent>.create();
+    out.push(Agent {
+        name: String.from("claude"), title: String.from("Claude Code"), found: isFolder(claude.view()), skills: own,
+        hooks: if (isMine) String.format($"{claude}/settings.json") else String.create(),
+    });
+    out.push(Agent {
+        name: String.from("codex"), title: String.from("Codex"), found: isFolder(codex.view()), skills: shared.clone(),
+        hooks: if (isMine) String.format($"{codex}/hooks.json") else String.create(),
+    });
+    out.push(Agent {
+        name: String.from("opencode"), title: String.from("OpenCode"), found: isFolder(
+            String.format($"{settings}/opencode").view(),
+        ),
+        skills: shared.clone(), hooks: String.create(),
+    });
+    out.push(Agent {
+        name: String.from("pi"), title: String.from("Pi"), found: isFolder(
+            String.format($"{home}/.pi").view(),
+        ), skills: shared.clone(), hooks: String.create(),
+    });
+    let google = String.format($"{home}/.gemini");
+    out.push(Agent {
+        name: String.from("antigravity"), title: String.from("Antigravity"),
+        found: isFolder(
+            String.format($"{google}/config").view(),
+        ) || isFolder(String.format($"{google}/antigravity-cli").view()),
+        skills: shared, hooks: String.create(),
+    });
+    return Ok(out);
+}
+
+/// The text for an agent's skills. `program` is this one's place, or empty in a project, which others have elsewhere.
+fn skillText(program: StringView) -> String {
+    let start = GUIDE.trim();
+    // Its head is that of the guide.
+    let head = start[..(start[3..].indexOf("\n---") ?? 0) + 7];
+    let other = if (program.length > 0) String.format(
+        $" If the shell does not know it, it is `{program}`.",
+    ) else String.create();
+    return String.format(
+        $"{head}\n\n# RexCee\n\nRun `rexcee guide` and work by what it prints: it belongs to the version that is installed here.{other}\n\nWithout that command there is no RexCee on this computer; say so, and go on without it.\n\n<!-- Written by `{MADE_BY}`; `rexcee agents remove` takes it away. -->\n",
+    );
+}
+
+/// How a skill file stands that is to have this text.
+fn standingOf(path: StringView, wanted: StringView) -> Standing {
+    if ((File.kind(path).ok() ?? null).isNull()) { return Standing.Missing; }
+    let there = textOfFile(path) ?? { return Standing.Unreadable; };
+    if (there.view() == wanted) { return Standing.Current; }
+    return if (isOurText(there.view())) Standing.Outdated else Standing.Foreign;
+}
+
+fn isOurText(text: StringView) -> bool =>
+    text.contains(MADE_BY) || (text.contains(OURS_WHOLE) && text.contains("name: rexcee\n"));
+
+/// The command for the start of a session. It is quiet when RexCee is gone.
+fn helloCommand(program: StringView, agent: StringView, windows: bool) -> String {
+    // Which shell runs it there is the agent's choice, so nothing is in it that they read in different ways.
+    if (windows) { return String.format($"rexcee{HELLO}{agent}"); }
+    let place = shellWord(program);
+    return String.format($"test -x {place} && {place}{HELLO}{agent} || true");
+}
+
+/// A word as a shell on Unix takes it.
+fn shellWord(word: StringView) -> String {
+    var isPlain = word.length > 0;
+    for (b in word.bytes()) {
+        if (!((b | 0x20) >= 'a' && (b | 0x20) <= 'z') &&
+            !(b >= '0' && b <= '9') && b != '/' && b != '.' && b != '-' && b != '_') {
+            isPlain = false;
+        }
+    }
+    if (isPlain) { return String.from(word); }
+    var out = String.from("'");
+    var first = true;
+    for (part in word.split("'")) {
+        if (!first) { out.append("'\\''"); }
+        first = false;
+        out.append(part);
+    }
+    out.append("'");
+    return out;
+}
+
+fn isHello(hook: borrow JsonValue) -> bool {
+    let command = textAt(hook, "command");
+    return command.contains(HELLO) && command.contains("rexcee");
+}
+
+/// The file's hooks for the start of a session without ours, and with this command if one is given. Null when the file has something
+/// else where these belong. All else stays as it is.
+fn withHello(whole: borrow JsonValue, command: StringView?) -> JsonValue? {
+    var out = whole.clone();
+    if (out.asObject().isNull()) { return null; }
+    var hooks = match (out.get("hooks")) { Some(had) => had.clone(), null => JsonValue.object() };
+    if (hooks.asObject().isNull()) { return null; }
+    var kept = JsonValue.array();
+    if (hooks.get("SessionStart") is Some(had)) {
+        let groups = had.asArray() ?? { return null; };
+        for (g in 0..groups.length) {
+            let inner = match (groups[g].get("hooks")) { Some(list) => list.asArray(), null => null };
+            let own = inner ?? {
+                kept.push(groups[g].clone());
+                continue;
+            };
+            var rest = JsonValue.array();
+            var isLess = false;
+            for (h in 0..own.length) { if (isHello(own[h])) { isLess = true; } else { rest.push(own[h].clone()); } }
+            if (!isLess) {
+                kept.push(groups[g].clone());
+            } else if ((rest.asArray() ?? own).length > 0) {
+                var group = groups[g].clone();
+                group.insert("hooks", rest);
+                kept.push(group);
+            }
+        }
+    }
+    if (command is Some(line)) {
+        var hook = JsonValue.object();
+        hook.insert("type", JsonValue.string("command"));
+        hook.insert("command", JsonValue.string(line));
+        hook.insert("timeout", JsonValue.fromU64(10));
+        var list = JsonValue.array();
+        list.push(hook);
+        var group = JsonValue.object();
+        group.insert("hooks", list);
+        kept.push(group);
+    }
+    let isEmpty = match (kept.asArray()) { Some(all) => all.length == 0, null => true };
+    if (isEmpty) {
+        if (hooks.asObjectMut() is Some(all)) { let _ = all.remove("SessionStart"); }
+    } else {
+        hooks.insert("SessionStart", kept);
+    }
+    let isBare = match (hooks.asObject()) { Some(all) => all.length() == 0, null => true };
+    if (isBare) {
+        if (out.asObjectMut() is Some(all)) { let _ = all.remove("hooks"); }
+    } else {
+        out.insert("hooks", hooks);
+    }
+    return Some(out);
+}
+
+/// The commands of ours that a file has for the start of a session.
+fn helloIn(whole: borrow JsonValue) -> Vector<String> {
+    var out = Vector<String>.create();
+    let hooks = whole.get("hooks") ?? { return out; };
+    let start = hooks.get("SessionStart") ?? { return out; };
+    let groups = start.asArray() ?? { return out; };
+    for (g in 0..groups.length) {
+        let list = groups[g].get("hooks") ?? { continue; };
+        let own = list.asArray() ?? { continue; };
+        for (h in 0..own.length) { if (isHello(own[h])) { out.push(String.from(textAt(own[h], "command"))); } }
+    }
+    return out;
+}
+
+/// A file with settings; an object without anything for one that is missing or empty, null for one that is not understood.
+fn settingsAt(path: StringView) -> JsonValue? {
+    if ((File.kind(path).ok() ?? null).isNull()) { return Some(JsonValue.object()); }
+    let there = textOfFile(path) ?? { return null; };
+    if (there.view().trim().length == 0) { return Some(JsonValue.object()); }
+    let whole = Json.parse(there.view().bytes()).ok() ?? { return null; };
+    return if (whole.asObject().isSome()) Some(whole) else null;
+}
+
+fn hookStanding(path: StringView, command: StringView) -> Standing {
+    let whole = settingsAt(path) ?? { return Standing.Unreadable; };
+    if (withHello(whole, Some(command)).isNull()) { return Standing.Unreadable; }
+    let there = helloIn(whole);
+    if (there.length == 0) { return Standing.Missing; }
+    return if (there.length == 1 && there[0].view() == command) Standing.Current else Standing.Outdated;
+}
+
+/// Writes a file whole or not at all, with the rights that it had. One that is a link stays one.
+fn putWhole(path: StringView, bytes: Slice<u8>) -> Result<void, String> {
+    var place = String.from(path);
+    for (_ in 0..8) {
+        let Ok(to) = File.readSymbolicLink(place.view()) else { break; };
+        let next = StringView.fromUtf8(to.view().bytes()) ?? { break; };
+        place = if (next.startsWith("/")) String.from(next) else String.format(
+            "{}/{}", place.view()[..place.view().lastIndexOf("/") ?? 0], next,
+        );
+    }
+    makeFolders(place.view());
+    let new = String.format($"{place}.rexcee-new");
+    let failed = String.format($"{path} cannot be written");
+    // What was there may be for the user's eyes alone.
+    var rights: u32 = 0o600;
+    if (File.status(place.view()) is Ok(status)) { rights = status.permissions & 0o777; }
+    let _ = File.remove(new.view());
+    if (fillFile(new.view(), bytes, rights) && File.rename(new.view(), place.view()).isOk()) { return Ok(); }
+    let _ = File.remove(new.view());
+    return Err(failed);
+}
+
+fn fillFile(path: StringView, bytes: Slice<u8>, rights: u32) -> bool {
+    var file = File.create(path).ok() ?? { return false; };
+    if (!onWindows()) { let _ = File.setPermissions(path, rights); }
+    return file.write(bytes).isOk() && file.syncAll().isOk();
+}
+
+/// What was done with one thing, or how it stands.
+struct Deed {
+    agent: String;
+    what: String;
+    path: String;
+    said: String;
+    failed: bool;
+}
+
+/// Whether `path` is in the list already: some share a folder.
+fn hasPath(all: Slice<Deed>, path: StringView) -> bool {
+    for (one in all) { if (one.path.view() == path) { return true; } }
+    return false;
+}
+
+struct Wish {
+    /// status, install or remove.
+    what: String;
+    only: Vector<String>;
+    dry: bool;
+    force: bool;
+}
+
+fn doSkill(wish: borrow Wish, agent: borrow Agent, program: StringView) -> Result<Deed, String> {
+    let folder = String.format("{}/rexcee", agent.skills);
+    let path = String.format($"{folder}/SKILL.md");
+    let wanted = skillText(program);
+    let now = standingOf(path.view(), wanted.view());
+    var said = nameOf(now);
+    var failed = false;
+    match (wish.what.view()) {
+        "install" => {
+            if (now == Standing.Unreadable || (now == Standing.Foreign && !wish.force)) {
+                failed = true;
+            } else if (now != Standing.Current) {
+                if (!wish.dry) { putWhole(path.view(), wanted.view().bytes())?; }
+                said = if (now == Standing.Missing) "installed" else "updated";
+            }
+        }
+        "remove" => {
+            if (now == Standing.Current || now == Standing.Outdated) {
+                if (!wish.dry) {
+                    if (File.remove(path.view()).isErr()) { return Err(String.format($"{path} cannot be removed")); }
+                    // Only when nothing else is in it.
+                    let _ = Directory.remove(folder.view());
+                }
+                said = "removed";
+            }
+        }
+        _ => {}
+    }
+    return Ok(
+        Deed {
+            agent: agent.name.clone(),
+            what: String.from("guide"),
+            path: path,
+            said: String.from(said),
+            failed: failed,
+        },
+    );
+}
+
+fn doHook(wish: borrow Wish, agent: borrow Agent, program: StringView) -> Result<Deed, String> {
+    let path = agent.hooks.view();
+    let command = helloCommand(program, agent.name.view(), onWindows());
+    let now = hookStanding(path, command.view());
+    var said = nameOf(now);
+    var failed = false;
+    let puts = wish.what.view() == "install" && (now == Standing.Missing || now == Standing.Outdated);
+    let takes = wish.what.view() == "remove" && (now == Standing.Current || now == Standing.Outdated);
+    if (now == Standing.Unreadable) { failed = wish.what.view() == "install"; }
+    if (puts || takes) {
+        let whole = settingsAt(path) ?? { return Err(String.format("{} is not understood", path)); };
+        let next = withHello(whole, if (puts) Some(command.view()) else null) ?? {
+            return Err(String.format("{} is not understood", path));
+        };
+        if (!wish.dry) {
+            let isBare = match (next.asObject()) { Some(all) => all.length() == 0, null => false };
+            if (takes && isBare && agent.name.view() == "codex") {
+                // That file is for hooks alone.
+                if (File.remove(path).isErr()) { return Err(String.format("{} cannot be removed", path)); }
+            } else {
+                var bytes = next.toPrettyBytes().ok() ?? { return Err(String.from("not enough memory")); };
+                bytes.push('\n');
+                putWhole(path, bytes[..])?;
+            }
+        }
+        said = if (takes) "removed" else if (now == Standing.Missing) "installed" else "updated";
+    }
+    return Ok(
+        Deed {
+            agent: agent.name.clone(),
+            what: String.from("hook"),
+            path: String.from(path),
+            said: String.from(said),
+            failed: failed,
+        },
+    );
+}
+
+/// The folder of the project that this runs in: the nearest with `.git`, else this one.
+fn projectFolder() -> Result<String, String> {
+    let here = Directory.current().ok() ?? { return Err(String.from("this folder is not known")); };
+    var at = here.clone();
+    loop {
+        if ((File.kind(String.format($"{at}/.git").view()).ok() ?? null).isSome()) { return Ok(at); }
+        let end = at.view().lastIndexOf(if (onWindows()) "\\" else "/") ?? { return Ok(here); };
+        if (end == 0) { return Ok(here); }
+        at = String.from(at.view()[..end]);
+    }
+}
+
+/// Does what `rexcee agents` is asked for. 1 when something was in the way.
+fn tellAgents(wish: Wish, inProject: bool, asJson: bool) -> Result<i32, String> {
+    let own = Process.executable().ok() ?? { return Err(String.from("this program's place is not known")); };
+    let project = if (inProject) Some(projectFolder()?) else null;
+    let agents = allAgents(match (borrow project) { Some(folder) => Some(folder.view()), null => null })?;
+    let program = if (inProject) "" else own.view();
+    let shows = wish.what.view() == "status";
+    var deeds = Vector<Deed>.create();
+    var some = false;
+    for (one in agents[..]) {
+        var isMeant = wish.only.length == 0 && (one.found || inProject || wish.what.view() != "install");
+        for (name in wish.only[..]) { if (name.view() == one.name.view()) { isMeant = true; } }
+        if (!isMeant) { continue; }
+        some = true;
+        let path = String.format("{}/rexcee/SKILL.md", one.skills);
+        if (shows || !hasPath(deeds[..], path.view())) { deeds.push(doSkill(wish, one, program)?); }
+        if (one.hooks.length > 0) { deeds.push(doHook(wish, one, program)?); }
+    }
+    // Most agents look in the shared folder, those that come later too.
+    if (!some) { deeds.push(doSkill(wish, agents[1], program)?); }
+    var status = 0;
+    var list = JsonValue.array();
+    for (deed in deeds[..]) {
+        if (deed.failed) { status = 1; }
+        var title = String.create();
+        var found = false;
+        for (one in agents[..]) {
+            if (one.name.view() == deed.agent.view()) {
+                title = one.title.clone();
+                found = one.found;
+            }
+        }
+        if (asJson) {
+            var item = JsonValue.object();
+            item.insert("agent", JsonValue.string(deed.agent.view()));
+            item.insert("found", JsonValue.fromBool(found));
+            item.insert("what", JsonValue.string(deed.what.view()));
+            item.insert("state", JsonValue.string(deed.said.view()));
+            item.insert("path", JsonValue.string(deed.path.view()));
+            list.push(item);
+            continue;
+        }
+        let there = if (found || !shows) "" else ", not on this computer";
+        Console.writeLine($"{title}: {deed.what} {deed.said}{there}  {deed.path}");
+        if (deed.failed) {
+            Console.writeLine(
+                if (deed.said.view() == "foreign") "  This is not RexCee's, so it stays; --force replaces it"
+                    else "  This file is not understood, so it stays as it is",
+            );
+        }
+        if (deed.agent.view() == "codex" && deed.what.view() == "hook" &&
+            (deed.said.view() == "installed" || deed.said.view() == "updated")) {
+            Console.writeLine("  Codex runs it once you have allowed it there: /hooks");
+        }
+    }
+    if (asJson) { printJson(list); }
+    if (wish.dry && !asJson) { Console.writeLine("Nothing was changed: this was --dry-run"); }
+    return Ok(status);
+}
+
+/// The words that bring a session of an agent back, or none.
+fn sessionWords(agent: StringView, session: StringView) -> Vector<String> {
+    var out = Vector<String>.create();
+    if (session.length < 8 || session.length > 64 || session.startsWith("-")) { return out; }
+    for (b in session.bytes()) {
+        if (!((b | 0x20) >= 'a' && (b | 0x20) <= 'z') && !(b >= '0' && b <= '9') && b != '-') { return out; }
+    }
+    match (agent) {
+        "claude" => { for (w in ["claude", "--resume", session]) { out.push(String.from(w)); } }
+        "codex" => { for (w in ["codex", "resume", session]) { out.push(String.from(w)); } }
+        _ => {}
+    }
+    return out;
+}
+
+/// A session of an agent begins: what it is told, on the output. Nothing here may stop the agent, so there are no errors.
+fn helloAgent(agent: StringView) {
+    let own = (Environment.variable("REXCEE_BLOCK") ?? "").parseInt<u64>() ?? { return; };
+    var given = Vector<u8>.create();
+    var room = [0u8; 4096];
+    loop {
+        let n = Console.read(mut room[..]).ok() ?? 0;
+        if (n == 0 || given.length > 1000000) { break; }
+        given.extend(room[..n]);
+    }
+    let Ok(open) = Caller.open(false) else { return; };
+    var server = open;
+    let program = Process.executable().ok() ?? String.from("rexcee");
+    Console.writeLine(
+        $"This session runs in RexCee, in block {own}, a terminal that the user sees. For programs that are to go on by themselves or be watched, use blocks: `{program} guide` tells how.",
+    );
+    let Ok(said) = Json.parse(given[..]) else { return; };
+    let words = sessionWords(agent, textAt(said, "session_id"));
+    if (words.length == 0) { return; }
+    var list = JsonValue.array();
+    for (w in words[..]) { list.push(JsonValue.string(w.view())); }
+    var params = JsonValue.object();
+    params.insert("block", JsonValue.fromU64(own));
+    params.insert("command", list);
+    // Only if the agent is what the user started there, and not something that a program runs for itself.
+    params.insert("process", JsonValue.fromU64(Process.id() as u64));
+    let _ = server.call("block.resume", params);
+}

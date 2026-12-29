@@ -209,6 +209,31 @@ fn commandLine() -> Result<Command, ArgError> {
     guide.option(named("into", "FOLDER", "Write it there as rexcee/SKILL.md, such as ~/.claude/skills"))?;
     all.subcommand(guide)?;
 
+    var agents = Command.create(
+        "agents",
+        "Tell the coding agents on this computer how to use RexCee, each where it looks",
+    )?;
+    agents.option(
+        named(
+            "agent",
+            "AGENT",
+            "Only this one: claude, codex, opencode, pi or antigravity; may be given often",
+        ).choices(
+            ["claude", "codex", "opencode", "pi", "antigravity"][..],
+        ).many(),
+    )?;
+    agents.option(flagOf("project", "For all who work on the project in this folder, and not for you alone"))?;
+    agents.option(flagOf("dry-run", "Only say what would be done"))?;
+    agents.option(flagOf("force", "Also in place of a guide of that name which is not RexCee's"))?;
+    agents.option(jsonOption())?;
+    agents.argument(
+        Arg.named("what").choices(["status", "install", "remove", "hello"][..]).help(
+            "status, if left out, changes nothing; hello is what agents run when a session begins",
+        ),
+    )?;
+    agents.argument(Arg.named("whose").help("For hello: the agent"))?;
+    all.subcommand(agents)?;
+
     var clients = Command.create("clients", "List the windows and programs that are connected")?;
     clients.option(jsonOption())?;
     all.subcommand(clients)?;
@@ -852,6 +877,7 @@ fn isLocal(name: StringView) -> bool {
         "terminfo",
         "diagnose",
         "guide",
+        "agents",
     ]) { if (one == name) { return true; } }
     return false;
 }
@@ -947,6 +973,18 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
                 Console.writeLine(GUIDE.trim());
             }
             return Ok(0);
+        }
+        "agents" => {
+            let what = m.value("what") ?? "status";
+            if (what == "hello") {
+                helloAgent(m.value("whose") ?? "");
+                return Ok(0);
+            }
+            if (m.value("whose").isSome()) { return Err(text("an agent is named with --agent")); }
+            var only = Vector<String>.create();
+            if (m.values("agent") is Ok(names)) { for (one in names[..]) { only.push(String.from(one)); } }
+            let wish = Wish { what: String.from(what), only: only, dry: m.flag("dry-run"), force: m.flag("force") };
+            return tellAgents(wish, m.flag("project"), m.flag("json"));
         }
         "diagnose" => {
             var status: JsonValue? = null;

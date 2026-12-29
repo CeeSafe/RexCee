@@ -360,12 +360,29 @@ wrong. No name, folder, address, value or command of yours is in it, so that it 
 
 ### Coding agents
 
-`rexcee guide` prints how an agent runs programs in blocks, reads them and waits for them. `rexcee guide --into ~/.claude/skills` puts it where Claude Code
-looks for such; any other folder of skills will do. It writes nothing but `rexcee/SKILL.md` there.
+`rexcee guide` prints how an agent runs programs in blocks, reads them and waits for them. So that agents find it by themselves:
+
+```sh
+rexcee agents install             # for those that are on this computer; also "Tell Coding Agents How to Use RexCee"
+rexcee agents                     # how it stands; changes nothing
+rexcee agents remove              # takes away what RexCee has put there, and nothing else
+rexcee agents install --project   # for all who work on the project in this folder
+```
+
+Claude Code gets a skill in `~/.claude/skills` (or below `CLAUDE_CONFIG_DIR`); Codex, OpenCode, Pi and Antigravity share the one in
+`~/.agents/skills`. It is a short text that sends the agent to `rexcee guide`, so it stays right when RexCee is updated. `--agent NAME`
+takes one alone, `--dry-run` only says what would be done, and a skill called `rexcee` that is not ours stays unless you give `--force`.
+
+Claude Code and Codex also get a command for the beginning of a session, in `settings.json` and `hooks.json`; all else in these files keeps
+its value and order. It tells the agent which block it is in, and leaves the command that resumes the session: after a restart of the server
+it stands at the block's prompt, as with `rexcee resume`. Options that you started the agent with are not in it. Codex runs it only once you
+have allowed it there with `/hooks`. On Windows the session is not brought back, as the system does not tell which program has the terminal.
+
+`rexcee guide --into FOLDER` writes the whole guide into any other folder of skills.
 
 ### Settings
 
-"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 88 of them, on pages: general, appearance, terminal,
+"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 89 of them, on pages: general, appearance, terminal,
 windows, quick terminal, notifications, links and clipboard, sessions, computers, keys, colours, and the file. On a Mac the menu "Settings"
 opens each page; everywhere the list of commands does ("Settings: Terminal"). The field at the top finds a setting or a command by its name.
 

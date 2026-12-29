@@ -587,6 +587,16 @@ impl Server {
                     if (resumeLine(words[..], onWindows()).isNull()) {
                         return refused("Windows' shells read such words in different ways: put the command in a file");
                     }
+                    if (numberAt(params, "process") is Some(asks)) {
+                        // Told by something that the program runs, not by the user, whose own stays.
+                        if (this.runners[i].resume.words.length > 0 && this.runners[i].resume.holder == 0) {
+                            return refused("the user has given one");
+                        }
+                        let front = this.runners[i].pty.frontProcess();
+                        if (front == 0 || !isJustBelow(truncate<u32>(asks.min(0xFFFFFFFF)), front, MOST_STEPS)) {
+                            return refused("that is not the program of this block");
+                        }
+                    }
                     if (!this.setResume(i, words, flagAt(params, "stays"))) {
                         return refused("Windows does not tell when a program ends: say --stay");
                     }

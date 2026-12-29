@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 131;
+public const COMMANDS: usize = 132;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -148,5 +148,6 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("ports", "Ports That Programs Listen On…", "", ""),
     command("programs", "Programs in the Block…", "", ""),
     command("server-restart", "Restart the Server…", "", ""),
+    command("agents-install", "Tell Coding Agents How to Use RexCee", "", ""),
     command("diagnosis-copy", "Copy What Helps to Find a Fault", "", ""),
 ];

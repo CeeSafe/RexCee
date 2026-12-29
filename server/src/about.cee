@@ -170,7 +170,7 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     ),
     method(
         "block.resume",
-        "block:number command:words? stays:yes?",
+        "block:number command:words? stays:yes? process:number?",
         "command:words stays:yes",
         "The command that brings a program back after a restart",
     ),

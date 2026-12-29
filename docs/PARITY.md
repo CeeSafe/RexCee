@@ -57,8 +57,8 @@ A fifth comparison, after 1.5.1, read the pages on custom UI, program resume and
 | 42 | **Menus of windows and blocks** by a secondary click: read or unread, mute, order, join another window, rename, close. A long text written in peace and then sent to the block | done: also for sessions, for links and on a block's head; the `write` command, with files, pictures and a text that stays for each block. Not: menus of computers |
 | 43 | **What a session remembers and shows.** Muted windows and folded sessions after a restart, checked and filled where they are missing; closing a session goes to the one used last; going to a session shows the window that waits for its user | done: mutes and folds were kept already, now also by Undo Close; a new window begins with the session that showed last, also after a restart; the command `session-last` |
 | 44 | **Programs that say how they start again** (the Program Resume Protocol, OSC 7577), with the user's consent, beside `rexcee resume` | done: Enter starts it from the new shell, and no shell reads its words. Not: as the block's first process in place of a shell; not tried on Windows |
-| 45 | **Coding agents.** `rexcee guide` put where each agent looks for it, kept up to date and taken away again | next |
-| 46 | **Keys in the settings.** Pressed instead of written, grouped, and searched by what they are | |
+| 45 | **Coding agents.** `rexcee guide` put where each agent looks for it, kept up to date and taken away again | done: `rexcee agents` for Claude Code, Codex, OpenCode, Pi and Antigravity; sessions of the first two come back after a restart, but not on Windows. Not: names of sessions by their task; tried with programs that play the agents, not with the agents themselves |
+| 46 | **Keys in the settings.** Pressed instead of written, grouped, and searched by what they are | next |
 | 47 | **Rules for a company's computers.** Settings that an administrator fixes in a file that the user cannot change | |
 
 These wait for CeeUI or CeeSafe: ligatures, the pace of the cursor's blinking, smooth scrolling, trackpad

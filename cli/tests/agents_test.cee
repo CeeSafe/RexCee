@@ -1,0 +1,52 @@
+// What is put into the files of coding agents, and what of them stays.
+
+import json;
+
+fn changed(text: StringView, command: StringView?) -> String {
+    let Ok(whole) = Json.parse(text.bytes()) else { return String.from("no JSON"); };
+    let next = withHello(whole, command) ?? { return String.from("left"); };
+    let Ok(bytes) = next.toBytes() else { return String.from("no memory"); };
+    return String.from(StringView.fromUtf8(bytes[..]) ?? "");
+}
+
+@test
+fn hooksOfOthersStay() -> Result<void, TestFailure> {
+    let line = "rexcee agents hello claude";
+    let ours = "{\"hooks\":[{\"type\":\"command\",\"command\":\"rexcee agents hello claude\",\"timeout\":10}]}";
+    let theirs = "{\"matcher\":\"startup\",\"hooks\":[{\"type\":\"command\",\"command\":\"theirs\"}]}";
+    let bare = String.format("\{\"hooks\":\{\"SessionStart\":[{}]\}\}", ours);
+    Check.equalText(bare.view(), changed("{}", Some(line)).view())?;
+    Check.equalText(bare.view(), changed(bare.view(), Some(line)).view())?;
+    Check.equalText("{}", changed(bare.view(), null).view())?;
+    let others = String.format("\{\"z\":1.5,\"hooks\":\{\"Stop\":[],\"SessionStart\":[{}]\},\"a\":null\}", theirs);
+    let both = String.format("\{\"z\":1.5,\"hooks\":\{\"Stop\":[],\"SessionStart\":[{},{}]\},\"a\":null\}", theirs, ours);
+    Check.equalText(both.view(), changed(others.view(), Some(line)).view())?;
+    Check.equalText(others.view(), changed(both.view(), null).view())?;
+    // One that the user has put into a group of theirs.
+    let mixed = "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"command\":\"/old/rexcee agents hello claude\"},{\"command\":\"b\"}]}]}}";
+    Check.equalText("{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"command\":\"b\"}]}]}}", changed(mixed, null).view())?;
+    for (odd in ["[]", "{\"hooks\":[]}", "{\"hooks\":{\"SessionStart\":{}}}"]) {
+        Check.equalText("left", changed(odd, Some(line)).view())?;
+    }
+    return Ok();
+}
+
+@test
+fn theTextIsKnownAsOurs() -> Result<void, TestFailure> {
+    let text = skillText("/a b/rexcee");
+    Check.isTrue(text.view().startsWith("---\nname: rexcee\ndescription: "), "a head")?;
+    Check.isTrue(text.view().contains("\n---\n\n# RexCee\n"), "its end")?;
+    Check.isTrue(text.view().contains("`/a b/rexcee`"), "the place")?;
+    Check.isTrue(isOurText(text.view()) && isOurText(GUIDE.trim()), "ours")?;
+    return Check.isTrue(!isOurText("---\nname: rexcee\n---\nmine"), "not ours");
+}
+
+@test
+fn sessionsComeBackByTheirNumber() -> Result<void, TestFailure> {
+    Check.isTrue(sessionWords("claude", "00893aaf-19fa-41d2-8238-13269b9b3ca0").length == 3, "claude")?;
+    Check.isTrue(sessionWords("codex", "00893aaf-19fa-41d2-8238-13269b9b3ca0").length == 3, "codex")?;
+    for (bad in ["", "--dangerous", "abc", "abcdefgh; rm", "abcdefgh\n"]) {
+        Check.isTrue(sessionWords("claude", bad).length == 0, bad)?;
+    }
+    return Check.equalText("test -x '/it'\\''s/rexcee' && '/it'\\''s/rexcee' agents hello codex || true", helloCommand("/it's/rexcee", "codex", false).view());
+}

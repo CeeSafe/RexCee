@@ -4,7 +4,7 @@ import ceeui;
 import rex_config;
 
 /// A line of `appMenu`: a menu's title when it begins with a capital, else a command's name; "" parts the items.
-const MENU: [StringView<static>; 158] = [
+const MENU: [StringView<static>; 159] = [
     "Session", "session-new", "window-new", "window-host", "folder-go", "folder-recent", "app-window-new", "quick", "", "session-rename", "window-rename", "", "window-left", "window-right",
     "window-to-before", "window-to-next", "session-up", "session-down", "", "session-fold", "sessions-fold", "window-mute", "", "session-out", "window-out", "", "undo-close", "windows-others", "window-close",
     "session-close", "app-window-close",
@@ -18,7 +18,7 @@ const MENU: [StringView<static>; 158] = [
     "Computer", "host-next", "hosts-connect", "reconnect", "host-leave", "", "host-add", "host-remove", "", "host-forward", "host-forward-back", "ports",
     "View", "palette", "sidebar", "filter", "activity", "activity-order", "", "full-screen", "", "font-larger", "font-smaller", "font-usual",
     "Settings", "settings", "themes", "", "settings-general", "settings-appearance", "settings-terminal", "settings-windows", "settings-quick", "settings-notices", "settings-links", "settings-sessions", "settings-computers", "settings-keys", "settings-colors", "settings-file", "", "config-edit", "config-path", "config-reload", "",
-    "updates", "diagnosis-copy", "server-restart",
+    "agents-install", "updates", "diagnosis-copy", "server-restart",
 ];
 
 fn titleOf(name: StringView) -> StringView<static> {

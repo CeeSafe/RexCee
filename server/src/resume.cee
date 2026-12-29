@@ -91,6 +91,9 @@ fn isPlainPath(word: StringView) -> bool {
     return word.length > 0;
 }
 
+/// How many processes may be between an agent and what it runs when a session begins: its own starter, and a shell.
+const MOST_STEPS: usize = 3;
+
 impl Server {
     /// Takes over how a block's program comes back. With `stays` it is for the block, whatever runs there.
     fn setResume(borrow mut this, i: usize, words: Vector<String>, stays: bool) -> bool {
