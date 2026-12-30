@@ -31,6 +31,11 @@ xdotool key ctrl+shift+d; sleep 1; is "a key splits" 2 "$(count ' b[0-9]')"
 xdotool key ctrl+shift+p; sleep 0.5; xdotool type --delay 15 'new session'; sleep 0.5; xdotool key Return; sleep 1
 is "the palette makes a session" 2 "$(count '^s')"
 "$bin/rexcee" do window-new; sleep 1; is "the command line asks the window" 4 "$(count ' b[0-9]')"
+# Two commands begin with it: to the right comes first, down second.
+last() { "$bin/rexcee" ls --json | tr -d ' \n' | grep -o '"direction":"[a-z]*"' | tail -1 | cut -d'"' -f4; }
+pick() { xdotool key ctrl+shift+p; sleep 0.5; xdotool type --delay 15 'split'; sleep 0.5; xdotool key "$@"; sleep 1; }
+pick ctrl+j Return; is "Ctrl+J goes down in a list" vertical "$(last)"
+"$bin/rexcee" do window-new; sleep 1; pick ctrl+j ctrl+k Return; is "and Ctrl+K up again" horizontal "$(last)"
 xdotool key alt+F4; sleep 2; is "the window closes" no "$(runs $app)"
 is "its sessions stay" 2 "$(count '^s')"
 "$bin/rexcee_app" & app=$!; sleep 3; is "it opens again" yes "$(runs $app)"
