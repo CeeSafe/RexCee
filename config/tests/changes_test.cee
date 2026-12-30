@@ -55,6 +55,17 @@ fn theFormChangesTheFile() -> Result<void, TestFailure> {
     Check.equalText("split-right", Config.load().doneBy("cmd-=", true).view())?;
     Check.isTrue(keepKey("split-right", "", false, true).isOk() && Config.load().keyFor("split-right", true).length == 0, "none")?;
     Check.isTrue(Config.load().problems.length == 0, configText().view())?;
+    // All as it came; what was there stays, in a file for each time.
+    let had = configText();
+    let copy = resetFile().ok() ?? null;
+    let saved = copy ?? String.create();
+    Check.isTrue(saved.view().endsWith(".saved-1") && textOf(saved.view()) == Some(had.clone()), "a copy")?;
+    Check.isTrue(configText().view() == sample().view() && Config.load().problems.length == 0, "usual")?;
+    Check.isTrue((resetFile().ok() ?? null).isNull(), "no copy of what is usual")?;
+    Check.isTrue(keepSetting("font-size", "18").isOk(), "another change")?;
+    let next = (resetFile().ok() ?? null) ?? String.create();
+    Check.isTrue(next.view().endsWith(".saved-2") && textOf(saved.view()) == Some(had), "the first copy stays")?;
+    for (one in [saved, next]) { let _ = File.remove(one.view()); }
     finish(path);
     // A file with something wrong can still be changed, but not made worse.
     let bad = begin("b", "nonsense = 1\nkey ctrl-alt-s r = split-right\n");

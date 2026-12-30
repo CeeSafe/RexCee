@@ -30,6 +30,8 @@ const REPORT_MS: u64 = 250;
 struct Runner {
     block: u64;
     pty: Pty;
+    /// The shell that was asked for with it, for when it comes back; "" for the usual one.
+    shell: String;
     terminal: Terminal;
     /// What the program did not take yet.
     unsent: Vector<u8>;
@@ -673,6 +675,8 @@ impl Server {
         for (i in 0..this.runners.length) {
             if (this.runners[i].over) { continue; }
             let at = this.state.blockAt(this.runners[i].block) ?? { continue; };
+            // Until then it is a copy of this server, in the server's folder.
+            if (!this.runners[i].pty.hasBegun()) { continue; }
             this.lookAtResume(i);
             this.lookAtComebacks(i);
             this.notice(i);
@@ -857,6 +861,7 @@ impl Server {
         if (!this.begin(
             block, shell.view(), arguments[..], environment[..], folder.view(), columns, rows, flagAt(params, "keep"),
         )) { return this.notStarted(block, "it cannot be started"); }
+        if (asked.length > 0 && asked != "none") { this.runners[this.runners.length - 1].shell = shell.clone(); }
         // Until it is seen who has the terminal, which the system does not tell of another user's program.
         if (this.state.blockAt(block) is Some(at)) {
             let program = if (command.length > 0) command[0].view() else shell.view();
@@ -902,6 +907,7 @@ impl Server {
         this.runners.push(Runner {
             block: block,
             pty: pty,
+            shell: String.create(),
             terminal: Terminal.create(columns, rows, this.past),
             unsent: Vector<u8>.create(),
             keep: keep,

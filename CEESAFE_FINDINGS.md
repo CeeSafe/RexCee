@@ -360,3 +360,25 @@ bring a cube and greys that fit its own colours, and a program that asks for the
 
 Wanted: all 256 in `TerminalShades`, the later ones as now unless they are given.
 Instead: nothing; `contrast` keeps such text readable.
+
+## 42. Nobody can change the colours that a program gives its text
+
+`TerminalView` draws a colour that a program gave as red, green and blue as it is, but for `contrast`. A setting that has all text in the
+theme's own sixteen colours, as other terminals have one, cannot be made outside of it.
+
+Wanted: a switch that takes the nearest of `TerminalShades.colors` for each.
+Instead: nothing.
+
+## 43. An owner of a terminal cannot ask where the caret is
+
+`Terminal` keeps the caret's row and column to itself. Only `describe`, which writes down the whole terminal for a test, ends with them.
+
+Wanted: `caretRow` and `caretColumn`.
+Instead: for `text-at = bottom`, `emptyBelow` in app/src/app.cee reads the end of `describe`, once for each change and only until the terminal is full.
+
+## 44. A Mac is not known to be no Windows
+
+A function declared under `@cfg("!target.windows")` is refused inside `if (cfg("target.macos"))` (N0350), though no target is both.
+
+Wanted: that the system targets exclude each other in this check.
+Instead: `openPipe` in wire/src/system.cee, which has the wider condition around the call.

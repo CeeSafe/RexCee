@@ -90,7 +90,7 @@ public struct Config {
     public edgeColor: String;
     public headers: Headers;
     /// The bar with the tabs shows only while the pointer is at the top.
-    public hidesTabs: bool;
+    public tabBar: Headers;
     public windowIcons: bool;
     /// The server notes the folders that blocks were in.
     public recentFolders: bool;
@@ -133,6 +133,10 @@ public struct Config {
     public altClickMoves: bool;
     public middlePastes: bool;
     public asksToPaste: PasteAsks;
+    /// Spaces and line ends at the end of a text are not pasted.
+    public trimsPaste: bool;
+    /// What does not fill a terminal yet stands at its bottom.
+    public textBelow: bool;
     public noticePlace: String;
     public tabsBelow: bool;
     public sidebarRight: bool;
@@ -247,7 +251,7 @@ impl Config {
         edgeWidth: 1.0,
         edgeColor: String.create(),
         headers: Headers.Several,
-        hidesTabs: false,
+        tabBar: Headers.Always,
         windowIcons: false,
         recentFolders: true,
         sshAgent: String.create(),
@@ -275,6 +279,8 @@ impl Config {
         altClickMoves: false,
         middlePastes: false,
         asksToPaste: PasteAsks.Auto,
+        trimsPaste: true,
+        textBelow: false,
         noticePlace: String.from("bottom-left"),
         tabsBelow: false,
         sidebarRight: false,
@@ -840,10 +846,15 @@ public fn sample() -> String {
         # The line above a block with its program and folder: where there are several, always, never, or on hover: over the block while
         # the pointer is at its top.
         # block-headers = several
+        # The bar with the tabs: always, on hover, or where a session has several windows, and on hover else.
         # tab-bar = always
         # window-icons = off
         # focus-follows-mouse = off
         # copy-on-select = off
+        # Spaces and line ends at the end of what is pasted are left out: a command that is pasted so waits for Return.
+        # paste-trims = on
+        # Where the text of a terminal that is not full yet stands: top or bottom.
+        # text-at = top
         # What Option does with a letter on a Mac: text writes its sign, alt gives the program Alt.
         # option-key = text
         # What sends a longer text that was written: return, or command-return (Control-Return but on a Mac).

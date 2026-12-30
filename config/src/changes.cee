@@ -101,6 +101,27 @@ public fn putBack(left: StringView, before: StringView) -> Result<String, String
     return writeWhole(pathToChange()?, before);
 }
 
+/// Has the user's file say what it does when it is new. What it said is kept beside it, in a file of its own that no later change
+/// writes over: its path, or null when there was nothing in it.
+public fn resetFile() -> Result<String?, String> {
+    let path = pathToChange()?;
+    let usual = sample();
+    let before = configText();
+    if (before.length == 0 || before.view() == usual.view()) {
+        writeWhole(path, usual.view())?;
+        return Ok(null);
+    }
+    for (n in 1..1000u32) {
+        let copy = String.format($"{path}.saved-{n}");
+        if (isThere(copy.view())) { continue; }
+        var file = File.create(copy.view()).ok() ?? { return Err(String.format($"{copy} cannot be written")); };
+        if (file.write(before.view().bytes()).isErr()) { return Err(String.format($"{copy} cannot be written")); }
+        writeWhole(path, usual.view())?;
+        return Ok(Some(copy));
+    }
+    return Err(String.from("there are too many copies of it already"));
+}
+
 // ---- keys ----------------------------------------------------------------------------------------------------------
 
 /// Whether a line of the file gives these keys something to do. The key may be `=`, so only one that stands alone parts them.

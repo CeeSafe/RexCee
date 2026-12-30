@@ -87,7 +87,14 @@ again; said=$("$bin" api state.get)
 is "a folded session stays folded" 1 "$(echo "$said" | grep -o '"folded":true' | wc -l | tr -d ' ')"
 is "and a muted window muted" 1 "$(echo "$said" | grep -o '"muted":true' | wc -l | tr -d ' ')"
 "$bin" api session.close '{"session":'"$("$bin" ls | sed -n 's/^s\([0-9]*\)  quiet.*/\1/p')"',"undo":true}' >/dev/null; "$bin" api state.undo >/dev/null; is "one that is brought back is still folded" 1 "$("$bin" api state.get | grep -o '"folded":true' | wc -l | tr -d ' ')"
-"$bin" close quiet; "$bin" new -n one >/dev/null
+"$bin" close quiet
+printf '#!/bin/sh\nOWN=own-shell exec /bin/sh -i\n' > "$dir/other"; chmod +x "$dir/other"
+"$bin" new -n shells --shell "$dir/other" >/dev/null
+told() { "$bin" send -s shells --enter "echo $1:\${OWN:-usual}:$1"; "$bin" wait -s shells --text "$1:[a-z]" --regex --for 5s 2>/dev/null; sleep 1; "$bin" capture -s shells --trim | grep -o "$1:[a-z-]*:$1" | tail -1; }
+again; is "a block that had another shell has it again" one:own-shell:one "$(told one)"
+again; is "also the next time" two:own-shell:two "$(told two)"
+rm "$dir/other"; again; is "and the usual one when that is gone" three:usual:three "$(told three)"
+"$bin" close shells; "$bin" new -n one >/dev/null
 p=$(pid); "$bin" server stop --forget >/dev/null; gone "$p" >/dev/null
 is "a server that is to forget does" "" "$("$bin" ls)"
 "$bin" new -n one >/dev/null; p=$(pid); "$bin" server stop >/dev/null; gone "$p" >/dev/null

@@ -27,6 +27,10 @@ enum Doubt {
     Program,
     /// Its words were another address.
     Poses,
+    /// A computer goes out of the configuration.
+    Removes,
+    /// All that the configuration says goes.
+    Resets,
     /// Opening it may run it.
     Runs,
     /// Several lines are to be pasted.
@@ -263,6 +267,12 @@ fn posesAs(words: StringView, address: StringView) -> bool {
     return !shown.equalsIgnoreAsciiCase(real);
 }
 
+/// A text without the spaces and line ends at its end; one of nothing else as it is.
+fn withoutEnd(text: StringView) -> StringView {
+    let short = text.trimEnd();
+    return if (short.length > 0) short else text;
+}
+
 /// The titles of the answers to a doubt; the last one is no.
 fn answersTo(doubt: borrow Doubt) -> Vector<StringView<static>> {
     var out = Vector<StringView<static>>.create();
@@ -277,6 +287,8 @@ fn answersTo(doubt: borrow Doubt) -> Vector<StringView<static>> {
             out.push("Open It");
             out.push("Always Open Links Like This");
         }
+        Doubt.Removes => { out.push("Remove It"); }
+        Doubt.Resets => { out.push("Set It Back"); }
         _ => { out.push("Open It"); }
     }
     out.push("Do Not");
@@ -386,6 +398,14 @@ impl App {
                 }
                 if (this.tileOf(kept.block) is Some(i)) { this.tiles[i].view.agreed = Some(kept.bytes); }
             }
+            return;
+        }
+        if (doubt == Doubt.Removes) {
+            this.removeHost(address);
+            return;
+        }
+        if (doubt == Doubt.Resets) {
+            this.resetAll();
             return;
         }
         if (doubt == Doubt.Poses) {

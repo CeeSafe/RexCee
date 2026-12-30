@@ -110,6 +110,12 @@ public fn isShell(name: StringView, own: StringView) -> bool {
     return false;
 }
 
+/// Whether a shell that a block had can be started still. On Windows the system finds one that is given by its name alone.
+fn isShellThere(path: StringView) -> bool {
+    if (!path.contains("/") && !path.contains("\\")) { return onWindows(); }
+    return (File.kind(path).ok() ?? null) == Some(PathKind.File);
+}
+
 /// The line between what a block showed before and its new shell.
 fn seam(was: StringView) -> String {
     let more = if (was.length > 0) String.format($"; {was} was running") else String.create();
@@ -187,6 +193,9 @@ impl Server {
             one.insert("columns", JsonValue.fromU64(this.runners[i].terminal.width() as u64));
             one.insert("rows", JsonValue.fromU64(this.runners[i].terminal.rowCount() as u64));
             if (borrow this.runners[i].away is Some(away)) { one.insert("carry", JsonValue.string(away.token.view())); }
+            if (this.runners[i].shell.length > 0) {
+                one.insert("shell", JsonValue.string(this.runners[i].shell.view()));
+            }
             if (this.runners[i].resume.words.length > 0) {
                 one.insert("resume", this.runners[i].resume.toJson());
                 one.insert("stays", JsonValue.fromBool(this.runners[i].resume.holder == 0));
@@ -286,7 +295,20 @@ impl Server {
                 block, Away { host: host, token: token }, "", truncate<usize>(columns), truncate<usize>(rows), false,
             );
         }
-        let shell = userShell(this.shell.view());
+        var shell = userShell(this.shell.view());
+        var chosen = false;
+        if (sizes is Some(list)) {
+            if (list.asArray() is Some(all)) {
+                for (i in 0..all.length) {
+                    if (numberAt(all[i], "block") != Some(block)) { continue; }
+                    let had = textAt(all[i], "shell");
+                    // One that was removed since is not missed: the block gets the usual one.
+                    if (had.length == 0 || !isShellThere(had)) { continue; }
+                    shell = String.from(had);
+                    chosen = true;
+                }
+            }
+        }
         let own = nameOf(shell.view());
         let running = this.state.blocks[at].running;
         let was =
@@ -311,6 +333,7 @@ impl Server {
         this.state.blocks[at].exit = 0;
         this.state.blocks[at].report = Report.none();
         let i = this.runners.length - 1;
+        if (chosen) { this.runners[i].shell = shell.clone(); }
         var again = String.create();
         if (sizes is Some(list)) {
             if (list.asArray() is Some(all)) {

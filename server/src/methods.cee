@@ -112,6 +112,8 @@ impl Server {
             }
             "server.stop" => {
                 if (flagAt(params, "forget")) { this.setKeeping(Keeps.Nothing); }
+                // What is kept is what runs now. Not where the system ends all: there programs may be gone already that are to come back.
+                this.look();
                 this.stopping = true;
                 return done();
             }

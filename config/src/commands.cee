@@ -15,7 +15,7 @@ fn command<region r>(
     other: StringView<r>,
 ) -> Act<r> => Act { name: name, title: title, mac: mac, other: other };
 
-public const COMMANDS: usize = 132;
+public const COMMANDS: usize = 134;
 
 public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("palette", "Commands", "cmd-shift-p", "ctrl-shift-p"),
@@ -145,6 +145,8 @@ public fn allCommands() -> [Act<static>; COMMANDS] => [
     command("sessions-fold", "Fold or Unfold Other Sessions", "", ""),
     command("updates", "Look for a New Version", "", ""),
     command("config-path", "Copy Configuration's Path", "", ""),
+    command("config-folder", "Show Configuration's Folder", "", ""),
+    command("config-reset", "Set Everything Back to Usual…", "", ""),
     command("ports", "Ports That Programs Listen On…", "", ""),
     command("programs", "Programs in the Block…", "", ""),
     command("server-restart", "Restart the Server…", "", ""),

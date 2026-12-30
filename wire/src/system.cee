@@ -48,6 +48,7 @@ extern "C" {
     fn close(fd: i32) -> i32;
     fn symlink(to: *CChar, path: *CChar) -> i32;
     fn dup2(from: i32, to: i32) -> i32;
+    fn pipe(ends: *mut i32) -> i32;
     fn fcntl(fd: i32, command: i32, ...) -> i32;
     fn open(path: *CChar, flags: i32, ...) -> i32;
     @cname("_exit")
@@ -485,6 +486,10 @@ public struct Pty {
         return match (borrow this.windows) { Some(one) => one.number(), null => 0 };
     }
 
+    /// Whether the program runs already. Before that nothing is told of who has the terminal.
+    public fn hasBegun(borrow mut this) -> bool =>
+        match (borrow mut this.unix) { Some(one) => one.hasBegun(), null => true };
+
     /// The number of the program that has the terminal now, or 0, as always on Windows.
     public fn frontProcess(borrow this) -> u32 =>
         match (borrow this.unix) { Some(one) => truncate<u32>(one.front()), null => 0 };
@@ -498,12 +503,21 @@ public struct Pty {
         match (borrow this.unix) { Some(one) => one.frontFolder(), null => String.create() };
 }
 
+/// The two ends of a new pipe: the first is read. Never on Windows.
+/// Safety: there is room for both numbers.
+fn openPipe(ends: borrow mut [i32; 2]) -> bool {
+    if (cfg("!target.windows")) { return unsafe { pipe(borrow mut ends[0] as *mut i32) } == 0; }
+    return false;
+}
+
 /// Our end of a Unix pseudo-terminal, and the program at the other.
 struct UnixPty {
     end: Fd;
     process: i32;
     /// Once its end was told; the number may be another program's then.
     over: bool;
+    /// Until the program has taken the place of this one, which its process is a copy of at first: ends then.
+    begins: Fd?;
 
     /// Starts a program in a new terminal. `arguments` begin with its own name; `environment` is all it gets, each
     /// `NAME=value`. Null when the system refuses.
@@ -534,6 +548,15 @@ struct UnixPty {
             let theirs = Owned { n: truncate<usize>(inner) };
             unsafe { fcntl(inner, F_SETFD, FD_CLOEXEC); }
             setSize(n, columns, rows);
+            // The end that is written to stays open in the child until `execve` closes it. Without a pipe it only is not known.
+            var ends = [0i32; 2];
+            var begins: Fd? = null;
+            var held: Owned? = null;
+            if (openPipe(mut ends)) {
+                begins = Some(Fd.own(truncate<usize>(ends[0])));
+                held = Some(Owned { n: truncate<usize>(ends[1]) });
+                unsafe { fcntl(ends[1], F_SETFD, FD_CLOEXEC); }
+            }
             let process = unsafe { fork() };
             if (process < 0) { return null; }
             if (process == 0) {
@@ -553,7 +576,7 @@ struct UnixPty {
                     leave(127);
                 }
             }
-            return Some(UnixPty { end: end, process: process, over: false });
+            return Some(UnixPty { end: end, process: process, over: false, begins: begins });
         }
         return null;
     }
@@ -587,19 +610,36 @@ struct UnixPty {
         if (cfg("!target.windows")) { unsafe { kill(-this.process, if (force) SIGKILL else SIGHUP); } }
     }
 
-    /// The number of the program that has the terminal now.
+    /// Whether its process is still the copy of this one that is to become the program.
+    fn isBeginning(borrow this) -> bool {
+        let end = borrow this.begins ?? { return false; };
+        var room = [0u8; 1];
+        // Nobody writes there: it has ended, or there is nothing yet.
+        return match (end.read(borrow mut room[..])) { Transfer.Later => true, _ => false };
+    }
+
+    /// Whether the program runs.
+    fn hasBegun(borrow mut this) -> bool {
+        if (this.isBeginning()) { return false; }
+        this.begins = null;
+        return true;
+    }
+
+    /// The number of the program that has the terminal now; 0 before it runs.
     /// Safety: only numbers are passed.
     fn front(borrow this) -> i32 {
+        if (this.isBeginning()) { return 0; }
         var group: i32 = 0;
         if (cfg("!target.windows")) { group = unsafe { tcgetpgrp(descriptor(this.end.n())) }; }
         return if (group > 0) group else this.process;
     }
 
     /// The name of the program that has the terminal now, or "".
-    fn frontName(borrow this) -> String => nameOfProcess(this.front());
+    fn frontName(borrow this) -> String => if (this.isBeginning()) String.create() else nameOfProcess(this.front());
 
     /// The folder that program is in, or "".
-    fn frontFolder(borrow this) -> String => folderOfProcess(this.front());
+    fn frontFolder(borrow this) -> String =>
+        if (this.isBeginning()) String.create() else folderOfProcess(this.front());
 }
 
 /// The folder that a program is in, or "".

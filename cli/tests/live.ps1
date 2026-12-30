@@ -175,6 +175,11 @@ Until 'after a restart it is there again' { (& $bin capture -b $b --trim | Out-S
 Until 'closed here it ends there' { @((Far ls) -match 'in the background').Count -eq 0 }
 Far server stop --forget | Out-Null
 }
+$null = & $bin new -n shells --shell cmd.exe
+Until 'a block with another shell' { (& $bin capture -s shells --trim | Out-String) -match '(?m)^[A-Z]:\\.*>' }
+& $bin server restart | Out-Null
+& $bin send -s shells --enter 'echo is-%OS%' | Out-Null
+Until 'has it again after a restart' { (& $bin capture -s shells --trim | Out-String) -match '(?m)^is-Windows_NT' }
 & $bin server stop | Out-Null
 Until 'the server ended' { & $bin server status 2>$null | Out-Null; $LASTEXITCODE -eq 1 }
 Remove-Item $env:REXCEE_CONFIG -ErrorAction SilentlyContinue

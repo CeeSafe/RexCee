@@ -322,6 +322,7 @@ and `signs-for` which show on tabs. While a program waits for you or has failed,
 leaves the title. "Filter Sidebar"
 finds windows by name or folder, a click on the arrow folds a session, and `windows-in` lists windows in the tabs, the sidebar or both.
 `tab-bar = hover` and `block-headers = hover` hide the bar with the tabs and the lines above blocks until the pointer is there, and
+`tab-bar = several` does so only while a session has a single window. `text-at = bottom` has a terminal that is not full yet show its text at the bottom, and
 `window-icons = on` gives each window a sign for its program. The block with the keys has an edge with `active-edge = on`, whose
 colour and width are yours to choose. `window-opacity = 85` lets through what is behind the window, on macOS and Windows; its text
 fades with it.
@@ -340,7 +341,7 @@ a restart of the server.
 ### After a restart
 
 When the server starts again, after `rexcee server stop`, an update or a restart of the computer, its sessions come back: windows, layout,
-names, folders and what the blocks showed, each with a new shell. No program is started again. For this the server keeps what your terminals
+names, folders and what the blocks showed, each with a new shell: the one that the block was opened with (`--shell`), if it is still there. No program is started again. For this the server keeps what your terminals
 show in a folder beside its socket that you alone may enter; passwords that a program shows are in it too. `keep-sessions = layout` keeps
 the sessions without that, `keep-sessions = nothing` keeps nothing and removes what was kept. `rexcee server stop --forget` ends all for good.
 
@@ -412,7 +413,7 @@ have allowed it there with `/hooks`.
 
 ### Settings
 
-"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 93 of them, on pages: general, appearance, terminal,
+"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 95 of them, on pages: general, appearance, terminal,
 windows, quick terminal, notifications, links and clipboard, sessions, computers, keys, colours, and the file. On a Mac the menu "Settings"
 opens each page; everywhere the list of commands does ("Settings: Terminal"). The field at the top finds a setting or a command by its name, and a
 command by what it belongs to or by its keys, such as `ctrl shift d`.
@@ -424,9 +425,11 @@ command by what it belongs to or by its keys, such as `ctrl shift d`.
 - Fonts: the installed ones for code are in a list, as far as their files' names tell; any other goes in by its name or file.
 - Notifications: for each state of a program, whether it shows on tabs, notifies, sounds, and counts in the Dock or at the taskbar's button.
 - Before several lines are pasted into a program that would run each at once, RexCee asks, and lets you change them first. `ask-before-paste = never` has it as before.
+- Spaces and line ends at the end of what you paste are left out, so that a pasted command waits for Return. `paste-trims = off` pastes them too.
 - A text counts at Return, or when you leave the field. Escape leaves it as it was.
 
-All of it is in one text file, of which "The File" shows the place and what is wrong in it. The form changes only the lines that it has to: your
+All of it is in one text file, of which "The File" shows the place and what is wrong in it. There you can also set everything back to
+how it came, computers, keys and own commands too; what you had stays beside it, as `config.saved-1`. The form changes only the lines that it has to: your
 comments, conditions and own commands stay. The file from before the last change is beside it, as `config.before`. You can change the
 file by hand as well, and for conditions, modes and commands of your own you have to ([docs/CONFIGURATION.md](docs/CONFIGURATION.md)). The window
 sees that within a second while it is used. A font counts once the window is opened anew.

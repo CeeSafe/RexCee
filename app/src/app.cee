@@ -21,6 +21,38 @@ struct Tile {
     /// What the server was asked for last.
     columns: usize;
     rows: usize;
+    /// How many rows below the text and the caret are empty, and of which version of the terminal and how many rows that is.
+    empty: usize;
+    emptyOf: u64;
+    emptyIn: usize;
+
+    /// 0 for a program that has the whole screen, and once something went up into the past.
+    fn emptyRows(borrow mut this) -> usize {
+        let height = this.terminal.rowCount();
+        if (this.terminal.fillsScreen() || this.terminal.rowsKept() != height) { return 0; }
+        if (this.emptyOf == this.terminal.version && this.emptyIn == height) { return this.empty; }
+        this.emptyOf = this.terminal.version;
+        this.emptyIn = height;
+        this.empty = emptyBelow(this.terminal);
+        return this.empty;
+    }
+}
+
+/// How many rows at the end of a terminal have neither text nor the caret.
+fn emptyBelow(terminal: borrow Terminal) -> usize {
+    // A line for each row, with a sign before it, and at last the caret's column and row.
+    let whole = terminal.describe();
+    let end = whole.view().lastIndexOf("\n") ?? { return 0; };
+    let place = whole.view()[end + 1..].splitOnce(" ") ?? { return 0; };
+    var used = (place.right.parseInt<usize>() ?? { return 0; }) + 1;
+    var row: usize = 0;
+    let start = whole.view().indexOf("--\n") ?? { return 0; };
+    for (line in whole.view()[start + 3..end].split("\n")) {
+        row += 1;
+        // Colours count too.
+        if (line.length > 1 && line[1..].trim().length > 0) { used = used.max(row); }
+    }
+    return terminal.rowCount() - used.min(terminal.rowCount());
 }
 
 /// What the palette's field is for.
@@ -574,6 +606,9 @@ impl App {
             out: Vector<u8>.create(),
             columns: 0,
             rows: 0,
+            empty: 0,
+            emptyOf: 0,
+            emptyIn: 0,
         });
         this.line.ask("block.show", blockParams(block));
         return this.tiles.length - 1;
@@ -1022,7 +1057,7 @@ impl WindowApp for App {
                 return;
             }
             var bytes = Vector<u8>.create();
-            bytes.extend(held.view().bytes());
+            bytes.extend((if (this.config.trimsPaste) withoutEnd(held.view()) else held.view()).bytes());
             let asks = match (this.config.asksToPaste) {
                 PasteAsks.Auto => !this.tiles[i].terminal.bracketsPaste,
                 PasteAsks.Always => true,

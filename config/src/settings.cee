@@ -62,7 +62,7 @@ public enum Keeps {
     Nothing,
 }
 
-/// When a block has a line above it with what it is.
+/// When a block has a line above it with what it is, or the window its bar with the tabs.
 @derive(Equal)
 public enum Headers {
     /// Where a window has several.
@@ -145,7 +145,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 93;
+public const SETTINGS: usize = 95;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -167,6 +167,8 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("alt-click-moves", "Click with Alt Moves the Cursor", SettingKind.Switch),
     setting("middle-click-pastes", "Middle Button Pastes", SettingKind.Switch),
     setting("ask-before-paste", "Ask Before Several Lines Are Pasted", SettingKind.Choice("auto always never")),
+    setting("paste-trims", "Leave Out Empty Space at the End of What Is Pasted", SettingKind.Switch),
+    setting("text-at", "Text Begins at the", SettingKind.Choice("top bottom")),
     setting(
         "notice-place",
         "Where Notices Show",
@@ -192,7 +194,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("active-edge-width", "Width of That Edge", SettingKind.Number(1.0, 6.0, 1.0)),
     setting("active-edge-color", "Colour of That Edge", SettingKind.Text),
     setting("block-headers", "Line Above a Block", SettingKind.Choice("several always hover never")),
-    setting("tab-bar", "Bar With the Tabs", SettingKind.Choice("always hover")),
+    setting("tab-bar", "Bar With the Tabs", SettingKind.Choice("always several hover")),
     setting("window-opacity", "Opacity of the RexCee Window, in Percent", SettingKind.Number(30.0, 100.0, 5.0)),
     setting("window-icons", "Signs of Programs Beside Windows", SettingKind.Switch),
     setting("focus-follows-mouse", "Keys Go Where the Pointer Is", SettingKind.Switch),
@@ -306,7 +308,11 @@ impl Config {
             Headers.Hover => "hover",
             Headers.Never => "never",
         }),
-        "tab-bar" => String.from(if (this.hidesTabs) "hover" else "always"),
+        "tab-bar" => String.from(match (this.tabBar) {
+            Headers.Several => "several",
+            Headers.Hover => "hover",
+            _ => "always",
+        }),
         "window-icons" => wordOf(this.windowIcons),
         "recent-folders" => wordOf(this.recentFolders),
         "ssh-agent" => this.sshAgent.clone(),
@@ -372,6 +378,8 @@ impl Config {
             },
         ),
         "notice-place" => this.noticePlace.clone(),
+        "paste-trims" => wordOf(this.trimsPaste),
+        "text-at" => String.from(if (this.textBelow) "bottom" else "top"),
         "tabs-at" => String.from(if (this.tabsBelow) "bottom" else "top"),
         "sidebar-at" => String.from(if (this.sidebarRight) "right" else "left"),
         "tab-signs" => wordOf(this.tabSigns),
@@ -487,7 +495,10 @@ impl Config {
                     else if (value == "never") Headers.Never
                     else Headers.Several;
             }
-            "tab-bar" => { this.hidesTabs = value == "hover"; }
+            "tab-bar" => {
+                this.tabBar = if (value == "hover") Headers.Hover else if (value == "several") Headers.Several
+                    else Headers.Always;
+            }
             "window-icons" => { this.windowIcons = on; }
             "recent-folders" => { this.recentFolders = on; }
             "update-channel" => { this.takesPreviews = value == "preview"; }
@@ -568,6 +579,8 @@ impl Config {
                         else PasteAsks.Auto;
             }
             "notice-place" => { this.noticePlace = String.from(value); }
+            "paste-trims" => { this.trimsPaste = on; }
+            "text-at" => { this.textBelow = value == "bottom"; }
             "tabs-at" => { this.tabsBelow = value == "bottom"; }
             "sidebar-at" => { this.sidebarRight = value == "right"; }
             "tab-signs" => { this.tabSigns = on; }

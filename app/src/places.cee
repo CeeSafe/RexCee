@@ -5,6 +5,7 @@ import ceeui_desktop;
 import json;
 import rex_config;
 import rex_model;
+import rex_wire;
 
 /// How many rows of a list show at once.
 const MOST_ROWS: usize = 12;
@@ -442,8 +443,39 @@ impl App {
                     null => { this.say("There is no folder for a configuration"); }
                 }
             }
+            "config-folder" => { this.showConfigFolder(); }
+            "config-reset" => {
+                this.doubt("Your computers, keys and commands go too; a copy of the file stays", Doubt.Resets);
+            }
             _ => { return false; }
         }
         return true;
+    }
+
+    fn showConfigFolder(borrow mut this) {
+        // So that there is a folder to show.
+        let _ = writeSample();
+        let path = configPath() ?? {
+            this.say("There is no folder for a configuration");
+            return;
+        };
+        let end = path.view().lastIndexOf(
+            if (onWindows()) "\\" else "/",
+        ) ?? path.view().lastIndexOf("/") ?? { return; };
+        if (!openOutside(path.view()[..end])) { this.say("The folder cannot be shown"); }
+    }
+
+    /// The user agreed to it.
+    fn resetAll(borrow mut this) {
+        match (resetFile()) {
+            Ok(copy) => {
+                this.readAgain();
+                match (copy) {
+                    Some(path) => { this.say(String.format($"What you had is in {path}").view()); }
+                    null => { this.say("Everything is as it came"); }
+                }
+            }
+            Err(why) => { this.say(why.view()); }
+        }
     }
 }

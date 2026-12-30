@@ -889,6 +889,8 @@ impl App {
         ui.open(Style.row().w(Size.grow()).minH(44.0).gap(8.0).items(Items.Center));
         let edits = formButton(mut ui, c, "form-edit", "Open the File", false);
         let copies = formButton(mut ui, c, "form-path", "Copy Its Path", false);
+        let shows = formButton(mut ui, c, "form-folder", "Show Its Folder", false);
+        let resets = formButton(mut ui, c, "form-reset", "Set Everything Back…", false);
         ui.close();
         if (this.config.problems.length == 0) { formNote(mut ui, c, "Nothing is wrong in it."); }
         for (i in 0..this.config.problems.length) {
@@ -897,6 +899,12 @@ impl App {
             ui.label(String.format($"Line {line}: {what}").view(), TextStyle.of().size(13.0).color(c.alarm));
         }
         if (copies) { this.copied = Some(path); }
+        if (shows) { this.showConfigFolder(); }
+        if (resets) {
+            this.closeField();
+            this.perform("config-reset");
+            ui.requestFrame();
+        }
         if (edits) {
             this.closeField();
             this.editFile();

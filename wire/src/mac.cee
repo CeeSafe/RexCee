@@ -64,12 +64,6 @@ const UTF8: u32 = 0x08000100;
 @header("dlfcn.h")
 extern "C" { fn dlsym(library: *mut void, name: *CChar) -> *mut void; }
 
-@cfg("target.macos")
-@header("unistd.h")
-extern "C" {
-    fn pipe(ends: *mut i32) -> i32;
-}
-
 /// Safety: the bytes are a slice's, for the call.
 fn tell(line: Slice<u8>) {
     if (cfg("!target.windows")) {
@@ -142,7 +136,7 @@ fn addressOpened(event: *void, _reply: *mut void, _data: *mut void) -> i16 {
 public fn listenToSystem() -> Fd? {
     if (cfg("target.macos")) {
         var ends = [0i32; 2];
-        if (unsafe { pipe(borrow mut ends[0] as *mut i32) } != 0) { return null; }
+        if (!openPipe(mut ends)) { return null; }
         let from = Fd.own(truncate<usize>(ends[0]));
         neverWait(ends[1]);
         TOLD.store(truncate<u32>(ends[1]) + 1);

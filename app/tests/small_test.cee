@@ -1,3 +1,5 @@
+import code_terminal;
+
 @test
 fn aBadgeShowsItsNumber() -> Result<void, TestFailure> {
     Check.isTrue(badgePixels(0).length == 0, "none for nothing")?;
@@ -42,4 +44,23 @@ fn bracketsHaveTheirOther() -> Result<void, TestFailure> {
     Check.isTrue(pairOf(text.bytes(), 0, end) == Some(14), "the first one behind the caret")?;
     Check.isTrue(pairOf(text.bytes(), 16, end) == Some(text.length - 1), "over lines")?;
     return Check.isTrue(pairOf("a ( b".bytes(), 0, 5).isNull(), "none alone");
+}
+
+@test
+fn rowsWithoutTextAreCounted() -> Result<void, TestFailure> {
+    var terminal = Terminal.create(20, 6, 100);
+    Check.isTrue(emptyBelow(terminal) == 5, "the caret's row counts")?;
+    terminal.feed("one\r\ntwo\r\n".bytes());
+    Check.isTrue(emptyBelow(terminal) == 3, "two and the caret's")?;
+    terminal.feed("\u{1B}[5;1Hfive\u{1B}[1;1H".bytes());
+    Check.isTrue(emptyBelow(terminal) == 1, "text below the caret")?;
+    terminal.feed("\u{1B}[6;1H\u{1B}[41m  \u{1B}[0m\u{1B}[1;1H".bytes());
+    return Check.isTrue(emptyBelow(terminal) == 0, "and what is only coloured");
+}
+
+@test
+fn aPasteLosesItsEnd() -> Result<void, TestFailure> {
+    Check.equalText("  ls -l", withoutEnd("  ls -l \r\n\n"))?;
+    Check.equalText("a\nb", withoutEnd("a\nb\n"))?;
+    return Check.equalText(" \n", withoutEnd(" \n"));
 }

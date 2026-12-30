@@ -62,6 +62,16 @@ impl App {
         this.showHost(name.view());
     }
 
+    /// The user agreed to it.
+    fn removeHost(borrow mut this, host: StringView) {
+        if (dropHost(host) is Some(wrong)) {
+            this.say(wrong.view());
+            return;
+        }
+        if (this.host.view() == host) { this.leaveHost(); }
+        this.readAgain();
+    }
+
     fn performHosts(borrow mut this, name: StringView) -> bool {
         match (name) {
             "host-add" => { this.openField(Asking.HostName); }
@@ -71,12 +81,7 @@ impl App {
                     return true;
                 }
                 let host = this.host.clone();
-                if (dropHost(host.view()) is Some(wrong)) {
-                    this.say(wrong.view());
-                    return true;
-                }
-                this.leaveHost();
-                this.readAgain();
+                this.doubt(host.view(), Doubt.Removes);
             }
             "host-leave" => { this.leaveHost(); }
             "hosts-connect" => { this.connectAll(); }

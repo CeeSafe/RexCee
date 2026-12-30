@@ -87,9 +87,10 @@ impl App {
         if (this.sidebar && !right) { this.drawSide(mut ui, metrics); }
         ui.open(Style.column().id("main").w(Size.grow()).h(Size.grow()));
         let below = this.config.tabsBelow;
-        if (this.config.hidesTabs) { this.drawHiddenTabs(mut ui); } else if (!below) { this.drawTabs(mut ui, null); }
+        let hides = this.hidesTabs();
+        if (hides) { this.drawHiddenTabs(mut ui); } else if (!below) { this.drawTabs(mut ui, null); }
         this.drawBlocks(mut ui, metrics);
-        if (below && !this.config.hidesTabs) { this.drawTabs(mut ui, null); }
+        if (below && !hides) { this.drawTabs(mut ui, null); }
         ui.close();
         if (this.sidebar && right) { this.drawSide(mut ui, metrics); }
         this.drawNotice(mut ui);
@@ -274,6 +275,16 @@ impl App {
     }
 
     /// The bar over the blocks, while the pointer is at the top.
+    /// Whether the bar with the tabs is there only while the pointer is at it.
+    fn hidesTabs(borrow this) -> bool => match (this.config.tabBar) {
+        Headers.Hover => true,
+        Headers.Several => match (this.shownSession()) {
+            Some(s) => this.state.sessions[s].windows.length < 2,
+            null => false,
+        },
+        _ => false,
+    };
+
     fn drawHiddenTabs(borrow mut this, ui: borrow mut Ui) {
         let box = ui.boxOfHash(hashId("main")) ?? {
             ui.requestFrame();
@@ -717,16 +728,30 @@ impl App {
             tile.terminal.caretShape = shape;
             tile.terminal.caretBlinks = this.config.caretBlinks;
         }
-        // Paste with no text there may mean a picture.
-        if (focused && free && ui.commanded(
-            EditCommand.Paste,
-        ) && ui.pastedText().length == 0 &&
-            tile.view.pasting.isNull()) {
-            this.pastesPicture = true;
+        // The Ui holds only the beginning of a long text, and none may mean a picture: the window's own way has all of it.
+        if (focused && free && ui.commanded(EditCommand.Paste)) {
+            tile.view.pasting = Some(Vector<u8>.create());
+            this.pastes = true;
         }
         ui.open(Style.column().w(Size.grow()).h(Size.grow()).px(this.config.padding[0]).py(this.config.padding[1]));
         tile.view.shades = shades(this.colors, this.isDark, this.config.boldIsBright);
+        let pit = String.format($"pit-{block}");
+        let empty = if (this.config.textBelow) tile.emptyRows() else 0;
+        let room = if (this.config.textBelow) ui.boxOfHash(hashId(pit.view())) else null;
+        if (this.config.textBelow) { ui.open(Style.column().id(pit.view()).w(Size.grow()).h(Size.grow()).clip()); }
+        if (room is Some(box)) {
+            // As high as its lines are in the terminal's own drawing. What sticks out below is empty.
+            let line = (this.font.max(6.0).min(60.0) * 1.25 * this.config.lineHeight).round().max(8.0);
+            let down = if (empty > 0) (box.h - round<f32>(tile.terminal.rowCount() - empty) * line).max(0.0) else 0.0;
+            ui.open(
+                Style.column().absolute().left(0.0).top(down).w(Size.fixed(box.w)).h(Size.fixed(box.h)),
+            );
+        } else if (this.config.textBelow) {
+            ui.requestFrame();
+        }
         tile.view.draw(mut ui, metrics, name.view(), mut tile.terminal, mut tile.out);
+        if (room.isSome()) { ui.close(); }
+        if (this.config.textBelow) { ui.close(); }
         // Marks around nothing: some programs then take the picture from the clipboard themselves, and would have it twice.
         if (tile.out[..] == "\u{1B}[200~\u{1B}[201~".bytes()) { tile.out.clear(); }
         if (tile.out.length > 0 && tile.out[0] == 0x1B) {
@@ -810,7 +835,7 @@ impl App {
         let from = if (this.config.sidebarRight) 16.0 else side + 16.0;
         let to = screen.w - wide - (if (this.config.sidebarRight) side + 16.0 else 16.0);
         let left = if (place.endsWith("left")) from else if (place.endsWith("right")) to else (from + to) / 2.0;
-        let bar = if (this.config.hidesTabs) 0.0 else TABS_HEIGHT;
+        let bar = if (this.hidesTabs()) 0.0 else TABS_HEIGHT;
         let top = if (place.startsWith("top")) (if (this.config.tabsBelow) 12.0 else bar + 12.0)
             else screen.h - 52.0 - (if (this.config.tabsBelow) bar else 0.0);
         ui.open(
@@ -874,6 +899,8 @@ impl App {
                     else if (this.inDoubt == Doubt.Poses) "The link says another address than it leads to"
                     else if (this.inDoubt == Doubt.Pastes) "Paste this? Each line may be run"
                     else if (this.inDoubt == Doubt.Runs) "Open this file? That may run it"
+                    else if (this.inDoubt == Doubt.Removes) "Take this computer out of your configuration?"
+                    else if (this.inDoubt == Doubt.Resets) "Set everything back to how it came?"
                     else if (this.inDoubt != Doubt.Nothing) "The program here wants to read the clipboard"
                     else if (this.installs()) "Install the new version?"
                     else if (this.restarts()) "Restart the server? All programs end"
