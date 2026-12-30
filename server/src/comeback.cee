@@ -103,16 +103,6 @@ impl Comebacks {
     fn isEmpty(borrow this) -> bool => this.all.length == 0 && this.waits.isNull();
 }
 
-/// 43 letters of 64, which are 256 random bits; empty when the system has none to give.
-fn newProof() -> String {
-    var bytes = [0u8; 43];
-    if (Random.fill(mut bytes[..]).isErr()) { return String.create(); }
-    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".bytes();
-    var out = String.create();
-    for (b in bytes) { out.appendChar(letters[(b & 63) as usize] as u32); }
-    return out;
-}
-
 fn hasControl(text: StringView) -> bool {
     for (c in text.chars()) { if (c.value < 0x20 || (c.value >= 0x7F && c.value < 0xA0)) { return true; } }
     return false;

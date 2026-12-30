@@ -64,6 +64,7 @@ extern "C" {
     fn accept(fd: i32, address: *mut sockaddr, length: *mut u32) -> i32;
     fn fork() -> i32;
     fn setsid() -> i32;
+    fn getppid() -> i32;
     fn geteuid() -> u32;
     fn getpgid(pid: i32) -> i32;
     fn realpath(path: *CChar, found: *mut CChar) -> *mut CChar;
@@ -349,6 +350,17 @@ public fn becomeServer() {
     if (onWindows()) { windowsLeaveConsole(); }
     if (cfg("!target.windows")) { unsafe { setsid(); } }
     ignoreBrokenPipes();
+}
+
+/// Ends the program that started this one, for a helper that nobody hears any longer. On Windows only one of that name, as a number
+/// there may have come to another.
+/// Safety: only numbers are passed. 15 is SIGTERM.
+fn endStarter(name: StringView) {
+    if (onWindows()) { windowsEndStarter(name); }
+    if (cfg("!target.windows")) {
+        let starter = unsafe { getppid() };
+        if (starter > 1) { unsafe { kill(starter, 15); } }
+    }
 }
 
 /// For a client: as `becomeServer`, but it stays where it is.

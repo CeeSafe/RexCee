@@ -70,6 +70,15 @@ impl App {
         });
     }
 
+    /// How ssh gets to a computer of the configuration.
+    fn routeTo(borrow this, name: StringView) -> Route? {
+        let host = this.hostFor(name) ?? { return null; };
+        return Some(Route {
+            address: host.address, program: host.program, lends: this.config.lendsTo(name),
+            shares: this.config.sharesLogins,
+        });
+    }
+
     /// Puts what shows aside.
     fn park(borrow mut this) {
         for (i in 0..this.tiles.length) { this.line.ask("block.hide", blockParams(this.tiles[i].block)); }
@@ -131,9 +140,8 @@ impl App {
             }
             return;
         }
-        let host = this.hostFor(this.parked[p].host.view()) ?? { return; };
-        let lends = this.config.lendsTo(host.name.view());
-        if (!this.parked[p].line.open(waker, Some(borrow host), lends)) {
+        let route = this.routeTo(this.parked[p].host.view()) ?? { return; };
+        if (!this.parked[p].line.open(waker, Some(route), false)) {
             this.parked[p].lost = String.from("ssh cannot be started");
         }
     }
@@ -246,7 +254,7 @@ impl App {
         this.parked[p].lost = if (end.why.length > 0) end.why.clone() else String.from(
             "The connection was ended there",
         );
-        this.parked[p].again.lost(now, end.broke && mayPass(end.why.view()));
+        this.parked[p].again.lost(now, end.broke && !end.asked && mayPass(end.why.view()));
         this.parked[p].again.returns = false;
     }
 

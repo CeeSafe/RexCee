@@ -145,7 +145,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 95;
+public const SETTINGS: usize = 96;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -244,6 +244,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("clipboard-read", "Programs May Read the Clipboard", SettingKind.Choice("ask always never")),
     setting("program-notices", "Notices That Programs Send", SettingKind.Switch),
     setting("connect-hosts", "Connect to All Computers at the Start", SettingKind.Switch),
+    setting("share-ssh", "One SSH Login for Several Connections", SettingKind.Switch),
     setting("ssh-agent-for", "Computers That May Use Your SSH Agent", SettingKind.Text),
     setting("tray", "Icon in the Tray or Menu Bar", SettingKind.Switch),
     setting("look-for-updates", "Look for a New Version Once a Day", SettingKind.Switch),
@@ -421,6 +422,7 @@ impl Config {
             WindowsIn.Sidebar => "sidebar",
         }),
         "connect-hosts" => wordOf(this.connectsHosts),
+        "share-ssh" => wordOf(this.sharesLogins),
         "links-to-window" => wordOf(this.linksToWindow),
         "look-for-updates" => wordOf(this.looksForUpdates),
         "install-updates" => wordOf(this.installsUpdates),
@@ -639,6 +641,7 @@ impl Config {
                     else WindowsIn.Both;
             }
             "connect-hosts" => { this.connectsHosts = on; }
+            "share-ssh" => { this.sharesLogins = on; }
             "links-to-window" => { this.linksToWindow = on; }
             "look-for-updates" => { this.looksForUpdates = on; }
             "install-updates" => { this.installsUpdates = on; }

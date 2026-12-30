@@ -109,6 +109,7 @@ struct App {
     /// Why its connection ended, or "".
     lost: String;
     again: Again;
+    reply: Reply;
     /// Whether the server may have sent more than was heard yet.
     hearsMore: bool;
     /// The computers whose sessions do not show.
@@ -287,6 +288,7 @@ impl App {
         onlyWatches: false,
         lost: String.create(),
         again: Again.none(),
+        reply: Reply.none(),
         hearsMore: false,
         parked: Vector<Parked>.create(),
         joins: false,
@@ -405,9 +407,8 @@ impl App {
         this.lost = String.create();
         this.onlyWatches = false;
         let waker = this.waker ?? { return; };
-        if (this.hostFor(this.host.view()) is Some(host)) {
-            let lends = this.config.lendsTo(host.name.view());
-            if (!this.line.open(waker, Some(borrow host), lends)) {
+        if (this.routeTo(this.host.view()) is Some(route)) {
+            if (!this.line.open(waker, Some(route), true)) {
                 this.lost = String.from("ssh cannot be started");
                 this.again.lost(Timer.now(), true);
             }

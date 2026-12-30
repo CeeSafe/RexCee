@@ -24,6 +24,19 @@ fn describeTerminal() { Console.write(TERMINAL); }
 
 /// Has `tic` take it, here or at an address. For the user alone: no administrator is needed.
 fn installTerminal(address: StringView?) -> Result<String, String> {
+    if (address is Some(given)) {
+        let all = addressesIn(given);
+        // It is one that leads there: what else goes wrong is told by the last.
+        for (k in 0..all.length) {
+            let made = installTerminalAt(Some(all[k].view()));
+            let passes = match (borrow made) { Ok(_) => false, Err(why) => passesOn(why.view()) };
+            if (!passes || k + 1 == all.length) { return made; }
+        }
+    }
+    return installTerminalAt(null);
+}
+
+fn installTerminalAt(address: StringView?) -> Result<String, String> {
     var words = Vector<StringView>.create();
     var program: StringView = "tic";
     if (address is Some(to)) {

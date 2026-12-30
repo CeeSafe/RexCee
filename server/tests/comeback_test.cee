@@ -1,5 +1,7 @@
 // What programs report of how they start again. The first three hashes are the protocol's own examples.
 
+import rex_wire;
+
 const DUMMY: StringView<static> = "dummy-token-replace-me";
 const NOW: i64 = 1795543200;
 

@@ -75,7 +75,7 @@ fn isPlainHost(name: StringView) -> bool {
 public fn passageWords(address: StringView, passage: borrow Passage) -> Vector<String> {
     var out = Vector<String>.create();
     for (word in [
-        "-N", "-T", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+        "-N", "-T", "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
         if (passage.back) "-R" else "-L", passage.rule.view(), "--", address,
     ]) { out.push(String.from(word)); }
     return out;
@@ -91,9 +91,9 @@ fn makeFree(path: StringView) -> bool {
 
 /// Carries it for as long as this program runs, in its terminal: there ssh may ask for a password. ssh's status at the end.
 public fn runPassage(address: StringView, passage: borrow Passage) -> i32 {
-    let words = passageWords(address, passage);
-    var views = Vector<StringView>.create();
-    for (i in 0..words.length) { views.push(words[i].view()); }
+    let all = addressesIn(address);
+    if (all.length == 0) { return 1; }
+    var at: usize = 0;
     let options = ChildOptions.streams(ChildStream.Inherit, ChildStream.Inherit, ChildStream.Inherit);
     let way: StringView = if (passage.back) "on the other computer, and leads here" else "here, and leads there";
     Console.writeLine($"{passage.rule}: listens {way}. Close this to end it.");
@@ -104,6 +104,9 @@ public fn runPassage(address: StringView, passage: borrow Passage) -> i32 {
             Console.writeErrorLine($"{passage.listens} is there already");
             return 1;
         }
+        let words = passageWords(all[at].view(), passage);
+        var views = Vector<StringView>.create();
+        for (i in 0..words.length) { views.push(words[i].view()); }
         let began = Timer.now();
         let Ok(var child) = Process.spawn(sshProgram(), views, options) else {
             Console.writeErrorLine("ssh cannot be started");
@@ -114,7 +117,12 @@ public fn runPassage(address: StringView, passage: borrow Passage) -> i32 {
         if (Timer.now() - began >= WORKED_MS) {
             worked = true;
             tries = 0;
+        } else if (status == 255 && at + 1 < all.length) {
+            // Its next address: this one may be of another network.
+            at += 1;
+            continue;
         }
+        at = 0;
         // One that never held has something wrong with it.
         if (status != 255 || !worked || tries >= MOST_TRIES) { return status; }
         let seconds = (1u64 << truncate<u32>(tries.min(5))).min(30);

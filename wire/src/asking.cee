@@ -1,0 +1,227 @@
+// What ssh asks: a password, a code, whether it is to trust a computer. A window has no terminal for that. ssh starts this program
+// again for each question (SSH_ASKPASS), which brings it here through a socket of its own and writes the answer for ssh to read.
+
+/// Where the helper finds the window that asks, and what shows that it was started by that window's ssh.
+const ASK_AT: StringView<static> = "REXCEE_ASK";
+const ASK_PROOF: StringView<static> = "REXCEE_ASK_PROOF";
+/// How long the helper has to say what it wants.
+const HELLO_MS: u64 = 3000;
+/// How often is looked for an answer.
+const LOOK_AGAIN_MS: i32 = 50;
+/// The longest question that is shown.
+const MOST_ASKED: usize = 4096;
+
+@derive(Equal)
+public enum AskKind {
+    /// A password, a code, a PIN.
+    Secret,
+    /// Whether the computer is the one that is meant: `yes`, `no`, or its fingerprint.
+    Trust,
+    /// Whether something may be done.
+    Confirm,
+    /// Nothing is asked: a security key is to be touched, and ssh takes the words back once it was.
+    Notice,
+}
+
+/// A question of ssh.
+public struct SshAsk {
+    /// Another for each question.
+    public id: u64;
+    public kind: AskKind;
+    public text: String;
+}
+
+/// What the window and the thread that hears the helpers share.
+struct Board {
+    /// How many questions there were.
+    count: u64;
+    now: SshAsk?;
+    /// `+` and the answer, or `-`; "" while there is none.
+    answer: String;
+    closed: bool;
+}
+
+impl Board {
+    fn create() -> Board => Board { count: 0, now: null, answer: String.create(), closed: false };
+}
+
+/// How ssh reaches it.
+struct AskPlace {
+    path: String;
+    proof: String;
+}
+
+/// 43 letters of 64, which are 256 random bits; empty when the system has none to give.
+public fn newProof() -> String {
+    var bytes = [0u8; 43];
+    if (Random.fill(mut bytes[..]).isErr()) { return String.create(); }
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".bytes();
+    var out = String.create();
+    for (b in bytes) { out.appendChar(letters[(b & 63) as usize] as u32); }
+    return out;
+}
+
+/// What a question is, by its words and by the hint that ssh gives with some.
+public fn askKindOf(text: StringView, hint: StringView) -> AskKind {
+    if (hint == "confirm") { return AskKind.Confirm; }
+    if (hint == "none") { return AskKind.Notice; }
+    return if (text.contains("(yes/no")) AskKind.Trust else AskKind.Secret;
+}
+
+/// Text of another computer without what would move or hide its letters. Lines stay.
+public fn plainText(text: StringView) -> String {
+    var out = String.create();
+    for (c in text.chars()) {
+        let v = c.value;
+        let hides = (v >= 0x200B && v <= 0x200F) || (v >= 0x202A && v <= 0x202E) || (v >= 0x2060 && v <= 0x2069);
+        if ((v < 0x20 && v != '\n' as u32) || (v >= 0x7F && v < 0xA0) || hides || v == 0xFEFF) { continue; }
+        out.appendChar(v);
+    }
+    return out;
+}
+
+/// The addresses of web pages in a text, each once, up to three.
+public fn pagesIn(text: StringView) -> Vector<String> {
+    var out = Vector<String>.create();
+    for (line in text.split("\n")) {
+        for (word in line.split(" ")) {
+            var one = word.trim();
+            while (one.length > 0 && (one.startsWith("<") || one.startsWith("("))) { one = one[1..]; }
+            while (one.length > 0 && (one.endsWith(
+                ".",
+            ) || one.endsWith(",") || one.endsWith(">") || one.endsWith(")"))) {
+                one = one[..one.length - 1];
+            }
+            let isPage = one.startsWith("https://") || one.startsWith("http://");
+            if (!isPage || !isOpenable(one) || out.length >= 3) { continue; }
+            var isThere = false;
+            for (had in out[..]) { if (had.view() == one) { isThere = true; } }
+            if (!isThere) { out.push(String.from(one)); }
+        }
+    }
+    return out;
+}
+
+/// Begins to listen for the questions of one connection. Null where that cannot be: ssh then asks nothing.
+fn hearAsks(board: Arc<Mutex<Board>>) -> AskPlace? {
+    let server = socketPath() ?? { return null; };
+    let proof = newProof();
+    if (proof.length == 0) { return null; }
+    clearAskPlaces(server.view());
+    let path = String.format("{}.{}", server, proof.view()[..8]);
+    let listener = listenAt(path.view()).ok() ?? { return null; };
+    let own = proof.clone();
+    let place = path.clone();
+    let hears = Thread.service("ssh-asks", move () => {
+        var waits = Waits.create();
+        while (!isClosed(board)) {
+            waits.clear();
+            let at = waits.add(listener, true, false);
+            waits.wait(200);
+            if (!waits.reads(at)) { continue; }
+            // ssh asks one thing after another.
+            if (acceptFrom(listener) is Some(fd)) { hearAsk(fd, own.view(), board); }
+        }
+        let _ = File.remove(path.view());
+    });
+    return if (hears.isOk()) Some(AskPlace { path: place, proof: proof }) else null;
+}
+
+/// Takes away the sockets of windows that were ended before they could do it: nobody listens there.
+fn clearAskPlaces(server: StringView) {
+    let at = server.lastIndexOf("/") ?? { return; };
+    let start = String.format("{}.", server[at + 1..]);
+    let Ok(names) = Directory.list(server[..at]) else { return; };
+    for (name in names[..]) {
+        if (!name.view().startsWith(start.view()) || name.length != start.length + 8) { continue; }
+        let _ = makeFree(String.format("{}/{}", server[..at], name).view());
+    }
+}
+
+fn isClosed(board: borrow Arc<Mutex<Board>>) -> bool {
+    var held = board.get().lock();
+    return held.data().closed;
+}
+
+/// Hears one helper, until it has its answer or is gone.
+fn hearAsk(fd: Fd, proof: StringView, board: borrow Arc<Mutex<Board>>) {
+    var link = Link.over(fd);
+    var waits = Waits.create();
+    let until = Timer.now() + HELLO_MS;
+    var isAsked = false;
+    while (!link.broken && !isClosed(board)) {
+        if (isAsked) {
+            var answer = String.create();
+            {
+                var held = board.get().lock();
+                answer = replace(mut held.data().answer, String.create());
+                if (answer.length > 0) { held.data().now = null; }
+            }
+            if (answer.length > 0) {
+                link.sendBytes(FrameKind.Message, 0, answer.view().bytes());
+                link.flush();
+                return;
+            }
+        } else if (Timer.now() > until) {
+            return;
+        }
+        waits.clear();
+        let at = waits.add(link.fd, true, false);
+        waits.wait(LOOK_AGAIN_MS);
+        if (!waits.reads(at)) { continue; }
+        link.fill();
+        while (link.next() is Some(frame)) {
+            if (isAsked) { continue; }
+            let said = StringView.fromUtf8(frame.bytes[..]) ?? { return; };
+            let first = said.splitOnce("\n") ?? { return; };
+            if (first.left != proof) { return; }
+            let second = first.right.splitOnce("\n") ?? { return; };
+            var text = plainText(second.right);
+            if (text.length > MOST_ASKED) { text = String.from("(ssh asks something that is too long to show)"); }
+            var held = board.get().lock();
+            held.data().count += 1;
+            held.data().answer.clear();
+            let id = held.data().count;
+            held.data().now = Some(SshAsk { id: id, kind: askKindOf(second.right, second.left), text: text });
+            isAsked = true;
+        }
+    }
+    var held = board.get().lock();
+    held.data().now = null;
+}
+
+/// Whether ssh started this program to have something asked.
+public fn isAskHelper() -> bool =>
+    Process.argument(1).isSome() && Process.argument(2).isNull() && (Environment.variable(ASK_AT) ?? "").length > 0;
+
+/// Has the window ask, and writes the answer. 1 when there is none, which refuses.
+public fn runAskHelper() -> i32 {
+    let hint = Environment.variable("SSH_ASKPASS_PROMPT") ?? "";
+    let Ok(fd) = connectTo(Environment.variable(ASK_AT) ?? "") else {
+        endStarter("ssh.exe");
+        return 1;
+    };
+    var link = Link.over(fd);
+    var hello = String.from(Environment.variable(ASK_PROOF) ?? "");
+    for (one in ["\n", hint, "\n", Process.argument(1) ?? ""]) { hello.append(one); }
+    link.sendBytes(FrameKind.Message, 0, hello.view().bytes());
+    var waits = Waits.create();
+    while (!link.broken) {
+        link.flush();
+        waits.clear();
+        waits.add(link.fd, true, link.waiting() > 0);
+        // Windows does not wake it when the window was ended.
+        waits.wait(1000);
+        link.fill();
+        if (link.next() is Some(frame)) {
+            let said = StringView.fromUtf8(frame.bytes[..]) ?? { return 1; };
+            if (!said.startsWith("+")) { return 1; }
+            Console.writeLine(said[1..]);
+            Console.flush();
+            return 0;
+        }
+    }
+    // The window is gone. ssh would take no answer for an empty password, and try that.
+    endStarter("ssh.exe");
+    return 1;
+}

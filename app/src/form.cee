@@ -577,7 +577,11 @@ impl App {
             formNote(mut ui, c, String.format($"Other computers were turned off by {who}").view());
             return;
         }
-        formNote(mut ui, c, "Other computers that have RexCee. The address is as ssh takes it: me@laptop.local");
+        formNote(
+            mut ui,
+            c,
+            "Other computers that have RexCee. The address is as ssh takes it: me@laptop.local. Several, with commas between them, are tried in turn.",
+        );
         for (i in 0..this.config.hosts.length) {
             let name = this.config.hosts[i].name.clone();
             var address = this.config.hosts[i].address.clone();
@@ -588,10 +592,13 @@ impl App {
             let place = String.format($"host {name}");
             let gone = String.format($"form-host-gone-{name}");
             let asked = this.form.sure.view() == gone.view();
-            this.formRow(mut ui, name.view());
+            let called = String.format($"name {name}");
+            ui.open(Style.row().w(Size.grow()).minH(44.0).gap(8.0).items(Items.Center));
+            let other = this.formText(mut ui, metrics, called.view(), name.view(), "Name", 200.0);
             let next = this.formText(mut ui, metrics, place.view(), address.view(), "me@computer", 260.0);
             let removes = formButton(mut ui, c, gone.view(), if (asked) "Really Remove" else "Remove", asked);
             ui.close();
+            this.formState(mut ui, name.view());
             if (this.config.isFixed("ssh-agent-for")) {
                 let who = this.config.fixer();
                 formNote(mut ui, c, String.format($"Who may use your SSH agent was fixed by {who}").view());
@@ -620,6 +627,24 @@ impl App {
             } else if (turned) {
                 let words = withPlainWord(agents.view(), name.view(), lends);
                 this.formChanged(place.view(), before, keepSetting("ssh-agent-for", words.view()));
+            } else if (other is Some(text)) {
+                let done: Result<String, String> = match (changeHost(
+                    name.view(),
+                    Some(text.view().trim()),
+                    null,
+                    null,
+                )) {
+                    Some(wrong) => Err(wrong),
+                    null => Ok(String.create()),
+                };
+                // Its connection goes on under the new name.
+                if (done.isOk()) {
+                    if (this.host.view() == name.view()) { this.host = String.from(text.view().trim()); }
+                    if (this.parkedAt(name.view()) is Some(p)) {
+                        this.parked[p].host = String.from(text.view().trim());
+                    }
+                }
+                this.formChanged(place.view(), before, done);
             } else if (next is Some(text)) {
                 this.formChanged(place.view(), before, keepLine(place.view(), text.view()));
             } else {
@@ -647,6 +672,47 @@ impl App {
             this.form.empty("new-name");
             this.form.empty("new-address");
         }
+        ui.requestFrame();
+    }
+
+    /// Whether a computer is reached, and what keeps it from that.
+    fn formState(borrow mut this, ui: borrow mut Ui, name: StringView) {
+        let c = this.colors;
+        var lost = String.create();
+        var isKnown = false;
+        var isOpen = false;
+        if (this.host.view() == name) {
+            lost = this.lost.clone();
+            isKnown = this.known;
+            isOpen = this.line.isOpen();
+        } else if (this.parkedAt(name) is Some(p)) {
+            lost = this.parked[p].lost.clone();
+            isKnown = this.parked[p].known;
+            isOpen = this.parked[p].line.isOpen();
+        }
+        if (isKnown) {
+            formNote(mut ui, c, "Connected");
+            return;
+        }
+        if (isOpen) {
+            formNote(mut ui, c, "Connecting …");
+            ui.requestFrameAfter(0.3);
+            return;
+        }
+        if (lost.length > 0) {
+            formNote(mut ui, c, String.format($"Not reached: {lost}").view());
+            let address = match (this.hostFor(name)) { Some(one) => one.address, null => String.from(name) };
+            // One that does not show was tried with keys alone.
+            let advice = if (this.host.view() != name && mayAsk(lost.view())) String.from(
+                "It wants more than your keys: connect, and ssh asks you in the window.",
+            ) else adviceOn(lost.view(), name, address.view());
+            if (advice.length > 0) { formNote(mut ui, c, advice.view()); }
+        }
+        let id = String.format($"form-host-try-{name}");
+        if (!formButton(mut ui, c, id.view(), if (lost.length > 0) "Connect Again" else "Connect", false)) { return; }
+        // Shown, so that ssh may ask.
+        this.closeField();
+        if (this.host.view() == name) { this.connectNow(); } else { this.showHost(name); }
         ui.requestFrame();
     }
 

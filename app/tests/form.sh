@@ -65,9 +65,13 @@ try "one that is taken is not taken over at once" "" \
 try "but when that is wanted" "key ctrl-shift-d = none|key ctrl-shift-t = split-right" \
     80:type:split_right 100:click:500,144 115:click:508,232 125:key:backspace 135:type:t 150:click:586,232 175:click:586,232
 try "another computer" "host mini = me@mini" \
-    70:click:190,358 100:click:396,226 110:type:mini 125:click:634,226 135:type:me@mini 150:click:793,226
-try "one is not removed at once" "" 70:click:190,358 100:click:937,124
-try "but at the second press" "-host laptop = me@laptop.local" 70:click:190,358 100:click:937,124 120:click:937,124
+    70:click:190,358 100:click:396,275 110:type:mini 125:click:634,275 135:type:me@mini 150:click:793,275
+try "a computer gets another name" "-host laptop = me@laptop.local|host laptop2 = me@laptop.local" \
+    70:click:190,358 100:click:396,139 110:key:end 120:type:2 135:key:enter
+try "and a second address" "-host laptop = me@laptop.local|host laptop = me@laptop.local,me@b" \
+    70:click:190,358 100:click:634,139 110:key:end 120:type:,me@b 140:key:enter
+try "one is not removed at once" "" 70:click:190,358 100:click:806,139
+try "but at the second press" "-host laptop = me@laptop.local" 70:click:190,358 100:click:806,139 120:click:806,139
 try "a colour" "dark.paper = #202020" 80:click:190,422 100:click:920,166 110:key:end \
     112:key:backspace 114:key:backspace 116:key:backspace 118:key:backspace 120:key:backspace 122:key:backspace 135:type:202020 150:key:enter
 [ -s "$dir/config.before" ] && [ "$(cat "$dir/config.before")" = "$first" ] && echo "ok   the file from before is beside it" ||

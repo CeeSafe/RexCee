@@ -47,7 +47,7 @@ answers over-there 127.0.0.1 24931; one=$("$bin" forward there 24930:24931)
 is "a port of there is here" over-there "$(asks 127.0.0.1 24930)"
 answers by-socket -U "$dir/theirs"; "$bin" forward there "$dir/ours:$dir/theirs" >/dev/null
 is "a Unix socket too" by-socket "$(asks -U "$dir/ours")"
-is "which is the user's alone" 600 "$(stat -f %Lp "$dir/ours" 2>/dev/null || stat -c %a "$dir/ours")"
+is "which is the user's alone" 600 "$(stat -c %a "$dir/ours" 2>/dev/null || stat -f %Lp "$dir/ours")"
 answers over-here 127.0.0.1 24933; two=$("$bin" forward --back there 24932:24933)
 is "and a port of here is there" over-here "$(asks 127.0.0.1 24932)"
 is "all are listed" "$one 24930:24931 from there;$two 24932:24933 to there;" "$("$bin" forwards | grep ':2493' | sed 's/  */ /g' | tr '\n' ';')"

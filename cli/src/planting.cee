@@ -78,9 +78,12 @@ struct Planted {
 /// Has a command there read a script. What it says is shown as it comes, its errors only when they are no reason to try otherwise.
 fn plant(address: StringView, command: StringView, script: String) -> Result<Planted, String> {
     var words = Vector<StringView>.create();
-    for (word in ["-T", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "--", address, command]) {
+    for (word in ["-T", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15"]) {
         words.push(word);
     }
+    let shared = loginWords(address);
+    for (i in 0..shared.length) { words.push(shared[i].view()); }
+    for (word in ["--", address, command]) { words.push(word); }
     // ssh asks for a password at the terminal itself, not in these streams.
     let options = ChildOptions.streams(ChildStream.Piped, ChildStream.Piped, ChildStream.Piped);
     let Ok(var child) = Process.spawn(sshProgram(), words, options) else {
@@ -168,9 +171,18 @@ fn plantHost(name: StringView, address: StringView?) -> Result<i32, String> {
         Some(given) => Host { name: String.from(name), address: String.from(given), program: String.from("rexcee") },
         null => hostNamed(config, name)?,
     };
-    let to = host.address.view();
-    Console.writeErrorLine($"RexCee goes to {to}");
-    var done = plant(to, "sh -s", unixScript(plantedSettings(false)?.view()))?;
+    let all = addressesIn(host.address.view());
+    var at: usize = 0;
+    var done = Planted { status: 255, place: String.create(), wrong: String.create() };
+    loop {
+        let one = all[at].view();
+        Console.writeErrorLine($"RexCee goes to {one}");
+        done = plant(one, "sh -s", unixScript(plantedSettings(false)?.view()))?;
+        if (done.status != 255 || at + 1 >= all.length || !passesOn(done.wrong.view())) { break; }
+        Console.writeErrorLine($"{one}: {done.wrong}");
+        at += 1;
+    }
+    let to = all[at].view();
     let said = done.wrong.view();
     if (done.status != 0 && done.status != 255 && (said.contains(
         "on Windows use install.ps1",
@@ -194,7 +206,7 @@ fn plantHost(name: StringView, address: StringView?) -> Result<i32, String> {
     if (address.isSome()) {
         wrong = keepHost(
             name,
-            String.format("{} {}", to, if (program.view() == "rexcee") "" else program.view()).view().trim(),
+            String.format("{} {}", host.address, if (program.view() == "rexcee") "" else program.view()).view().trim(),
         );
     } else if (known && host.program.view() != program.view()) {
         // One that the user wrote stays when it answers.

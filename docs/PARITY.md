@@ -2,7 +2,7 @@
 
 What Rex says that it does and RexCee does not yet, and in which order that is to come. The source is what Rex 1.0.2 tells of itself:
 the help of its commands, and the lists of actions, methods and kinds of blocks that its command line prints. Its window lists 239
-actions, of which about 90 are single settings. RexCee's has 134 commands, 4 more that take a text or a number, and 95 settings; before phase 14 it had 47 commands.
+actions, of which about 90 are single settings. RexCee's has 134 commands, 4 more that take a text or a number, and 96 settings; before phase 14 it had 47 commands.
 
 | Phase | What comes | State |
 |---|---|---|
@@ -78,7 +78,7 @@ to 29 December 2026. What it names was looked up in RexCee's sources, not tried.
 | Phase | What comes | State |
 |---|---|---|
 | 53 | **Shells and small things of the window.** A block that was opened with another shell gets that one after a restart, not the usual one; removing a computer asks first; empty space at the end of what is pasted is left out; the bar with the tabs hides while there is one; all settings back to how they came, with a copy of the file; the configuration's folder opened; a terminal's text at the bottom | done; the text is at the bottom until something went up into the past. Also: a text of more than 256 KB is pasted whole by the keys too. Not: text only in the theme's colours (CEESAFE_FINDINGS.md, 42) |
-| 54 | **Other computers.** One that wants more than a key: the window's ssh asks nothing now, so its questions and the links in them are to be shown; several addresses for one computer; its name and address changed in the settings, with what is wrong with it; one login of ssh for several connections (not on Windows) | open |
+| 54 | **Other computers.** One that wants more than a key: the window's ssh asks nothing now, so its questions and the links in them are to be shown; several addresses for one computer; its name and address changed in the settings, with what is wrong with it; one login of ssh for several connections (not on Windows) | done: the questions stand where the blocks will be, only for the computer that shows; one that does not show is tried with keys alone. Checked with OpenSSH on all three systems. Forwarded ports keep a login of their own, as they would outlive their window in a shared one. Not: passwords that are remembered (an ssh agent does that for keys), a jump host in the form (`ProxyJump` in ssh's own configuration works), and a choice among several agents that run |
 | 55 | **Files.** Files dropped on a block that is another computer's, and clicks on its paths; the keys of the browser and the viewer to choose, and what they do as methods; which program opens which kind of file; a limit for files that were dropped | open |
 | 56 | **Scripts and agents.** Events for text that was copied and links that were clicked; `run` in a shell that has read its user's setup; keys by their place on the keyboard; agents that name a session by its task | open |
 | 57 | **Systems.** Each terminal in a group of its own on Linux, so that one that takes all memory does not end the others; the quick terminal left out of a shared screen; the icon in the Dock, the menu bar or both; looking for a new version each hour or week; scrolling with a finger on Windows, which CeeUI may do already | open |

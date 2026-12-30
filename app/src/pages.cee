@@ -64,7 +64,7 @@ fn allGroups() -> [FormGroup<static>; GROUPS] => [
     group(6, "Clipboard", "clipboard-write clipboard-read ask-before-paste paste-trims"),
     group(7, "New Sessions", "session-folder recent-folders"),
     group(7, "After a Restart of the Server", "keep-sessions resume-programs"),
-    group(8, "Connecting", "connect-hosts ssh-agent-for"),
+    group(8, "Connecting", "connect-hosts share-ssh ssh-agent-for"),
 ];
 
 /// The page that a command opens.
@@ -101,6 +101,8 @@ fn hintOf(name: StringView) -> StringView<static> => match (name) {
     "tab-bar" =>
         "hover shows it while the pointer is at its edge of the window; several also when a session has more than one window.",
     "paste-trims" => "A command that is pasted with a line end waits for Return.",
+    "share-ssh" =>
+        "You log in once. It ends a minute after the last connection. Not on Windows, whose ssh cannot do it.",
     "text-at" => "bottom is for a terminal that is not full yet.",
     "tab-signs" => "What programs say of their work: working, waiting, failed or done.",
     "tab-messages" => "Also what it says when it failed.",

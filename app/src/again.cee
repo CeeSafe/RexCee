@@ -67,7 +67,7 @@ impl App {
             this.lost = String.from("The server starts anew");
             this.again.due = now + LOOK_MS;
         } else if (this.host.length > 0) {
-            this.again.lost(now, end.broke && mayPass(end.why.view()));
+            this.again.lost(now, end.broke && !end.asked && mayPass(end.why.view()));
         } else {
             this.again.due = now + LOOK_MS;
         }

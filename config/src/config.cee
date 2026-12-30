@@ -35,7 +35,7 @@ public struct Binding {
 /// Another computer with a server, which ssh reaches.
 public struct Host {
     public name: String;
-    /// As ssh takes it: `user@computer`, or a name of the user's own ssh configuration.
+    /// As ssh takes it: `user@computer`, or a name of the user's own ssh configuration. Or several, with commas between them.
     public address: String;
     /// How the command line is called there; the shell there reads it.
     public program: String;
@@ -201,6 +201,8 @@ public struct Config {
     public quickKey: String;
     public hosts: Vector<Host>;
     public connectsHosts: bool;
+    /// Whether several connections to a computer use one login of ssh.
+    public sharesLogins: bool;
     /// What programs open in a browser goes to the computer where the window is.
     public linksToWindow: bool;
     /// GitHub is asked once a day whether there is a newer version.
@@ -332,6 +334,7 @@ impl Config {
         allowsRemote: true,
         allowsPairing: true,
         connectsHosts: false,
+        sharesLogins: true,
         linksToWindow: true,
         looksForUpdates: false,
         installsUpdates: false,
@@ -571,9 +574,10 @@ impl Config {
     }
 }
 
-/// Whether ssh is to take a text as an address, and not as an option of its own or as two words.
+/// Whether ssh is to take a text as an address, and not as an option of its own or as two words. Several have commas between them.
 public fn isAddress(text: StringView) -> bool {
-    if (text.length == 0 || text.startsWith("-")) { return false; }
+    if (text.length == 0) { return false; }
+    for (one in text.split(",")) { if (one.length == 0 || one.startsWith("-")) { return false; } }
     for (b in text.bytes()) { if (b <= 0x20 || b == 0x7F) { return false; } }
     return true;
 }
@@ -944,8 +948,12 @@ public fn sample() -> String {
         # and after a space how the command line is called there, if not `rexcee`.
         # host laptop = me@laptop.local
         # host work = work ~/bin/rexcee
+        # One with several addresses is tried at each in turn:
+        # host den = me@den.local,me@den.example.com
         # The window connects to one as you choose it, or to all as it starts.
         # connect-hosts = off
+        # Whether commands and windows use one login of ssh for a computer. It stays for a minute after the last. Not on Windows.
+        # share-ssh = on
         # Which of them may use the keys of your ssh agent, by name, while the window is connected. Whoever rules such a computer can
         # then log in elsewhere as you.
         # ssh-agent-for =

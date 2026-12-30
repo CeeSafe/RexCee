@@ -136,6 +136,15 @@ fn runBlock(
     return server.call("window.create", params);
 }
 
+/// How ssh gets to a computer, for a command.
+fn routeTo(host: borrow Host) -> Route => Route {
+    address: host.address.clone(), program: host.program.clone(), lends: false, shares: Config.load().sharesLogins,
+};
+
+/// The words that have ssh use the login of other connections to an address, where the user wants that.
+fn loginWords(address: StringView) -> Vector<String> =>
+    if (Config.load().sharesLogins) sharedWords(address, false) else Vector<String>.create();
+
 /// What came of trying to reach a computer.
 struct Reached {
     status: i32;
@@ -143,8 +152,21 @@ struct Reached {
     wrong: String;
 }
 
-/// Asks the RexCee there for its version. ssh asks for nothing: there may be several at once.
+/// Asks the RexCee there for its version, at each address until it is reached. ssh asks for nothing: there may be several at once.
 fn tryHost(address: StringView, program: StringView, seconds: u64) -> Reached {
+    let all = addressesIn(address);
+    for (k in 0..all.length) {
+        var reached = tryAddress(all[k].view(), program, seconds);
+        if (reached.status == 255 && k + 1 < all.length && passesOn(reached.wrong.view())) { continue; }
+        if (all.length > 1 && reached.wrong.length > 0) {
+            reached.wrong = String.format("{}: {}", all[k], reached.wrong);
+        }
+        return reached;
+    }
+    return Reached { status: 255, said: String.create(), wrong: String.from("it has no address") };
+}
+
+fn tryAddress(address: StringView, program: StringView, seconds: u64) -> Reached {
     var words = Vector<StringView>.create();
     let within = String.format($"ConnectTimeout={seconds}");
     for (word in [
@@ -157,11 +179,14 @@ fn tryHost(address: StringView, program: StringView, seconds: u64) -> Reached {
         "ServerAliveInterval=5",
         "-o",
         "ServerAliveCountMax=2",
-        "--",
-        address,
+        // A login of its own: one that others share may be from before something went wrong.
+        "-o",
+        "ControlPath=none",
     ]) {
         words.push(word);
     }
+    words.push("--");
+    words.push(address);
     let asks = String.format($"{program} --version");
     words.push(asks.view());
     let Ok(out) = Process.capture(sshProgram(), words, Some("".bytes())) else {

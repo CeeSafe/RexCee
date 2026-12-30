@@ -61,16 +61,12 @@ impl Line {
 
     /// Connects, and has the state sent with every change. False when there is no server to be had.
     /// One of another computer is there at once, and breaks if that cannot be reached.
-    fn open(borrow mut this, waker: WindowWaker, host: borrow Host?, lends: bool) -> bool {
+    /// With `asks`, the user is there to answer what ssh asks.
+    fn open(borrow mut this, waker: WindowWaker, route: Route?, asks: bool) -> bool {
         this.close();
-        let fd = match (host) {
+        let fd = match (route) {
             Some(there) => {
-                let away = reachRemote(
-                    there.address.view(),
-                    there.program.view(),
-                    false,
-                    lends,
-                ).ok() ?? { return false; };
+                let away = reachRemote(there, if (asks) Asker.Window else Asker.Nobody).ok() ?? { return false; };
                 let ours = away.fd.twin();
                 this.away = Some(away);
                 ours
@@ -95,11 +91,24 @@ impl Line {
         this.task = Task<Frame>.create(1, null);
         this.link = null;
         // The other threads hold on to it: so ssh ends too.
-        if (this.away.take() is Some(gone)) { gone.fd.finish(); }
+        if (this.away.take() is Some(gone)) { gone.stop(); }
     }
 
     /// How the way to another computer ended.
     fn end(borrow this) -> Ended => match (borrow this.away) { Some(away) => away.end(), null => Ended.plain() };
+
+    /// What ssh asks on the way to another computer, or null.
+    fn asked(borrow this) -> SshAsk? => match (borrow this.away) { Some(away) => away.asked(), null => null };
+
+    fn answer(borrow this, id: u64, text: StringView?) {
+        if (borrow this.away is Some(away)) { away.answer(id, text); }
+    }
+
+    /// The address that ssh tries, and what it said.
+    fn onTheWay(borrow this) -> (String, String) {
+        if (borrow this.away is Some(away)) { return away.onTheWay(); }
+        return (String.create(), String.create());
+    }
 
     fn isOpen(borrow this) -> bool => this.link.isSome();
 

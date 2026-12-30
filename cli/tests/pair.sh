@@ -3,7 +3,7 @@
 #   cli/tests/pair.sh, after `ceesafec build` in cli. It needs OpenSSH's server and client.
 here=$(cd "$(dirname "$0")/.." && pwd); bin=$here/out/rexcee
 dir=$(mktemp -d /tmp/rexcee-pair.XXXXXX); port=${PORT:-24917}
-export HOME=$dir/home REXCEE_CONFIG=$dir/config SHELL=/bin/sh
+export HOME=$dir/home REXCEE_CONFIG=$dir/config REXCEE_SOCKET=$dir/near SHELL=/bin/sh
 unset REXCEE_BLOCK SSH_AUTH_SOCK
 mkdir -p "$HOME"; failed=0
 is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: wanted '$2', got '$3'"; failed=1; fi; }
@@ -19,9 +19,10 @@ StrictModes no
 UsePAM no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
-SetEnv REXCEE_SOCKET=$dir/far REXCEE_CONFIG=$dir/farconfig
+SetEnv HOME=$HOME REXCEE_SOCKET=$dir/far REXCEE_CONFIG=$dir/farconfig
 END
-: > "$dir/config"; echo 'shell = /bin/sh' > "$dir/farconfig"
+# The devices are two at one address, so each logs in by itself. Not so the last part.
+echo 'share-ssh = off' > "$dir/config"; echo 'shell = /bin/sh' > "$dir/farconfig"
 "$(command -v sshd || echo /usr/sbin/sshd)" -D -e -f "$dir/sshd" 2> "$dir/log" & daemon=$!
 trap 'REXCEE_SOCKET=$dir/far "$bin" server stop >/dev/null 2>&1; kill $daemon 2>/dev/null; rm -rf "$dir"' EXIT
 sleep 0.5
@@ -67,7 +68,10 @@ is "all but looking is refused" "" "$wrong"
 is "for each method there is" yes "$([ "${tried:-0}" -gt 25 ] && echo yes || echo "only $tried")"
 is "its session is as it was" 1 "$(full ls | grep -c there)"
 
-"$bin" pair remove full >/dev/null; full ls >/dev/null 2>&1; is "one that is removed stays out" 1 $?
+: > "$dir/config"; full ls >/dev/null; is "its login stays for a while" 1 "$(ls "$dir" | grep -c '^ssh-[0-9a-f]\{16\}$')"
+"$bin" pair remove full >/dev/null; full ls >/dev/null 2>&1; is "one that is removed stays out, with its login too" 1 $?
+for s in "$dir"/ssh-????????????????; do ssh -F none -o ControlPath="$s" -O exit x 2>/dev/null; done; echo 'share-ssh = off' > "$dir/config"
+full ls >/dev/null 2>&1; is "and without" 1 $?
 look ls >/dev/null; is "the other does not" 0 $?
 "$bin" pair remove full >/dev/null 2>&1; is "nobody is removed twice" 1 $?
 exit $failed

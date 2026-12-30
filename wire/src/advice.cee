@@ -48,8 +48,19 @@ public fn hindranceIn(why: StringView) -> Hindrance {
     return Hindrance.Unknown;
 }
 
+/// Which of a computer's addresses a complaint is about: it begins with it, or there is but one.
+fn addressMeant(why: StringView, address: StringView) -> borrow(why, address) StringView {
+    for (one in address.split(",")) {
+        if (one.length > 0 && why.startsWith(one) && why[one.length..].startsWith(":")) { return one; }
+    }
+    return address.split(",").next() ?? address;
+}
+
 /// What the user can do, in a sentence or two; "" when nothing is known. `name` is what the configuration calls the computer.
-public fn adviceOn(why: StringView, name: StringView, address: StringView) -> String => match (hindranceIn(why)) {
+public fn adviceOn(why: StringView, name: StringView, address: StringView) -> String =>
+    adviceFor(why, name, addressMeant(why, address));
+
+fn adviceFor(why: StringView, name: StringView, address: StringView) -> String => match (hindranceIn(why)) {
     Hindrance.Unknown => String.create(),
     Hindrance.Refused => String.format(
         $"It takes none of your ssh keys. In a terminal, `ssh-copy-id {address}` gives it one, for your password there.",

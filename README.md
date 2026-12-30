@@ -138,6 +138,7 @@ if a login does not find `rexcee`:
     host laptop = me@laptop.local
     host work = work ~/bin/rexcee
     host pc = me@pc "C:\Tools\rexcee.exe"
+    host den = me@den.local,me@den.example.com   # tried in turn, until one leads there
 
 The window's sidebar then has the computers, and every command takes one:
 
@@ -164,10 +165,18 @@ files there. The program runs in the background of the RexCee there. It goes on 
 then the block shows it again. Closing the block ends it; if the computer cannot be reached then, it stays, and `rexcee -H laptop ls` lists it.
 RexCee has to be there too, 1.4.0 or later. Files dropped on such a block are not sent.
 
-The system's `ssh` and `scp` do it, with your keys, your `~/.ssh/config` and your known hosts. Connect once with `ssh` before, so that the
-computer is known; the window cannot ask for a password. Sessions there go on when the connection ends. The window connects again by
-itself when the network failed, after a second at first and then every 30 at the most. It does not when the key is refused or the
-server there was stopped, since that would start it.
+The system's `ssh` and `scp` do it, with your keys, your `~/.ssh/config` and your known hosts. When ssh asks for something, a password, a code,
+a passphrase, or whether you trust a computer that it does not know, the window asks you in the place of the blocks, and shows what the
+computer says before the login, with the addresses of pages in it to click. RexCee keeps no password: what you type goes to ssh alone. Only
+the computer that shows asks; another one is tried with your keys, and has "log in" beside its name when that is not enough. On Windows and
+elsewhere this takes OpenSSH 8.4 or later.
+
+You log in once: commands and windows share a computer's connection, which ends a minute after the last of them. Until then every program of
+yours can use it without a password. `share-ssh = off` has each log in by itself. Forwarded ports always do, and Windows's ssh cannot share.
+
+Sessions there go on when the connection ends. The window connects again by itself when the network failed, after a second at first and then
+every 30 at the most. It does not when the key is refused, when you were asked and it came to nothing, or when the server there was stopped,
+since that would start it.
 
 A device can have a key that opens RexCee and nothing else. Make one there (`ssh-keygen -t ed25519 -f ~/.ssh/rexcee`, and name it with
 `IdentityFile` in its `~/.ssh/config`), bring `rexcee.pub` over, and on the computer that is to be reached:
@@ -413,7 +422,7 @@ have allowed it there with `/hooks`.
 
 ### Settings
 
-"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 95 of them, on pages: general, appearance, terminal,
+"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 96 of them, on pages: general, appearance, terminal,
 windows, quick terminal, notifications, links and clipboard, sessions, computers, keys, colours, and the file. On a Mac the menu "Settings"
 opens each page; everywhere the list of commands does ("Settings: Terminal"). The field at the top finds a setting or a command by its name, and a
 command by what it belongs to or by its keys, such as `ctrl shift d`.

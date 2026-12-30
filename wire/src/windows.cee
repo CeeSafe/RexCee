@@ -1210,6 +1210,31 @@ fn windowsProcesses(names: borrow mut Vector<String>) -> Vector<Kin> {
     return out;
 }
 
+/// Safety: the handle is closed once, and is of a process that may be ended (PROCESS_TERMINATE is 1). The types are those of the
+/// functions.
+fn windowsEndStarter(name: StringView) {
+    if (!onWindows()) { return; }
+    let (own, open) = (kernel("GetCurrentProcessId"), kernel("OpenProcess"));
+    if (own == 0 || open == 0) { return; }
+    let ask = unsafe { own as extern "C" fn() -> u32 };
+    let number = unsafe { ask() };
+    var names = Vector<String>.create();
+    let all = windowsProcesses(mut names);
+    var starter: u32 = 0;
+    for (one in all[..]) { if (one.process == number) { starter = one.parent; } }
+    for (i in 0..all.length) {
+        if (starter == 0 || all[i].process != starter || !names[i].view().equalsIgnoreAsciiCase(name)) { continue; }
+        unsafe {
+            let take = open as extern "C" fn(u32, i32, u32) -> usize;
+            let handle = take(1, 0, starter);
+            if (handle != 0) {
+                if (cfg("target.windows")) { TerminateProcess(handle as *mut void, 255); }
+                closeHandle(handle);
+            }
+        }
+    }
+}
+
 /// All that listens. TCP_TABLE_OWNER_PID_LISTENER is 3. A table begins with its count; a row of IPv4 (2) has six words: state,
 /// address, port, two of the other side, and the process; one of IPv6 (23) fourteen: the address in four, the zone, the port, six of
 /// the other side, state and process.

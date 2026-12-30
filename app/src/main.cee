@@ -6,6 +6,8 @@ import rex_wire;
 
 fn main() -> i32 {
     ignoreBrokenPipes();
+    // ssh has something to ask, and this program's window started it.
+    if (isAskHelper()) { return runAskHelper(); }
     // The app is its own server too: another process of the same program.
     if (Process.argument(1) == Some("--server")) {
         if (Config.load().installsUpdates) { becomeUpdate(); }

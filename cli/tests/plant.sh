@@ -67,7 +67,7 @@ REXCEE_DOWNLOAD_BASE="file://x';id;'" "$bin" hosts install there >/dev/null 2>&1
 
 out=$(AT=1 "$bin" hosts check there); has "a computer without ssh" "no ssh server runs there" "$out"
 out=$(KNOWN=/dev/null "$bin" hosts check there); has "a stranger" "does not know this computer yet" "$out"
-: > "$dir/authorized"; out=$("$bin" hosts check there); has "a key that is not taken" "ssh-copy-id $me" "$out"
+echo 'share-ssh = off' >> "$dir/config"; : > "$dir/authorized"; out=$("$bin" hosts check there); has "a key that is not taken" "ssh-copy-id $me" "$out"
 has "the advice is in JSON too" '"advice":"It takes none' "$("$bin" hosts check there --json)"
 out=$("$bin" hosts install there 2>&1); has "an install that cannot begin says the same" "ssh-copy-id $me" "$out"
 "$bin" hosts add nowhere me@no-such-computer.invalid

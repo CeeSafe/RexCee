@@ -65,11 +65,13 @@ fn isDeviceName(name: StringView) -> bool {
     return true;
 }
 
-/// The line for a key. Null when the program's place cannot be written safely in it.
-fn pairLine(program: StringView, key: borrow PublicKey, name: StringView, watches: bool) -> String? {
+/// The line for a key. Null when the program's place cannot be written safely in it. With `checked`, `rexcee pipe` looks each time
+/// whether the device is still paired: a login that was made before may open more connections, for which ssh reads no keys.
+fn pairLine(program: StringView, key: borrow PublicKey, name: StringView, watches: bool, checked: bool) -> String? {
     for (b in program.bytes()) { if (b < 0x20 || b == '"' || b == '\'' || b == '%' || b == 0x7F) { return null; } }
     let quote: StringView = if (onWindows()) "\\\"" else "'";
-    let limit: StringView = if (watches) " --watch" else "";
+    var limit = if (checked) String.format($" --paired {name}") else String.create();
+    if (watches) { limit.append(" --watch"); }
     let (kind, body) = (key.kind.view(), key.body.view());
     return Some(String.format($"{OURS}{quote}{program}{quote} pipe{limit}\" {kind} {body}{MARK}{name}"));
 }
@@ -217,7 +219,7 @@ fn addDevice(name: StringView, given: StringView, watches: bool, agreed: bool) -
     }
     let key = givenKey(given)?;
     let program = lastingProgram() ?? { return Err(String.from("this program's place is not known")); };
-    let line = pairLine(program.view(), key, name, watches) ?? {
+    let line = pairLine(program.view(), key, name, watches, !isAdministrator()) ?? {
         return Err(String.format($"ssh cannot be told of a program in this place: {program}"));
     };
     if (isAdministrator()) {
@@ -260,12 +262,20 @@ fn addDevice(name: StringView, given: StringView, watches: bool, agreed: bool) -
     return Ok(0);
 }
 
+/// Whether a device is still in the file.
+fn isPaired(name: StringView) -> bool {
+    let folder = sshFolder().ok() ?? { return false; };
+    let text = readKeys(String.format($"{folder}/authorized_keys").view()).ok() ?? { return false; };
+    for (line in text.view().split("\n")) { if (deviceOf(line) == Some(name)) { return true; } }
+    return false;
+}
+
 fn listDevices() -> Result<i32, String> {
     let folder = sshFolder()?;
     let text = readKeys(String.format($"{folder}/authorized_keys").view())?;
     for (line in text.view().split("\n")) {
         let name = deviceOf(line) ?? { continue; };
-        let rights: StringView = if (line.contains(" pipe --watch\" ")) "watches" else "all";
+        let rights: StringView = if (line.contains(" --watch\" ")) "watches" else "all";
         var print = String.from("?");
         for (kind in KEY_KINDS) {
             let parts = line.splitOnce(String.format($"\" {kind} ").view()) ?? { continue; };

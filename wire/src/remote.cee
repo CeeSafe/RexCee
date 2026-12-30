@@ -10,11 +10,48 @@ const MOST_SAID: usize = 4096;
 /// Whether this program has the console that nobody sees.
 static HIDDEN: AtomicBool = AtomicBool.constant(false);
 
+/// The way to another computer.
+public struct Route {
+    /// As ssh takes it, or several with commas between them, which are tried in turn.
+    public address: String;
+    /// The command line there.
+    public program: String;
+    /// Whether programs there may use the keys of the user's ssh agent here.
+    public lends: bool;
+    /// Whether other connections to the same address use this one's login, and this one theirs.
+    public shares: bool;
+}
+
+/// Who answers when ssh asks for something.
+@derive(Equal)
+public enum Asker {
+    Nobody,
+    /// The user in this program's terminal, where ssh complains too.
+    Terminal,
+    /// The user in a window, through `Remote.asked`.
+    Window,
+}
+
 /// A connection to a server that is somewhere else.
 public struct Remote {
     /// To be used as `connectTo`'s. It is there at once, and ends when the other computer cannot be reached.
     public fd: Fd;
-    trouble: Arc<Mutex<Ended>>;
+    course: Arc<Mutex<Course>>;
+    board: Arc<Mutex<Board>>;
+}
+
+/// How far a connection is.
+struct Course {
+    end: Ended;
+    /// Which address is tried, or was reached.
+    address: String;
+    /// What ssh said on the way there.
+    said: Vector<u8>;
+    /// The server there answered.
+    greeted: bool;
+    /// Nobody wants it any longer.
+    stopped: bool;
+    child: ChildProcess?;
 }
 
 /// How a connection ended.
@@ -23,6 +60,8 @@ public struct Ended {
     public why: String;
     /// Whether ssh failed, and not what it ran.
     public broke: bool;
+    /// Whether the user was asked something, and it still came to nothing.
+    public asked: bool;
     /// Whether ssh is gone.
     over: bool;
 }
@@ -32,9 +71,10 @@ const SAY_MS: u64 = 600;
 
 impl Ended {
     /// One of which nothing is known.
-    public fn plain() -> Ended => Ended { why: String.create(), broke: false, over: false };
+    public fn plain() -> Ended => Ended { why: String.create(), broke: false, asked: false, over: false };
 
-    fn copy(borrow this) -> Ended => Ended { why: this.why.clone(), broke: this.broke, over: this.over };
+    fn copy(borrow this) -> Ended =>
+        Ended { why: this.why.clone(), broke: this.broke, asked: this.asked, over: this.over };
 }
 
 impl Remote {
@@ -45,15 +85,71 @@ impl Remote {
         let until = Timer.now() + SAY_MS;
         loop {
             {
-                var held = this.trouble.get().lock();
-                if (held.data().over) { return held.data().copy(); }
+                var held = this.course.get().lock();
+                if (held.data().end.over) { return held.data().end.copy(); }
             }
             if (Timer.now() >= until) { break; }
             Thread.sleep(10);
         }
-        return Ended { why: String.from("the connection broke"), broke: true, over: false };
+        return Ended { why: String.from("the connection broke"), broke: true, asked: false, over: false };
+    }
+
+    /// Ends it, also an ssh that waits for an answer.
+    public fn stop(borrow this) {
+        this.fd.finish();
+        {
+            var held = this.board.get().lock();
+            held.data().closed = true;
+            held.data().now = null;
+        }
+        var held = this.course.get().lock();
+        held.data().stopped = true;
+        // One that is through ends by itself, as its input did.
+        if (held.data().greeted) { return; }
+        if (borrow mut held.data().child is Some(child)) { let _ = child.terminate(); }
+    }
+
+    /// What ssh asks now, or null.
+    public fn asked(borrow this) -> SshAsk? {
+        var held = this.board.get().lock();
+        return match (borrow held.data().now) {
+            Some(one) => Some(SshAsk { id: one.id, kind: one.kind, text: one.text.clone() }),
+            null => null,
+        };
+    }
+
+    /// Answers the question of that number: with a text, or null to refuse. After a refused password ssh would try an empty one,
+    /// so whoever asked for the connection is to `stop` it then.
+    public fn answer(borrow this, id: u64, text: StringView?) {
+        var held = this.board.get().lock();
+        let isIt = match (borrow held.data().now) { Some(one) => one.id == id, null => false };
+        if (!isIt) { return; }
+        held.data().now = null;
+        held.data().answer = match (text) { Some(said) => String.format($"+{said}"), null => String.from("-") };
+    }
+
+    /// The address that is tried, and what ssh said meanwhile. Both "" once it is through.
+    public fn onTheWay(borrow this) -> (String, String) {
+        var held = this.course.get().lock();
+        if (held.data().greeted) { return (String.create(), String.create()); }
+        let said = borrow held.data().said;
+        let text = plainText(StringView.fromUtf8(said[..]) ?? "");
+        return (held.data().address.clone(), text);
     }
 }
+
+/// The addresses of one computer, in the order in which they are tried.
+public fn addressesIn(address: StringView) -> Vector<String> {
+    var out = Vector<String>.create();
+    for (one in address.split(",")) { if (one.length > 0) { out.push(String.from(one)); } }
+    return out;
+}
+
+/// Whether to go on to a computer's next address, by what ssh said of this one: it leads nowhere now, or to another computer.
+public fn passesOn(why: StringView) -> bool => match (hindranceIn(why)) {
+    Hindrance.NoSuchName | Hindrance.Silent | Hindrance.NoServer | Hindrance.Stranger => true,
+    _ => false,
+};
 
 /// How long ssh has to end once it has said its last.
 const END_MS: u64 = 3000;
@@ -188,12 +284,33 @@ public fn lastLine(said: Slice<u8>) -> String {
     return last;
 }
 
-/// ssh's arguments to reach `program pipe` at an address. One without a user before it must not ask for a password.
-/// With `lends`, programs there may use the keys of the user's ssh agent here for as long as the connection holds.
-public fn sshWords(address: StringView, program: StringView, asks: bool, lends: bool) -> Vector<String> {
+/// The folder that a path is in, with its last `/`.
+fn folderOfPath(path: StringView) -> StringView =>
+    match (path.lastIndexOf("/")) { Some(n) => path[..n + 1], null => "" };
+
+/// What has several connections to an address use one login: the first one stays for a minute after the last. Nothing on Windows, whose
+/// ssh cannot do it, and where the path would be too long for a socket.
+public fn sharedWords(address: StringView, lends: bool) -> Vector<String> {
+    var out = Vector<String>.create();
+    if (onWindows()) { return out; }
+    let server = socketPath() ?? { return out; };
+    let folder = folderOfPath(server.view());
+    // ssh reads some of these in a path, and writes 17 letters more behind it.
+    for (sign in ["%", "$", "\"", "\\"]) { if (folder.contains(sign)) { return out; } }
+    if (!folder.startsWith("/") || folder.length + 20 + 17 > 100) { return out; }
+    // Not one login for both: that of one computer lends the agent's keys.
+    var hash: u64 = if (lends) 0xCBF29CE484222325 else 0x9AE16A3B2F90404F;
+    for (b in address.bytes()) { hash = (hash ^ b as u64).wrappingMul(0x100000001B3); }
+    for (one in ["-o", "ControlMaster=auto", "-o", "ControlPersist=60", "-o"]) { out.push(String.from(one)); }
+    out.push(String.format($"ControlPath=\"{folder}ssh-{hash:016x}\""));
+    return out;
+}
+
+/// ssh's arguments to reach `program pipe` at an address. With nobody to answer it must not ask.
+fn sshWords(address: StringView, route: borrow Route, asks: Asker) -> Vector<String> {
     var out = Vector<String>.create();
     // The window makes a connection again, so it is to know soon that one is gone. A command cannot, and waits longer.
-    let alive: StringView = if (asks) "ServerAliveInterval=15" else "ServerAliveInterval=5";
+    let alive: StringView = if (asks == Asker.Terminal) "ServerAliveInterval=15" else "ServerAliveInterval=5";
     for (one in [
         "-T",
         "-o",
@@ -203,45 +320,108 @@ public fn sshWords(address: StringView, program: StringView, asks: bool, lends: 
         "-o",
         "ServerAliveCountMax=3",
     ]) { out.push(String.from(one)); }
-    if (!asks) {
+    if (asks == Asker.Nobody) {
         out.push(String.from("-o"));
         out.push(String.from("BatchMode=yes"));
     }
-    if (lends) { out.push(String.from("-A")); }
+    if (route.lends) { out.push(String.from("-A")); }
+    if (route.shares) { for (one in sharedWords(address, route.lends)[..]) { out.push(one.clone()); } }
     // What follows is no option, whatever it begins with.
     out.push(String.from("--"));
     out.push(String.from(address));
-    out.push(if (lends) String.format($"{program} pipe --agent") else String.format($"{program} pipe"));
+    let program = route.program.view();
+    out.push(if (route.lends) String.format($"{program} pipe --agent") else String.format($"{program} pipe"));
     return out;
 }
 
-/// Reaches the server at an address, where `program` is the command line. With `asks`, ssh may ask for a password in the
-/// terminal of this program, and complains there too.
-public fn reachRemote(address: StringView, program: StringView, asks: bool, lends: bool) -> Result<Remote, String> {
+/// Reaches the server that a way leads to.
+public fn reachRemote(route: Route, asks: Asker) -> Result<Remote, String> {
     let (ours, theirs) = pairOf() ?? { return Err(String.from("no connection can be made")); };
-    let words = sshWords(address, program, asks, lends);
-    var views = Vector<StringView>.create();
-    for (i in 0..words.length) { views.push(words[i].view()); }
-    let errors = if (asks) ChildStream.Inherit else ChildStream.Piped;
-    let options = ChildOptions.streams(ChildStream.Piped, ChildStream.Piped, errors);
     if (onWindows()) {
         windowsKeepStreams();
-        if (!asks && !HIDDEN.swap(true)) { windowsHideConsoles(); }
+        if (asks != Asker.Terminal && !HIDDEN.swap(true)) { windowsHideConsoles(); }
+    }
+    let course = Arc<Mutex<Course>>.create(Mutex<Course>.create(Course {
+        end: Ended.plain(), address: String.create(), said: Vector<u8>.create(), greeted: false, stopped: false, child: null,
+    }));
+    let board = Arc<Mutex<Board>>.create(Mutex<Board>.create(Board.create()));
+    let place = if (asks == Asker.Window) hearAsks(board.clone()) else null;
+    let who = if (asks == Asker.Window && place.isNull()) Asker.Nobody else asks;
+    let (told, questions) = (course.clone(), board.clone());
+    let goes = Thread.service("ssh", move () => {
+        goThere(route, who, place, theirs, told, questions);
+        theirs.finish();
+        var held = questions.get().lock();
+        held.data().closed = true;
+        held.data().now = null;
+    });
+    if (goes.isErr()) { return Err(String.from("not enough threads")); }
+    return Ok(Remote { fd: ours, course: course, board: board });
+}
+
+/// Tries the addresses of a way, and carries what comes and goes at the first that leads there, until that ends.
+fn goThere(
+    route: borrow Route, asks: Asker, place: borrow AskPlace?, theirs: borrow Fd, course: borrow Arc<Mutex<Course>>,
+    board: borrow Arc<Mutex<Board>>,
+) {
+    let all = addressesIn(route.address.view());
+    for (k in 0..all.length) {
+        let address = all[k].view();
+        {
+            var held = course.get().lock();
+            if (held.data().stopped) { return; }
+            held.data().address = String.from(address);
+            held.data().said.clear();
+        }
+        var end = goTo(address, route, asks, place, theirs, course, all.length > 1);
+        var held = course.get().lock();
+        if (!held.data().greeted) {
+            var questions = board.get().lock();
+            end.asked = questions.data().count > 0;
+            if (k + 1 < all.length && !end.asked && end.broke && passesOn(end.why.view())) { continue; }
+            if (all.length > 1 && end.why.length > 0) { end.why = String.format("{}: {}", address, end.why); }
+        }
+        end.over = true;
+        held.data().end = end;
+        return;
+    }
+}
+
+/// One address. How it ended.
+fn goTo(
+    address: StringView, route: borrow Route, asks: Asker, place: borrow AskPlace?, theirs: borrow Fd,
+    course: borrow Arc<Mutex<Course>>, isOneOfSeveral: bool,
+) -> Ended {
+    let words = sshWords(address, route, asks);
+    var views = Vector<StringView>.create();
+    for (i in 0..words.length) { views.push(words[i].view()); }
+    // In a terminal ssh complains there itself. With more addresses to try, what it says is read on its way there.
+    let shows = asks == Asker.Terminal;
+    let errors = if (shows && !isOneOfSeveral) ChildStream.Inherit else ChildStream.Piped;
+    var options = ChildOptions.streams(ChildStream.Piped, ChildStream.Piped, errors);
+    if (place is Some(at)) {
+        let own = Process.executable().ok() ?? String.create();
+        for (pair in [
+            ["SSH_ASKPASS", own.view()], ["SSH_ASKPASS_REQUIRE", "force"], [ASK_AT, at.path.view()],
+            [ASK_PROOF, at.proof.view()],
+        ]) { let _ = options.setEnvironment(pair[0], pair[1]); }
+        // Older ones look whether there is a screen.
+        if (!onWindows() && Environment.variable("DISPLAY").isNull()) {
+            let _ = options.setEnvironment("DISPLAY", ":0");
+        }
     }
     let Ok(var child) = Process.spawn(sshProgram(), views, options) else {
-        return Err(String.from("ssh cannot be started"));
+        return Ended { why: String.from("ssh cannot be started"), broke: false, asked: false, over: true };
     };
     var input = child.takeInput();
     var output = child.takeOutput();
     var said = child.takeErrors();
-    let trouble = Arc<Mutex<Ended>>.create(Mutex<Ended>.create(Ended.plain()));
-
-    let going = theirs.twin();
-    let sends = Thread.service("ssh-in", move () => {
-        if (input.take() is Some(var to)) { carryOut(going, mut to); }
-    });
-    let heard = Arc<Mutex<Vector<u8>>>.create(Mutex<Vector<u8>>.create(Vector<u8>.create()));
-    let kept = heard.clone();
+    {
+        var held = course.get().lock();
+        if (held.data().stopped) { let _ = child.terminate(); }
+        held.data().child = Some(child);
+    }
+    let kept = course.clone();
     // Read to its end, or ssh would stop at a full pipe.
     let listens = Thread.service("ssh-errors", move () => {
         var from = said.take() ?? { return; };
@@ -249,43 +429,48 @@ public fn reachRemote(address: StringView, program: StringView, asks: bool, lend
         loop {
             let n = from.read(mut buffer[..]).ok() ?? { return; };
             if (n == 0) { return; }
+            if (shows) { Console.writeError(StringView.fromUtf8(buffer[..n]) ?? ""); }
             var all = kept.get().lock();
-            if (all.data().length < MOST_SAID) { all.data().extend(buffer[..n]); }
+            if (all.data().said.length < MOST_SAID) { all.data().said.extend(buffer[..n]); }
         }
     });
-    let told = trouble.clone();
-    var held: ChildProcess? = Some(child);
-    let brings = Thread.service("ssh-out", move () => {
-        var from = output.take() ?? { return; };
-        let greeted = passGreeting(mut from, theirs);
-        if (greeted) { carryIn(mut from, theirs); }
-        if (held.take() is Some(var process)) {
-            // One that failed ends by itself, and how it does tells whether to try again. What greets with other words may go on.
-            if (!greeted && !endsWithin(mut process, END_MS)) { let _ = process.terminate(); }
-            let status = match (process.wait()) { Ok(ChildExit.Status(n)) => n, _ => 1 };
-            if (greeted && status != 255) {
-                var end = told.get().lock();
-                end.data().over = true;
-            } else {
-                // The errors are read by another thread, which may not have come to them yet.
-                var last = String.create();
-                for (_ in 0..30) {
-                    Thread.sleep(10);
-                    var complaints = heard.get().lock();
-                    last = lastLine(complaints.data()[..]);
-                    if (last.length > 0) { break; }
-                }
-                var why = told.get().lock();
-                why.data().why = String.from(if (last.length > 0) last.view()
-                    else if (greeted) "the connection broke" else "there is no `rexcee pipe` on the other side");
-                why.data().broke = status == 255;
-                why.data().over = true;
-            }
+    var from = output.take() ?? { return Ended.plain(); };
+    let greeted = listens.isOk() && passGreeting(mut from, theirs);
+    if (greeted) {
+        {
+            var held = course.get().lock();
+            held.data().greeted = true;
         }
-        theirs.finish();
-    });
-    if (sends.isErr() || brings.isErr() || listens.isErr()) { return Err(String.from("not enough threads")); }
-    return Ok(Remote { fd: ours, trouble: trouble });
+        // What the window sent meanwhile waits there. It is not for an ssh that comes to nothing.
+        let going = theirs.twin();
+        let sends = Thread.service("ssh-in", move () => {
+            if (input.take() is Some(var to)) { carryOut(going, mut to); }
+        });
+        if (sends.isOk()) { carryIn(mut from, theirs); }
+    }
+    var gone: ChildProcess? = null;
+    {
+        var held = course.get().lock();
+        gone = held.data().child.take();
+    }
+    var process = gone ?? { return Ended.plain(); };
+    // One that failed ends by itself, and how it does tells whether to try again. What greets with other words may go on.
+    if (!greeted && !endsWithin(mut process, END_MS)) { let _ = process.terminate(); }
+    let status = match (process.wait()) { Ok(ChildExit.Status(n)) => n, _ => 1 };
+    if (greeted && status != 255) { return Ended.plain(); }
+    // The errors are read by another thread, which may not have come to them yet.
+    var last = String.create();
+    for (_ in 0..30) {
+        Thread.sleep(10);
+        var held = course.get().lock();
+        let all = borrow held.data().said;
+        last = lastLine(all[..]);
+        if (last.length > 0) { break; }
+    }
+    if (last.length == 0) {
+        last = String.from(if (greeted) "the connection broke" else "there is no `rexcee pipe` on the other side");
+    }
+    return Ended { why: last, broke: status == 255, asked: false, over: true };
 }
 
 /// The other side of it: carries this program's input to the server and what that sends to the output, until either ends.

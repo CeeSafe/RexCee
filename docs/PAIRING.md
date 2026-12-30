@@ -85,7 +85,7 @@ Not looked at: how the terminal takes damaged or hostile output. It is memory-sa
 `rexcee pair add NAME KEY` on the computer to be reached takes the public key of the other device, shows its fingerprint, and once the user agrees
 adds one line to `~/.ssh/authorized_keys`:
 
-    restrict,command="/path/to/rexcee pipe" ssh-ed25519 AAAA… rexcee:laptop
+    restrict,command="/path/to/rexcee pipe --paired laptop" ssh-ed25519 AAAA… rexcee:laptop
 
 - `restrict` takes away forwarding of ports, agents and X11, and a terminal of ssh's own. `command` lets the key do nothing but RexCee.
 - That is order, not a wall: who may type into a block has a shell. A wall is `--watch`: the line then runs `rexcee pipe --watch`, which has
@@ -97,7 +97,9 @@ adds one line to `~/.ssh/authorized_keys`:
   `rexcee:NAME`. The file is written anew beside the old one and put in its place, so that a failure does not lock the user out. One that
   is a link is left alone.
 - A key that is in the file already is refused: ssh takes the first line that fits, which could be one that opens everything.
-- Removing a device does not end the connection that it has.
+- Removing a device does not end the connection that it has. A login of ssh can carry further ones for which ssh reads no keys, so the line
+  runs `rexcee pipe --paired NAME`, which looks each time whether the device is still in the file. Lines from before this, and those that
+  an administrator of Windows puts in by hand, lack it: for such a device remove it, and end its connection.
 - `cp` and `forward` need a usual key; with this one they are refused.
 - The computer must run sshd. RexCee says so, and never turns it on itself.
 - On Windows the keys of administrators are in a file for the whole computer (`administrators_authorized_keys`). `rexcee pair` leaves

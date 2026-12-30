@@ -22,7 +22,10 @@ impl App {
     fn showOther(borrow mut this, name: StringView) {
         if (this.parkedAt(name) is Some(p)) {
             this.unpark(p);
-            if (!this.line.isOpen() && this.again.due == 0 && this.lost.length == 0) { this.connect(); }
+            // It was tried with keys alone; now somebody is there to answer.
+            if (!this.line.isOpen() && this.again.due == 0 && (this.lost.length == 0 || mayAsk(this.lost.view()))) {
+                this.connect();
+            }
             return;
         }
         this.host = String.from(name);
@@ -205,6 +208,9 @@ impl App {
             ui.open(Style.box().w(Size.fixed(6.0)).h(Size.fixed(6.0)).rounded(Radius.Full).bg(color));
             ui.close();
             ui.label(title, look(13.0, if (shown) c.ink else c.quiet));
+            if (parked is Some(p)) {
+                if (mayAsk(this.parked[p].lost.view())) { ui.label("log in", look(11.0, c.accent)); }
+            }
             if (shown && this.onlyWatches) { ui.label("view only", look(11.0, c.quiet)); }
             // What waits there, while another shows.
             if (parked is Some(p)) {
@@ -237,12 +243,11 @@ impl App {
     }
 
     /// In place of the blocks, while another computer is not reached.
-    fn drawAway(borrow mut this, ui: borrow mut Ui) {
+    fn drawAway(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         let c = this.colors;
         let host = this.host.clone();
         if (this.lost.length == 0) {
-            let verb: StringView = if (this.again.returns) "Reconnecting" else "Connecting";
-            ui.label(String.format($"{verb} to {host} …").view(), look(15.0, c.quiet));
+            this.drawWayThere(mut ui, metrics);
             return;
         }
         ui.label(String.format($"{host} cannot be reached").view(), look(15.0, c.ink));

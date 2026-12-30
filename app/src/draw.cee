@@ -394,18 +394,18 @@ impl App {
         if (box.isNull()) {
             ui.requestFrame();
         } else if (at.isNull()) {
-            this.drawEmpty(mut ui);
+            this.drawEmpty(mut ui, metrics);
         } else {
             this.drawWindow(mut ui, metrics, box!, at!);
         }
         ui.close();
     }
 
-    fn drawEmpty(borrow mut this, ui: borrow mut Ui) {
+    fn drawEmpty(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         let c = this.colors;
         ui.open(Style.column().w(Size.grow()).h(Size.grow()).center().gap(12.0));
         if (this.host.length > 0 && !this.known) {
-            this.drawAway(mut ui);
+            this.drawAway(mut ui, metrics);
         } else if (!this.line.isOpen()) {
             ui.label("The server is not running", look(15.0, c.ink));
             if (plainButton(mut ui, this.colors, "empty-connect", "Start It")) { this.connectNow(); }

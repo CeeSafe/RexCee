@@ -56,7 +56,9 @@ fn withoutAGreetingThereIsNoServer() -> Result<void, TestFailure> {
 
 @test
 fn anAddressIsNoOption() -> Result<void, TestFailure> {
-    let words = sshWords("-oProxyCommand=x", "rexcee", false, false);
+    let words = sshWords("-oProxyCommand=x", Route {
+        address: String.create(), program: String.from("rexcee"), lends: false, shares: false,
+    }, Asker.Nobody);
     let n = words.length;
     Check.equalText("--", words[n - 3].view())?;
     Check.equalText("rexcee pipe", words[n - 1].view())?;
@@ -119,4 +121,30 @@ fn filesThatMayRunAreKnown() -> Result<void, TestFailure> {
     for (one in ["/a/run.sh", "C:\\x\\Setup.EXE", "/a/script", "/a.b/tool", "/a/x.app"]) { Check.isTrue(mayRun(one), one)?; }
     for (one in ["/a/notes.txt", "/a.sh/picture.png", "main.cee"]) { Check.isTrue(!mayRun(one), one)?; }
     return Ok();
+}
+
+@test
+fn whatSshAsksIsKnown() -> Result<void, TestFailure> {
+    Check.isTrue(askKindOf("me@den's password: ", "") == AskKind.Secret, "a password")?;
+    Check.isTrue(askKindOf("Are you sure (yes/no/[fingerprint])? ", "") == AskKind.Trust, "a new computer")?;
+    Check.isTrue(askKindOf("Allow use of key?", "confirm") == AskKind.Confirm, "a yes")?;
+    Check.isTrue(askKindOf("Confirm user presence", "none") == AskKind.Notice, "a touch")?;
+    return Check.equalText("ab\nc", plainText("a\u{1B}\u{202E}b\r\nc\u{200B}").view());
+}
+
+@test
+fn pagesAreFoundInWhatSshSays() -> Result<void, TestFailure> {
+    let all = pagesIn("# visit:\thttps://a.example/x\n(see <https://b.example>). https://b.example file:///etc javascript:x");
+    Check.isTrue(all.length >= 1, "some")?;
+    return Check.equalText("https://b.example", all[all.length - 1].view());
+}
+
+@test
+fn aComputersAddressesAreTriedInTurn() -> Result<void, TestFailure> {
+    Check.isTrue(addressesIn("me@a,me@b").length == 2 && addressesIn("me@a").length == 1, "how many")?;
+    Check.isTrue(passesOn("ssh: connect to host a port 22: Connection refused"), "nobody there")?;
+    Check.isTrue(passesOn("Host key verification failed."), "another computer")?;
+    Check.isTrue(!passesOn("me@a: Permission denied (publickey).") && !passesOn("rexcee: not found"), "it is there")?;
+    let advice = adviceOn("me@b: Permission denied (publickey).", "den", "me@a,me@b");
+    return Check.isTrue(advice.view().contains("ssh-copy-id me@b`"), advice.view());
 }

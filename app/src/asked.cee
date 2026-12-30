@@ -1,0 +1,168 @@
+// What ssh asks on the way to the computer that shows: a password, a code, whether that computer is to be trusted. It stands where the
+// blocks will be, and only there: a computer that does not show is reached with keys alone, and asks once the user turns to it.
+
+import ceeui;
+import rex_model;
+import rex_wire;
+
+const MOST_REPLY: usize = 512;
+/// How often is looked whether ssh asks something, in seconds.
+const ASK_LOOK: f64 = 0.15;
+
+/// What the user writes for it.
+struct Reply {
+    /// The question that it is for, and the computer's name: another begins empty.
+    id: u64;
+    host: String;
+    text: [u8; MOST_REPLY];
+    length: usize;
+    edit: TextEdit;
+    /// Whether its letters show.
+    shows: bool;
+    /// It waits for the keys.
+    wantsKeys: bool;
+}
+
+impl Reply {
+    fn none() -> Reply => Reply {
+        id: 0, host: String.create(), text: [0u8; MOST_REPLY], length: 0, edit: TextEdit.at(0), shows: false,
+        wantsKeys: false,
+    };
+
+    /// Nothing of it stays in memory.
+    fn wipe(borrow mut this) {
+        for (i in 0..MOST_REPLY) { this.text[i] = 0; }
+        this.length = 0;
+        this.edit = TextEdit.at(0);
+        this.shows = false;
+    }
+}
+
+/// Whether a computer that was not reached may be, once the user answers.
+fn mayAsk(lost: StringView) -> bool => match (hindranceIn(lost)) {
+    Hindrance.Refused | Hindrance.Stranger => true,
+    _ => false,
+};
+
+/// The last lines of a text, as many as there is room for.
+fn lastLines(text: StringView, most: usize) -> StringView {
+    let whole = text.trim();
+    var from = whole.length;
+    for (_ in 0..most) {
+        from = whole[..from].lastIndexOf("\n") ?? { return whole; };
+    }
+    return whole[from + 1..];
+}
+
+impl App {
+    /// While the computer that shows is not reached yet: what ssh says and asks.
+    fn drawWayThere(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
+        ui.requestFrameAfter(ASK_LOOK);
+        let c = this.colors;
+        let host = this.host.clone();
+        let (address, said) = this.line.onTheWay();
+        let verb: StringView = if (this.again.returns) "Reconnecting" else "Connecting";
+        ui.label(String.format($"{verb} to {host} …").view(), look(15.0, c.quiet));
+        if (address.length > 0 && address.view() != host.view()) { ui.label(address.view(), look(12.0, c.quiet)); }
+        let asked = this.line.asked();
+        var all = said.clone();
+        all.append("\n");
+        if (borrow asked is Some(one)) { all.append(one.text.view()); }
+        // What a server says before anybody logged in is anybody's word: it is shown as text, and a page opens only by a click on it.
+        if (said.view().trim().length > 0) { wideText(mut ui, lastLines(said.view(), 8), c.quiet, 9); }
+        for (page in pagesIn(all.view())[..]) {
+            let id = String.format($"way-{page}");
+            if (plainButton(mut ui, c, id.view(), page.view())) {
+                if (!openOutside(page.view())) { this.say("It cannot be opened"); }
+            }
+        }
+        if (borrow asked is Some(one)) { this.drawAsked(mut ui, metrics, one); }
+        if (plainButton(mut ui, c, "way-stop", "Cancel")) { this.giveUp(mut ui); }
+    }
+
+    /// The user does not want to go on.
+    fn giveUp(borrow mut this, ui: borrow mut Ui) {
+        this.reply.wipe();
+        this.line.close();
+        this.again.due = 0;
+        this.again.returns = false;
+        this.lost = String.from("You ended it");
+        ui.requestFrame();
+    }
+
+    fn drawAsked(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster, one: borrow SshAsk) {
+        let c = this.colors;
+        if (this.reply.id != one.id || this.reply.host.view() != this.host.view()) {
+            this.reply.wipe();
+            this.reply.id = one.id;
+            this.reply.host = this.host.clone();
+            this.reply.wantsKeys = true;
+            // Told where the user is, if that is elsewhere.
+            if (!this.hasKeys(ui)) {
+                this.news.push(News {
+                    host: this.host.clone(), block: 0, title: titleFrom(this.host.view(), "ssh asks for something"),
+                    text: String.from(lastLines(one.text.view(), 1)), doing: Doing.Nothing,
+                });
+            }
+        }
+        wideText(mut ui, one.text.view().trim(), c.ink, 10);
+        if (one.kind == AskKind.Notice) { return; }
+        if (one.kind == AskKind.Trust || one.kind == AskKind.Confirm) {
+            let trusts = one.kind == AskKind.Trust;
+            if (trusts) {
+                wideText(
+                    mut ui,
+                    "Compare the fingerprint with one that you have from that computer. ssh remembers it, and says so when it is another.",
+                    c.quiet,
+                    3,
+                );
+            }
+            // By a click alone: a key that was meant for something else trusts nobody.
+            ui.open(Style.row().gap(8.0));
+            if (plainButton(mut ui, c, "asked-yes", if (trusts) "Trust This Computer" else "Allow")) {
+                this.line.answer(one.id, Some("yes"));
+            }
+            if (plainButton(mut ui, c, "asked-no", if (trusts) "Do Not Trust It" else "Refuse")) {
+                this.line.answer(one.id, if (trusts) Some("no") else null);
+            }
+            ui.close();
+            return;
+        }
+        let h = hashId("asked-text");
+        let calm = this.asking == Asking.Nothing && Timer.now() >= this.typedAt + CALM_MS;
+        if (this.reply.wantsKeys && calm) {
+            this.reply.wantsKeys = false;
+            ui.setFocus(h);
+        }
+        let entered = ui.hasFocus(h) && ui.keyPressed(Key.Enter);
+        ui.open(Style.row().gap(8.0).items(Items.Center));
+        ui.open(Style.box().w(Size.fixed(300.0)));
+        let reply = borrow mut this.reply;
+        if (reply.shows) {
+            Controls.textFieldWith(
+                mut ui, metrics, "asked-text", mut reply.text[..], mut reply.length, mut reply.edit, "", 6.0,
+            );
+        } else {
+            Controls.passwordField(mut ui, metrics, "asked-text", mut reply.text[..], mut reply.length, mut reply.edit);
+        }
+        ui.close();
+        if (plainButton(mut ui, c, "asked-show", if (reply.shows) "Hide" else "Show")) {
+            reply.shows = !reply.shows;
+            reply.wantsKeys = true;
+            ui.requestFrame();
+        }
+        let clicked = plainButton(mut ui, c, "asked-enter", "Answer");
+        ui.close();
+        if (!entered && !clicked) { return; }
+        this.line.answer(one.id, Some(StringView.fromUtf8(this.reply.text[..this.reply.length]) ?? ""));
+        this.reply.wipe();
+        ui.requestFrame();
+    }
+}
+
+/// Text that goes on in the next row, and is cut behind so many.
+fn wideText(ui: borrow mut Ui, text: StringView, color: u32, rows: usize) {
+    ui.open(Style.box().w(Size.fixed(560.0)).py(4.0));
+    ui.label(text, look(13.0, color).clamp(rows));
+    ui.close();
+}

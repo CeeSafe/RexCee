@@ -468,7 +468,9 @@ fn commandLine() -> Result<Command, ArgError> {
     hosts.option(named("timeout", "TIME", "With check: how long to wait for each, such as 5s; else 10s"))?;
     hosts.argument(Arg.named("what").choices(["list", "add", "change", "remove", "check", "install"][..]))?;
     hosts.argument(Arg.named("name").help("The computer; with check all if left out"))?;
-    hosts.argument(Arg.named("address").help("As ssh takes it, such as me@laptop.local"))?;
+    hosts.argument(
+        Arg.named("address").help("As ssh takes it, such as me@laptop.local; several with commas are tried in turn"),
+    )?;
     all.subcommand(hosts)?;
 
     var copy = Command.create("cp", "Copy a file or folder to or from a host, in a window of its own")?;
@@ -514,6 +516,7 @@ fn commandLine() -> Result<Command, ArgError> {
 
     var pipe = Command.create("pipe", "Hand this computer's server on to a RexCee that came over ssh")?;
     pipe.option(flagOf("watch", "Hand it on for looking alone"))?;
+    pipe.option(named("paired", "NAME", "Only while a device of this name is paired"))?;
     pipe.option(flagOf("agent", "Let programs here use the ssh agent that came along"))?;
     all.subcommand(pipe)?;
 
@@ -578,7 +581,7 @@ impl Caller {
 
     /// With `asks`, ssh may ask for a password in our terminal.
     fn openHost(host: borrow Host, asks: bool) -> Result<Caller, String> {
-        let away = reachRemote(host.address.view(), host.program.view(), asks, false)?;
+        let away = reachRemote(routeTo(host), if (asks) Asker.Terminal else Asker.Nobody)?;
         return Ok(
             Caller {
                 link: Link.over(away.fd.twin()),
@@ -1069,6 +1072,11 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             // ssh tells the asked command to one that stands beside a key, as those of paired devices do.
             if (Environment.variable("SSH_ORIGINAL_COMMAND").isSome()) {
                 if (config.pairingRefusal() is Some(why)) { return Err(why); }
+            }
+            if (m.value("paired") is Some(device)) {
+                if (!isPaired(device)) {
+                    return Err(String.format($"Permission denied (the device {device} is not paired)"));
+                }
             }
             var own = Caller.open(true)?;
             // A window that lends its agent asked ssh for this too. One that is limited cannot lend.

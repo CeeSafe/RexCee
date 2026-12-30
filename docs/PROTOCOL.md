@@ -13,7 +13,7 @@ A unix socket, `~/Library/Application Support/RexCee/server.sock` (on Windows `%
 From another computer the same frames go through ssh: `rexcee pipe` there starts the server if need be, writes the line `RexCee pipe 1`,
 and from then on hands on what comes and goes. What a login script writes before that line is passed over.
 
-`rexcee pipe --watch` first has the server limit the connection (`client.limit`), so that it answers `state.get`, `state.watch`,
+`rexcee pipe --paired NAME` ends at once when no device of that name is paired any more. `rexcee pipe --watch` first has the server limit the connection (`client.limit`), so that it answers `state.get`, `state.watch`,
 `block.show`, `block.hide` and `block.capture` alone. `client.show` and `block.size` have no effect then, input is dropped, all else is
 refused, and `state.watch` first gives `{"event": "limit"}`.
 
