@@ -130,4 +130,5 @@ AppleScript and Shortcuts need more Objective-C classes than Finder's service, w
 | `app/tests/runs.sh`, on macOS | ports and programs of blocks, the server started anew, the diagnosis, the guide for agents |
 | `deploy/macos/updates.sh IMAGE`, on macOS | that RexCee.app replaces itself by a newer one that is signed and notarized, and by nothing else |
 | `cli/tests/fixed.sh`, as root in a Linux container | what an administrator fixes, and that a file others could write is not trusted |
+| `cli/tests/fixed.ps1 FOLDER`, as an administrator on Windows | the same with the registry, which it leaves as it was |
 | `app/tests/linux.sh FOLDER`, on Linux | the window with real keys and clicks, on a display that nobody sees |

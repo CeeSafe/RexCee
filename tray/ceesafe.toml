@@ -1,6 +1,6 @@
 [package]
 name = "rexcee_tray"
-version = "1.5.1"
+version = "1.6.0"
 kind = "executable"
 windowed = true
 out-of-memory = "panic"
