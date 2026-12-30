@@ -125,6 +125,7 @@ AppleScript and Shortcuts need more Objective-C classes than Finder's service, w
 | `app/tests/form.sh`, on macOS | the form for the settings, by clicks and typing, and what the file has then |
 | `app/tests/floats.sh`, on macOS | floating blocks that are put away, keys with words, focus around the edges |
 | `app/tests/window.ps1 FOLDER`, on Windows | several windows, addresses, the form, recent folders, the background, with nothing on the screen |
+| `app/tests/parts.ps1 FOLDER`, on Windows | questions of scripts, menus by a secondary click, longer texts, the session used last, programs that say how they start again |
 | `app/tests/apart.sh`, on macOS | blocks in the background, names of connected windows, the terminal type |
 | `app/tests/small.sh`, on macOS | folders used lately, the chosen ssh agent |
 | `app/tests/runs.sh`, on macOS | ports and programs of blocks, the server started anew, the diagnosis, the guide for agents |

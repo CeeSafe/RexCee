@@ -38,7 +38,9 @@ p=$("$bin" api server.status | grep -o '"process": *[0-9]*' | grep -o '[0-9]*');
 opens; until_is "also after the server began anew" two shown
 
 # A second window of three, in which a program waits.
-first=$(active three); "$bin" new -s three >/dev/null; second=$(active three)
+first=$(active three); number=$("$bin" ls | sed -n 's/^s\([0-9]*\)  *three$/\1/p')
+"$bin" api window.create '{"session":'"$number"'}' >/dev/null; second=$(active three)
+if [ "$first" = "$second" ]; then echo "FAIL there is no second window"; failed=1; fi
 "$bin" focus "$first" >/dev/null 2>&1 || "$bin" api window.focus '{"window":'"${first#w}"'}' >/dev/null
 until_is "the first window of three is active" "$first" active three
 block=$("$bin" ls | sed -n "/$second /,\$p" | grep -o ' b[0-9]*' | head -1 | tr -d ' b')
