@@ -128,17 +128,27 @@ impl Server {
         this.state.touch();
     }
 
+    /// The folder that a block is in.
+    fn folderAt(borrow this, i: usize) -> String =>
+        match (this.state.blockAt(this.runners[i].block)) {
+            Some(at) => this.state.blocks[at].folder.clone(),
+            null => String.create(),
+        };
+
     /// A block came back: its command, as the file has it, is to be written into its shell.
     fn takeResume(borrow mut this, i: usize, kept: borrow JsonValue) {
-        if (this.keeper.resumes == Resumes.Never) { return; }
         let given = kept.get("resume") ?? { return; };
-        let words = resumedWords(given) ?? { return; };
-        if (words.length == 0) { return; }
+        let had = resumedWords(given) ?? { return; };
+        if (had.length == 0) { return; }
+        let folder = this.folderAt(i);
+        let way = this.keeper.again.wayFor(had[..], folder.view());
+        if (way == Resumes.Never) { return; }
+        let words = this.keeper.again.trimmed(had[..], folder.view());
         var line = resumeLine(words[..], onWindows()) ?? {
             this.log.write("a command could not be written for this shell");
             return;
         };
-        if (this.keeper.resumes == Resumes.Always) { line.append("\r"); }
+        if (way == Resumes.Always) { line.append("\r"); }
         let stays = match (kept.get("stays")) { Some(v) => v.asBool() ?? false, null => false };
         this.runners[i].resume = Resume { words: words, holder: if (stays) 0 else 1, typed: line };
     }

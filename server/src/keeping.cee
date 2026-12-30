@@ -22,7 +22,7 @@ const STATE_FILE: StringView<static> = "sessions.json";
 struct Keeper {
     folder: String;
     keeps: Keeps;
-    resumes: Resumes;
+    again: AgainRules;
     /// The state's revision that the file has.
     revision: u64;
     due: u64;
@@ -35,7 +35,9 @@ public fn keptFolder(socket: StringView) -> String => String.format($"{socket}.k
 impl Keeper {
     /// One that keeps nothing.
     fn none() -> Keeper => Keeper {
-        folder: String.create(), keeps: Keeps.Nothing, resumes: Resumes.Ask, revision: 0, due: 0, ready: false,
+        folder: String.create(), keeps: Keeps.Nothing, again: AgainRules.usually(
+            Resumes.Ask,
+        ), revision: 0, due: 0, ready: false,
     };
 
     fn fileOf(borrow this, name: StringView) -> String {

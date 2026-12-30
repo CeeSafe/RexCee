@@ -675,6 +675,7 @@ impl Server {
             let at = this.state.blockAt(this.runners[i].block) ?? { continue; };
             this.lookAtResume(i);
             this.lookAtComebacks(i);
+            this.notice(i);
             // What is here of another computer's program is only what carries it.
             let isAway = this.runners[i].away.isSome();
             let title = if (isAway) String.create() else this.runners[i].pty.frontName();

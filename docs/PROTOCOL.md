@@ -125,14 +125,17 @@ clients get. It belongs to the program that has the terminal when it is given, a
 A block's first process has `OSC7577_TOKEN`, 43 random characters that are new for each block and each start. Programs report by the
 [Program Resume Protocol](https://superlogical.com/rex/docs/build/program-resume), OSC 7577, with a hash over that token. The server takes a
 report whose hash and time are right, from a process that runs below the block's own and belongs to the same user; one that is right but has
-something wrong in it takes the process's command away. There is no token with `resume-programs = never`, for a server that `root` runs, and
+something wrong in it takes the process's command away. There is no token when `resume-programs` and all `again` rules say `never`, for a server that `root` runs, and
 here for blocks of other computers, whose own server gives one. One that the server was itself started with is not passed on.
 
 A command is kept in `sessions.json` as `again` beside the terminal's size, until 2 seconds after its process ended. Of several the server
 takes the one whose process started the others. After a restart it types `rexcee again` into the new shell, with Enter only for
-`resume-programs = always`, and shows the command above it, with characters that cannot be seen written as `<U+202e>`. `rexcee again` asks for
+`resume-programs = always` or a rule that says so, and shows the command above it, with characters that cannot be seen written as `<U+202e>`. `rexcee again` asks for
 the command by `block.again`, goes to the folder and becomes the program; on Windows it starts it and waits. If the program had named a
 folder that is gone, it is not offered. A command that failed to start is not tried again.
+
+With `again` rules in the configuration the server also reads the words of the program that has a terminal, in its first two seconds there,
+and keeps those of one that a rule names in the same way. The rules are asked again when the command is offered.
 
 ## What programs say they are doing
 

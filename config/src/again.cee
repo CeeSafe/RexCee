@@ -1,0 +1,276 @@
+// Rules for the programs that start again after a restart of the server: which may, in which folders, without which options, and which
+// are noticed though they say nothing of it themselves. A line is
+//   again WORDS = always, ask or never [in FOLDER…] [without OPTION…]
+
+import rex_wire;
+
+/// The most words of a rule, on each side.
+const MOST_RULE_WORDS: usize = 64;
+
+struct AgainRule {
+    /// What the command begins with.
+    words: Vector<String>;
+    /// `*` was after them: the program is noticed with more words as well.
+    more: bool;
+    way: Resumes;
+    /// Only there and in what is in them; everywhere if there is none.
+    folders: Vector<String>;
+    /// Options that do not come back; one that ends with `=` has a value, which goes with it.
+    without: Vector<String>;
+}
+
+public struct AgainRules {
+    /// What holds for programs that no rule is for.
+    usual: Resumes;
+    /// An administrator's word: no rule may allow more.
+    limit: Resumes;
+    all: Vector<AgainRule>;
+}
+
+fn copied(all: Slice<String>) -> Vector<String> {
+    var out = Vector<String>.create();
+    for (one in all) { out.push(one.clone()); }
+    return out;
+}
+
+/// Words parted by spaces, which quotes keep together; null for a quote without its end, or no word.
+fn quotedWords(text: StringView) -> Vector<String>? {
+    var out = Vector<String>.create();
+    var inside = false;
+    var word = String.create();
+    var some = false;
+    for (c in text.chars()) {
+        if (c.value == '"' as u32) {
+            inside = !inside;
+            some = true;
+        } else if (!inside && (c.value == ' ' as u32 || c.value == '\t' as u32)) {
+            if (some) { out.push(replace(mut word, String.create())); }
+            some = false;
+        } else {
+            word.appendChar(c.value);
+            some = true;
+        }
+    }
+    if (some) { out.push(word); }
+    if (inside || out.length == 0 || out.length > MOST_RULE_WORDS) { return null; }
+    return Some(out);
+}
+
+fn rankOf(way: Resumes) -> u32 => match (way) { Resumes.Never => 0, Resumes.Ask => 1, Resumes.Always => 2 };
+
+/// A program's name without its folder, and on Windows without its ending.
+fn plainName<region r>(word: StringView<r>, windows: bool) -> StringView<r> {
+    var start: usize = 0;
+    for (i in 0..word.length) {
+        let b = word.bytes()[i];
+        if (b == '/' || (windows && b == '\\')) { start = i + 1; }
+    }
+    let name = word[start..];
+    if (!windows) { return name; }
+    for (end in [".exe", ".cmd", ".bat", ".ps1"]) {
+        if (name.length > end.length && name[name.length - end.length..].equalsIgnoreAsciiCase(end)) {
+            return name[..name.length - end.length];
+        }
+    }
+    return name;
+}
+
+fn sameText(a: StringView, b: StringView, windows: bool) -> bool =>
+    if (windows) a.equalsIgnoreAsciiCase(b) else a == b;
+
+/// Whether a program is one that runs others from files, so that the file is the program that a user means.
+fn runsFiles(name: StringView) -> bool {
+    for (one in ["node", "bun", "ruby", "perl", "php", "sh", "bash", "zsh", "dash", "fish", "pwsh"]) {
+        if (name == one) { return true; }
+    }
+    // Also python3 and Python.
+    return name.length >= 6 && name[..6].equalsIgnoreAsciiCase("python");
+}
+
+/// Whether a folder is another or in it.
+fn isIn(folder: StringView, above: StringView, windows: bool) -> bool {
+    var end = above.length;
+    while (end > 0 && (above.bytes()[end - 1] == '/' || (windows && above.bytes()[end - 1] == '\\'))) { end -= 1; }
+    if (folder.length < end || !sameText(folder[..end], above[..end], windows)) { return false; }
+    if (folder.length == end) { return true; }
+    let next = folder.bytes()[end];
+    return next == '/' || (windows && next == '\\');
+}
+
+impl AgainRule {
+    fn clone(borrow this) -> AgainRule => AgainRule {
+        words: copied(this.words[..]), more: this.more, way: this.way, folders: copied(this.folders[..]),
+        without: copied(this.without[..]),
+    };
+
+    /// How specific it is for a command, or 0 when it is not for it. `whole`: the command has no more words than the rule.
+    fn fits(borrow this, words: Slice<String>, folder: StringView, whole: bool, windows: bool) -> usize {
+        var fits = this.begins(words, whole, windows);
+        // `node /usr/local/bin/npm run dev` is npm's.
+        if (!fits && words.length > 1 && runsFiles(plainName(words[0].view(), windows)) && !words[1].view().startsWith(
+            "-",
+        )) { fits = this.begins(words[1..], whole, windows); }
+        if (!fits) { return 0; }
+        if (this.folders.length == 0) { return this.words.length * 2; }
+        for (one in this.folders[..]) {
+            let given = wholePath(one.view());
+            if (isIn(folder, given.view(), windows)) { return this.words.length * 2 + 1; }
+            // The system tells a folder without the links that lead there.
+            if (truePath(given.view()) is Some(real)) {
+                if (isIn(folder, real.view(), windows)) { return this.words.length * 2 + 1; }
+            }
+        }
+        return 0;
+    }
+
+    fn begins(borrow this, words: Slice<String>, whole: bool, windows: bool) -> bool {
+        if (words.length < this.words.length || (whole && !this.more && words.length != this.words.length)) {
+            return false;
+        }
+        let first = this.words[0].view();
+        let isPath = first.contains("/") || (windows && first.contains("\\"));
+        let name = if (isPath) words[0].view() else plainName(words[0].view(), windows);
+        if (!sameText(name, if (isPath) wholePath(first).view() else first, windows)) { return false; }
+        for (i in 1..this.words.length) { if (words[i].view() != this.words[i].view()) { return false; } }
+        return true;
+    }
+}
+
+impl AgainRules {
+    public fn usually(way: Resumes) -> AgainRules => AgainRules {
+        usual: way, limit: Resumes.Always, all: Vector<AgainRule>.create(),
+    };
+
+    /// The rule for a command: the one with the most words, then one for its folder, then the last.
+    fn ruleFor(borrow this, words: Slice<String>, folder: StringView, whole: bool, windows: bool) -> usize? {
+        if (words.length == 0) { return null; }
+        var most: usize = 0;
+        var best: usize? = null;
+        for (i in 0..this.all.length) {
+            let fits = this.all[i].fits(words, folder, whole, windows);
+            if (fits > 0 && fits >= most) {
+                most = fits;
+                best = Some(i);
+            }
+        }
+        return best;
+    }
+
+    fn held(borrow this, way: Resumes) -> Resumes => if (rankOf(way) > rankOf(this.limit)) this.limit else way;
+
+    /// How a command that a program or its user gave comes back.
+    public fn wayFor(borrow this, words: Slice<String>, folder: StringView) -> Resumes {
+        let i = this.ruleFor(words, folder, false, onWindows()) ?? { return this.held(this.usual); };
+        return this.held(this.all[i].way);
+    }
+
+    /// Whether a program that says nothing of it is to start again with the words it was started with.
+    public fn notices(borrow this, words: Slice<String>, folder: StringView) -> bool {
+        if (this.ruleFor(words, folder, true, onWindows()).isNull()) { return false; }
+        return this.wayFor(words, folder) != Resumes.Never;
+    }
+
+    /// Whether any program may start again.
+    public fn letsSome(borrow this) -> bool {
+        if (this.held(this.usual) != Resumes.Never) { return true; }
+        for (i in 0..this.all.length) { if (this.held(this.all[i].way) != Resumes.Never) { return true; } }
+        return false;
+    }
+
+    /// Whether programs are to be looked at at all.
+    public fn looks(borrow this) -> bool => this.all.length > 0 && this.limit != Resumes.Never;
+
+    /// A command without the options that do not come back.
+    public fn trimmed(borrow this, words: Slice<String>, folder: StringView) -> Vector<String> {
+        let i = this.ruleFor(words, folder, false, onWindows()) ?? { return copied(words); };
+        let without = borrow this.all[i].without;
+        var out = Vector<String>.create();
+        var k: usize = 0;
+        var ended = false;
+        while (k < words.length) {
+            let word = words[k].view();
+            k += 1;
+            if (word == "--") { ended = true; }
+            var drops = false;
+            if (!ended && out.length > 0) {
+                for (one in without[..]) {
+                    let takes = one.view().endsWith("=");
+                    let name = if (takes) one.view()[..one.length - 1] else one.view();
+                    if (word == name) {
+                        drops = true;
+                        // Its value is the next word.
+                        if (takes && k < words.length) { k += 1; }
+                        break;
+                    }
+                    if (word.length > name.length && word.startsWith(name) && word.bytes()[name.length] == '=') {
+                        drops = true;
+                        break;
+                    }
+                }
+            }
+            if (!drops) { out.push(String.from(word)); }
+        }
+        return out;
+    }
+}
+
+impl Config {
+    /// A rule's line after `again `. What is wrong with it.
+    fn takeAgain(borrow mut this, text: StringView) -> String? {
+        let form = "a rule's line is `again claude = always in ~/code`, with always, ask or never";
+        let halves = text.splitOnce(" = ") ?? { return Some(String.from(form)); };
+        var words = quotedWords(halves.left) ?? { return Some(String.from(form)); };
+        let rest = quotedWords(halves.right) ?? { return Some(String.from(form)); };
+        let more = words[words.length - 1].view() == "*";
+        if (more) { let _ = words.pop(); }
+        if (words.length == 0 || words[0].length == 0) {
+            return Some(String.from("a rule is for a program: `*` stands after its words"));
+        }
+        let way = match (rest[0].view()) {
+            "always" => Resumes.Always,
+            "ask" => Resumes.Ask,
+            "never" => Resumes.Never,
+            _ => { return Some(String.from(form)); }
+        };
+        var folders = Vector<String>.create();
+        var without = Vector<String>.create();
+        var part: usize = 0;
+        for (i in 1..rest.length) {
+            let word = rest[i].view();
+            if (word == "in") {
+                part = 1;
+            } else if (word == "without") {
+                part = 2;
+            } else if (part == 1) {
+                if (!isWholePath(wholePath(word).view()) || word.contains("..")) {
+                    return Some(String.format($"a rule's folder is a whole path, or one that begins with ~/: {word}"));
+                }
+                folders.push(String.from(word));
+            } else if (part == 2) {
+                if (!word.startsWith("-") || word == "--") {
+                    return Some(String.format($"an option begins with -: {word}"));
+                }
+                without.push(String.from(word));
+            } else {
+                return Some(String.from(form));
+            }
+        }
+        // It would hold everywhere, or nothing, against what was meant.
+        if (rest.length > 1 && (rest[rest.length - 1].view() == "in" || rest[rest.length - 1].view() == "without")) {
+            return Some(String.from(form));
+        }
+        this.again.push(AgainRule { words: words, more: more, way: way, folders: folders, without: without });
+        return null;
+    }
+
+    /// The rules as the server keeps them.
+    public fn againRules(borrow this) -> AgainRules {
+        var out = AgainRules.usually(this.resumes);
+        if (this.isFixed("resume-programs")) { out.limit = this.resumes; }
+        for (i in 0..this.again.length) { out.all.push(this.again[i].clone()); }
+        return out;
+    }
+}
+
+fn isWholePath(path: StringView) -> bool =>
+    if (onWindows()) path.length > 2 && (path.bytes()[1] == ':' || path.startsWith("\\\\")) else path.startsWith("/");

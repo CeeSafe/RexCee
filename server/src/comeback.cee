@@ -18,6 +18,8 @@ const MOST_APART: i64 = 60;
 const ENDED_MS: u64 = 2000;
 /// The most commands that are held for one block, and times of programs that have reported.
 const MOST_COMEBACKS: usize = 32;
+/// How often a program is looked at for a rule.
+const MOST_LOOKS: u32 = 5;
 
 /// A command that brings a program back.
 struct Comeback {
@@ -47,6 +49,9 @@ struct Comebacks {
     /// One from before the restart that was not started yet, and the shell that it waits in.
     waits: Comeback?;
     waitsIn: u32;
+    /// The program that had the terminal when it was looked at last, and how often it was.
+    noticed: u32;
+    looks: u32;
 }
 
 impl Comeback {
@@ -77,7 +82,7 @@ impl Comeback {
 
 impl Comebacks {
     fn with(token: String) -> Comebacks => Comebacks {
-        token: token, all: Vector<Comeback>.create(), heard: Vector<Heard>.create(), waits: null, waitsIn: 0,
+        token: token, all: Vector<Comeback>.create(), heard: Vector<Heard>.create(), waits: null, waitsIn: 0, noticed: 0, looks: 0,
     };
 
     /// Forgets those of a process. Whether there were any.
@@ -274,11 +279,11 @@ fn shownCommand(words: Slice<String>) -> String {
 impl Server {
     /// The token for a new block; empty where its programs' reports are not to count: the user wants none, or may do all here.
     fn tokenFor(borrow this) -> String =>
-        if (this.keeper.resumes == Resumes.Never || ownUser() == 0) String.create() else newProof();
+        if (!this.keeper.again.letsSome() || ownUser() == 0) String.create() else newProof();
 
     /// Takes a report over.
     fn hearComeback(borrow mut this, i: usize, body: StringView) {
-        if (this.keeper.resumes == Resumes.Never) { return; }
+        if (!this.keeper.again.letsSome()) { return; }
         let now = Clock.unixMillis() / 1000;
         let (said, time) = reportedIn(body, this.runners[i].comebacks.token.view(), now, onWindows());
         let owner = match (borrow said) {
@@ -321,7 +326,53 @@ impl Server {
         if (living.user != ownUser() || !isBelow(one.process, this.runners[i].pty.process())) { return null; }
         one.since = living.since;
         if (!one.named) { one.folder = folderOf(one.process); }
+        let there = this.ruledFolder(i, one);
+        if (this.keeper.again.wayFor(one.words[..], there.view()) == Resumes.Never) { return null; }
+        one.words = this.keeper.again.trimmed(one.words[..], there.view());
         return Some(one);
+    }
+
+    /// The folder that the rules are asked about.
+    fn ruledFolder(borrow this, i: usize, one: borrow Comeback) -> String =>
+        if (one.folder.length > 0) one.folder.clone() else this.folderAt(i);
+
+    /// Keeps how the program that has the terminal was started, when a rule has it start again and it does not say itself how.
+    fn notice(borrow mut this, i: usize) {
+        if (!this.keeper.again.looks() || this.runners[i].comebacks.token.length == 0) { return; }
+        if (this.runners[i].resume.words.length > 0 || this.runners[i].comebacks.waits.isSome()) { return; }
+        let front = this.runners[i].pty.frontProcess();
+        if (front == 0) { return; }
+        let there = borrow mut this.runners[i].comebacks;
+        if (there.noticed != front) {
+            there.noticed = front;
+            there.looks = 0;
+        }
+        // At first it may still be the shell that is about to become it.
+        if (there.looks >= MOST_LOOKS) { return; }
+        there.looks += 1;
+        for (one in there.all[..]) { if (one.process == front) { return; } }
+        for (one in there.heard[..]) { if (one.process == front) { return; } }
+        let living = livingAt(front) ?? { return; };
+        if (living.user != ownUser() || !isBelow(front, this.runners[i].pty.process())) { return; }
+        var words = wordsOf(front);
+        let folder = folderOf(front);
+        if (!this.keeper.again.notices(words[..], folder.view()) || !isAloneInFront(front)) { return; }
+        if (!isStartable(words[0].view(), onWindows())) {
+            // `./dev` is in the folder that it was started in, unless the program has gone to another.
+            let first = words[0].view();
+            if (first.startsWith("-")) { return; }
+            words[0] = String.format($"{folder}/{first}");
+            if (!isThere(words[0].view())) { return; }
+        }
+        // As if it came from the file: no controls, and not too long.
+        var given = Comeback {
+            process: front, since: living.since, words: words, folder: folder, named: false, ended: 0, old: false,
+        };
+        let one = Comeback.fromJson(given.toJson()) ?? { return; };
+        given.words = this.keeper.again.trimmed(one.words[..], given.folder.view());
+        if (this.runners[i].comebacks.all.length >= MOST_COMEBACKS) { return; }
+        this.runners[i].comebacks.all.push(given);
+        this.state.touch();
     }
 
     /// Forgets the commands of programs that have ended, and one that waits in a shell where something else was started.
@@ -390,7 +441,12 @@ impl Server {
     fn takeComeback(borrow mut this, i: usize, kept: borrow JsonValue) -> String {
         let nothing = String.create();
         if (this.runners[i].comebacks.token.length == 0) { return nothing; }
-        let one = Comeback.fromJson(kept.get("again") ?? { return nothing; }) ?? { return nothing; };
+        var one = Comeback.fromJson(kept.get("again") ?? { return nothing; }) ?? { return nothing; };
+        // The rules may be others than when it was kept.
+        let there = this.ruledFolder(i, one);
+        let way = this.keeper.again.wayFor(one.words[..], there.view());
+        if (way == Resumes.Never) { return nothing; }
+        one.words = this.keeper.again.trimmed(one.words[..], there.view());
         if (one.named && Directory.list(one.folder.view()).isErr()) {
             this.log.write("a program does not start again, as its folder is gone");
             return nothing;
@@ -401,7 +457,7 @@ impl Server {
             else if (isPlainWord(own.view())) own else quoted(own.view());
         line.append(" again");
         let shown = shownCommand(one.words[..]);
-        let always = this.keeper.resumes == Resumes.Always;
+        let always = way == Resumes.Always;
         if (always) { line.append("\r"); }
         this.runners[i].resume.typed = line;
         this.runners[i].comebacks.waits = Some(one);

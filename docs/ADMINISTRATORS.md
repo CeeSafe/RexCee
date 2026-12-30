@@ -31,7 +31,7 @@ Lines like those of the user's file, without conditions and values. `#` begins a
 | `managed-by` | who fixed it, as the users are told |
 | `remote = off` | no other computer is reached, none reaches this one through `rexcee pipe`, and no device is paired |
 | `pairing = off` | no device is paired, and those that were get no connection |
-| any setting of `rexcee config init` that is `name = value` | its value for everybody. Not themes, colours, keys, hosts, and the quick terminal's key |
+| any setting of `rexcee config init` that is `name = value` | its value for everybody. Not themes, colours, keys, hosts, and the quick terminal's key. With `resume-programs` the users' own `again` rules can allow less, and never more |
 
 `on` for `remote` or `pairing` is the same as no line.
 

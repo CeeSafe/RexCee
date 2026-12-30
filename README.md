@@ -353,6 +353,20 @@ rexcee resume -b dev                        # show it
 After a restart the block's new shell has the command at its prompt, and Enter runs it. `resume-programs = always` runs it at once, and
 `never` leaves it out, for both kinds; blocks opened under it give their programs no secret either. A command that you give at the prompt stays like one with `--stay`, which Windows always needs.
 
+Rules in the configuration say what holds for some programs instead:
+
+```
+again claude = never
+again claude = always in ~/code "~/My Work" without --model=
+again npm run dev = ask
+again htop * = always
+```
+
+A rule is for all commands that begin with its words; the one with the most words counts, and one with folders counts only in these. Options after
+`without` do not come back, and `=` after one means that it has a value. A program that does not say itself how it starts again is noticed when a
+rule has all its words, or ends with `*`; it is started again as you started it, so give no such rule to one that is not to do its work twice. A
+part of a line such as `a | b` is not noticed, and on Windows no program is.
+
 `rexcee server restart`, or "Restart the Server" among the window's commands, starts it anew, as after an update: all programs in blocks end. From
 one of its own blocks it works too, and with `--host` for another computer.
 

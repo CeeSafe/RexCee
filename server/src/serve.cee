@@ -39,7 +39,7 @@ public fn serve() -> Result<void, ServeError> {
     server.log.write(String.format($"RexCee {VERSION} started, process {process}").view());
     server.keeper.folder = keptFolder(path.view());
     let config = Config.load();
-    server.keeper.resumes = config.resumes;
+    server.keeper.again = config.againRules();
     server.recent.notes = config.recentFolders;
     server.undoFor = config.undoTime as u64 * 1000;
     config.chooseAgent();

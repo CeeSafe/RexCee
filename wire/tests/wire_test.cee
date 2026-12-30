@@ -165,3 +165,13 @@ fn updatesAreFromTheSameMakers() {
     assert(makersIn("designated => cdhash H\"00\"").isNull());
     assert(makersIn("designated => identifier \"some.app\" and anchor apple generic").isNull());
 }
+
+@test
+fn wordsOfAProcess() -> Result<void, TestFailure> {
+    let plain = wordsIn("sh\0-c\0a b\0HOME=/x\0".bytes(), 3);
+    Check.isTrue(plain.length == 3 && plain[2].view() == "a b", "as many as there are")?;
+    let empty = wordsIn("x\0\0y\0".bytes(), 100);
+    Check.isTrue(empty.length == 3 && empty[1].length == 0, "an empty one counts")?;
+    let written = wordsIn("npm run dev\0\0\0\0".bytes(), 3);
+    return Check.isTrue(written.length == 3 && written[2].view() == "dev", "one text over all of them");
+}

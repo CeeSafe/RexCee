@@ -211,6 +211,32 @@ fn partIn(stat: StringView, place: usize) -> String {
     return String.create();
 }
 
+/// More words than this no program has.
+const MOST_ARGUMENTS: usize = 256 * 1024;
+
+fn linuxWords(process: u32) -> Vector<String> {
+    let text = procFile(String.format($"/proc/{process}/cmdline").view());
+    return wordsIn(text.view().bytes(), MOST_ARGUMENTS);
+}
+
+/// The words of a process, each with a zero at its end. Some programs write one text over them, with spaces, and zeros after it.
+public fn wordsIn(bytes: Slice<u8>, count: usize) -> Vector<String> {
+    var out = Vector<String>.create();
+    var start: usize = 0;
+    for (i in 0..bytes.length) {
+        if (out.length == count) { break; }
+        if (bytes[i] != 0) { continue; }
+        out.push(String.from(StringView.fromUtf8(bytes[start..i]) ?? { return Vector<String>.create(); }));
+        start = i + 1;
+    }
+    var last = out.length;
+    while (last > 1 && out[last - 1].length == 0) { last -= 1; }
+    if (last != 1 || out[0].view().startsWith("/") || !out[0].view().contains(" ")) { return out; }
+    var parted = Vector<String>.create();
+    for (word in out[0].view().split(" ")) { if (word.length > 0) { parted.push(String.from(word)); } }
+    return parted;
+}
+
 fn linuxLiving(process: u32) -> Living? {
     let stat = procFile(String.format($"/proc/{process}/stat").view());
     let state = partIn(stat.view(), 0);

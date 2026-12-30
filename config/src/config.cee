@@ -164,6 +164,8 @@ public struct Config {
     public programNotices: bool;
     public keeps: Keeps;
     public resumes: Resumes;
+    /// What holds for some programs instead.
+    again: Vector<AgainRule>;
     /// The keys that may follow are listed, and those of the copy mode.
     public keyHints: bool;
     /// Where new sessions begin; "" for the home folder.
@@ -291,6 +293,7 @@ impl Config {
         programNotices: true,
         keeps: Keeps.All,
         resumes: Resumes.Ask,
+        again: Vector<AgainRule>.create(),
         keyHints: true,
         sessionFolder: String.create(),
         sidebar: true,
@@ -389,6 +392,7 @@ impl Config {
         if (line.startsWith("key ")) { return this.takeKey(line["key ".length..].trim()); }
         if (line.startsWith("mode ")) { return this.takeMode(line["mode ".length..].trim()); }
         if (line.startsWith("let ")) { return this.takeValue(line["let ".length..]); }
+        if (line.startsWith("again ")) { return this.takeAgain(line["again ".length..].trim()); }
         if (line.startsWith("host ")) { return this.takeHost(line["host ".length..]); }
         let halves = line.splitOnce("=") ?? { return Some(String.from("a line is `name = value`")); };
         let name = halves.left.trim();
@@ -850,6 +854,13 @@ public fn sample() -> String {
         # A program can give the command that brings it back (`rexcee resume`). Then the new shell has it at its prompt, and Enter runs it:
         # ask; or it runs at once: always; or never.
         # resume-programs = ask
+        # What holds for some programs instead: a rule for each, by the words that the command begins with. The one with the most words
+        # counts; one with folders counts only there. Options after `without` do not come back; `=` after one means that it has a value.
+        # again claude = never
+        # again claude = always in ~/code "~/My Work" without --model=
+        # Programs that say nothing of it start again too when a rule has all their words; `*` stands for any more. Not on Windows.
+        # again npm run dev = ask
+        # again htop * = always
         # Where new sessions begin; the home folder if left out.
         # session-folder =
         # The server notes the last 30 folders that blocks were in, for "New Window in a Recent Folder".

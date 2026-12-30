@@ -1,0 +1,79 @@
+// Rules for programs that start again.
+
+fn wordsIn(text: StringView) -> Vector<String> {
+    var out = Vector<String>.create();
+    for (word in text.split(" ")) { out.push(String.from(word)); }
+    return out;
+}
+
+fn wayIn(config: borrow Config, command: StringView, folder: StringView) -> StringView<static> {
+    let words = wordsIn(command);
+    return match (config.againRules().wayFor(words[..], folder)) {
+        Resumes.Always => "always",
+        Resumes.Ask => "ask",
+        Resumes.Never => "never",
+    };
+}
+
+fn noticesIn(config: borrow Config, command: StringView, folder: StringView) -> bool {
+    let words = wordsIn(command);
+    return config.againRules().notices(words[..], folder);
+}
+
+@test
+fn theMostSpecificRuleCounts() -> Result<void, TestFailure> {
+    let c = Config.read(
+        "again claude = never\nagain claude = always in /code /my-work/\nagain claude --resume = ask in /code/odd\nagain /opt/x/codex = never",
+    );
+    Check.isTrue(c.problems.length == 0, "all are rules")?;
+    Check.equalText("never", wayIn(c, "claude --resume 1", "/tmp"))?;
+    Check.equalText("always", wayIn(c, "/usr/bin/claude --resume 1", "/code"))?;
+    Check.equalText("always", wayIn(c, "claude", "/my-work/a/b"))?;
+    Check.equalText("never", wayIn(c, "claude", "/codebase"))?;
+    Check.equalText("ask", wayIn(c, "claude --resume 1", "/code/odd/x"))?;
+    Check.equalText("never", wayIn(c, "/opt/x/codex", "/"))?;
+    Check.equalText("ask", wayIn(c, "codex", "/"))?;
+    return Check.equalText("ask", wayIn(c, "claudette", "/code"));
+}
+
+@test
+fn programsAreNoticedByAllTheirWords() -> Result<void, TestFailure> {
+    let c = Config.read("again npm run dev = ask\nagain vim * = always\nagain top * = never\nagain vim /etc/x = never");
+    Check.isTrue(c.problems.length == 0, "all are rules")?;
+    Check.isTrue(noticesIn(c, "npm run dev", "/"), "the same words")?;
+    Check.isTrue(noticesIn(c, "node /usr/local/bin/npm run dev", "/"), "by way of what runs it")?;
+    Check.isTrue(!noticesIn(c, "npm run dev --port", "/") && !noticesIn(c, "npm run", "/"), "not with others")?;
+    Check.isTrue(noticesIn(c, "vim", "/") && noticesIn(c, "vim a b", "/"), "a star stands for any")?;
+    Check.isTrue(!noticesIn(c, "top -o", "/") && !noticesIn(c, "vim /etc/x", "/"), "never is never")?;
+    return Check.isTrue(!noticesIn(c, "ls", "/") && !noticesIn(c, "node", "/"), "nor one without a rule");
+}
+
+@test
+fn optionsStayAway() -> Result<void, TestFailure> {
+    let c = Config.read("again tool = ask without --risky --model= -k=");
+    let words = wordsIn("tool --risky --model big run --model=small -k 1 --kept -- --risky");
+    let left = c.againRules().trimmed(words[..], "/");
+    var line = String.create();
+    for (word in left[..]) { line.append(word.view()); line.append(" "); }
+    return Check.equalText("tool run --kept -- --risky ", line.view());
+}
+
+@test
+fn wrongRulesAreTold() -> Result<void, TestFailure> {
+    let c = Config.read(
+        "again claude\nagain = ask\nagain * = ask\nagain x = maybe\nagain x = ask in\nagain x = ask in code\nagain x = ask in /a/../b\nagain x = ask without risky\nagain x = ask here\nagain x = ask in \"/a",
+    );
+    Check.isTrue(c.problems.length == 10, "each line")?;
+    return Check.isTrue(!c.againRules().looks(), "and none holds");
+}
+
+@test
+fn anAdministratorLimitsRules() -> Result<void, TestFailure> {
+    var c = Config.read("again x * = always\nagain y = never");
+    c.fix("resume-programs = ask");
+    Check.equalText("ask", wayIn(c, "x", "/"))?;
+    Check.equalText("never", wayIn(c, "y", "/"))?;
+    c.fix("resume-programs = never");
+    Check.equalText("never", wayIn(c, "x", "/"))?;
+    return Check.isTrue(!c.againRules().letsSome() && !c.againRules().looks(), "none at all");
+}

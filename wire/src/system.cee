@@ -64,6 +64,8 @@ extern "C" {
     fn fork() -> i32;
     fn setsid() -> i32;
     fn geteuid() -> u32;
+    fn getpgid(pid: i32) -> i32;
+    fn realpath(path: *CChar, found: *mut CChar) -> *mut CChar;
     fn execvp(name: *CChar, arguments: **mut CChar) -> i32;
     fn execv(path: *CChar, arguments: **mut CChar) -> i32;
     fn execve(path: *CChar, arguments: **mut CChar, environment: **mut CChar) -> i32;
@@ -93,12 +95,14 @@ extern "C" {
 }
 
 @cfg("target.macos")
-@header("libproc.h", "poll.h")
+@header("libproc.h", "poll.h", "sys/sysctl.h")
 extern "C" {
     fn poll(entries: *mut pollfd, count: u32, timeout: i32) -> i32;
     fn proc_name(pid: i32, buffer: *mut void, size: u32) -> i32;
     fn proc_pidinfo(pid: i32, flavor: i32, argument: u64, buffer: *mut void, size: i32) -> i32;
     fn proc_pidfdinfo(pid: i32, fd: i32, flavor: i32, buffer: *mut void, size: i32) -> i32;
+    // sys/sysctl.h, whose header needs others before it.
+    fn sysctl(name: *mut i32, count: u32, old: *mut void, length: *mut usize, new: *mut void, size: usize) -> i32;
     fn proc_listpids(kind: u32, argument: u32, buffer: *mut void, size: i32) -> i32;
 }
 
@@ -674,6 +678,70 @@ public fn goInto(folder: StringView) -> bool {
     let place = zeroEnded(folder);
     if (cfg("!target.windows")) { return unsafe { chdir(place.view().ptr as *CChar) } == 0; }
     return windowsGoInto(folder);
+}
+
+/// A path without links and dots in it, or null when there is nothing. On Windows as it is given.
+/// Safety: the text lives until the call is over, and the buffer has PATH_MAX, which is 1024 or 4096.
+public fn truePath(path: StringView) -> String? {
+    if (cfg("target.windows")) { return Some(String.from(path)); }
+    let given = zeroEnded(path);
+    var found = Vector<u8>.create();
+    for (_ in 0..4096) { found.push(0); }
+    if (cfg("!target.windows")) {
+        let at = borrow mut found[0] as *mut u8;
+        if (unsafe { realpath(given.view().ptr as *CChar, at as *mut CChar) } == 0 as *mut CChar) { return null; }
+    }
+    var end: usize = 0;
+    while (end < found.length && found[end] != 0) { end += 1; }
+    return Some(String.from(StringView.fromUtf8(found[..end]) ?? { return null; }));
+}
+
+/// With less room than a process may have, ARG_MAX, the system would leave out where the words begin.
+const MAC_ARGUMENTS: usize = 1024 * 1024;
+
+/// The words that a process was started with; none for one that is gone or another user's, and always on Windows.
+/// Safety: the buffer has the length that is given. KERN_PROCARGS2 is { 1, 49, process }: how many words, the program's path, zeros,
+/// and then the words, each with a zero at its end.
+public fn wordsOf(process: u32) -> Vector<String> {
+    if (cfg("target.macos")) {
+        var name = [1i32, 49, truncate<i32>(process)];
+        var held = Vector<u8>.create();
+        for (_ in 0..MAC_ARGUMENTS) { held.push(0); }
+        var length: usize = MAC_ARGUMENTS;
+        let at = borrow mut held[0] as *mut u8;
+        let failed = unsafe { sysctl(
+            borrow mut name[0] as *mut i32,
+            3,
+            at as *mut void,
+            borrow mut length as *mut usize,
+            0 as *mut void,
+            0,
+        ) };
+        if (failed != 0 || length < 4) { return Vector<String>.create(); }
+        let bytes = held[..length.min(MAC_ARGUMENTS)];
+        let count = bytes[0] as usize | (bytes[1] as usize) << 8 | (bytes[2] as usize) << 16;
+        var next: usize = 4;
+        while (next < bytes.length && bytes[next] != 0) { next += 1; }
+        while (next < bytes.length && bytes[next] == 0) { next += 1; }
+        return wordsIn(bytes[next..], count);
+    }
+    if (onWindows()) { return Vector<String>.create(); }
+    return linuxWords(process);
+}
+
+/// Whether no other program of the same line has the terminal with it, as in `a | b`: each alone is not what the user started.
+/// Safety: it takes a number and gives one, -1 for a process that is gone.
+public fn isAloneInFront(process: u32) -> bool {
+    if (cfg("!target.windows")) {
+        let all = if (onMac()) macProcesses() else linuxProcesses();
+        var parent: u32 = 0;
+        for (i in 0..all.length) { if (all[i].process == process) { parent = all[i].parent; } }
+        for (i in 0..all.length) {
+            if (all[i].parent != parent || all[i].process == process) { continue; }
+            if (unsafe { getpgid(truncate<i32>(all[i].process)) } == truncate<i32>(process)) { return false; }
+        }
+    }
+    return true;
 }
 
 /// The name of the program with this number, or "".
