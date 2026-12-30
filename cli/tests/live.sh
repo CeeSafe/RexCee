@@ -150,7 +150,7 @@ printf 'ssh-agent-for = far none\nquick-host = far\n# mine\n' >> "$dir/config"
 "$bin" hosts change roof --rename far 2>/dev/null; is "nor to a name that is taken" 1 $?
 "$bin" hosts change far --rename away; is "what names it goes along" "ssh-agent-for = away none quick-host = away" "$(grep -E '^(ssh-agent-for|quick-host)' "$dir/config" | tr '\n' ' ' | sed 's/ $//')"
 is "one that answers is told" "away  reachable  version" "$("$bin" hosts check away | sed 's/ [0-9.]*$//')"
-is "and one without rexcee" "none  no rexcee  not found 1" "$("$bin" hosts check none) $("$bin" hosts check >/dev/null; echo $?)"
+is "and one without rexcee" "none  no rexcee  not found 1" "$("$bin" hosts check none | head -1) $("$bin" hosts check >/dev/null; echo $?)"
 "$bin" hosts remove away; is "one that is removed leaves no leave behind" "ssh-agent-for = none" "$(grep -E '^(ssh-agent-for|quick-host|host away)' "$dir/config")"
 "$bin" hosts remove away 2>/dev/null; is "nor is it removed twice" 1 $?
 is "the user's own lines stay" 1 "$(grep -c '^# mine' "$dir/config")"

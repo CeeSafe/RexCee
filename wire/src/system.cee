@@ -545,7 +545,9 @@ struct UnixPty {
                     if (own > 2) { close(own); }
                     for (k in 0i32..3) { dup2(inner, k); }
                     // Every other descriptor of ours is closed by execve.
-                    signal(SIGPIPE, 0usize as extern "C" fn(i32));
+                    // Whoever started the server may have had it ignore some, as a shell's `&` does with Ctrl+C, and that would last.
+                    // For those that nothing can be set for this fails and does no harm.
+                    for (k in 1i32..32) { signal(k, 0usize as extern "C" fn(i32)); }
                     if (chdir(place.view().ptr as *CChar) != 0) { chdir(root.view().ptr as *CChar); }
                     execve(path.view().ptr as *CChar, given.ptr(), known.ptr());
                     leave(127);

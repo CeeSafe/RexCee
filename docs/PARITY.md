@@ -68,8 +68,8 @@ It found:
 |---|---|---|
 | 48 | **The mouse.** Windows and blocks go to another place by dragging them; a card with what is in a window, when the pointer rests on it | done. Not: files between the list and other apps, and floating blocks, which a drag moves inside their window |
 | 49 | **Rules for what starts again.** Which programs, and in which folders; programs that do not say themselves how | done: `again` lines in the configuration. Not: on Windows, a program that says nothing; and rules in the settings' form |
-| 50 | **Other computers and servers.** RexCee put on another computer from here, over ssh; what to check when one cannot be reached; a server that starts with the computer | next |
-| 51 | **Windows.** An entry in Explorer's menu for a folder, a number at the taskbar's button, sessions of coding agents that come back | |
+| 50 | **Other computers and servers.** RexCee put on another computer from here, over ssh; what to check when one cannot be reached; a server that starts with the computer | done: `rexcee hosts install`, advice in the window and in `hosts check`, `server install --at-boot`. Not: a server that several users share |
+| 51 | **Windows.** An entry in Explorer's menu for a folder, a number at the taskbar's button, sessions of coding agents that come back | next |
 | 52 | **Smaller things.** `%` in copy mode, Ctrl+J and Ctrl+K in lists, a question before a link whose text names another address, the 256 colours by the theme, states that can be hidden each, what a blocked program says in place of its window's title | |
 
 These wait for CeeUI or CeeSafe: ligatures, the pace of the cursor's blinking, smooth scrolling, trackpad

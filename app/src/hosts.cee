@@ -151,6 +151,28 @@ impl App {
         this.say(String.format($"{label}: in the session {WAYS} of this computer").view());
     }
 
+    /// Has the command line of this computer put RexCee on another, where the user sees it and ssh may ask.
+    fn plantThere(borrow mut this, host: StringView) {
+        let own = Process.executable().ok() ?? String.create();
+        let folder = own.view()[..lastPart(own.view())];
+        let program = String.format("{}{}", folder, if (onWindows()) "rexcee.exe" else "rexcee");
+        if (!isThere(program.view())) {
+            this.say("The command line rexcee is not beside this program");
+            return;
+        }
+        var command = JsonValue.array();
+        for (word in [program.view(), "hosts", "install", "--", host]) { command.push(JsonValue.string(word)); }
+        let label = String.format($"RexCee for {host}");
+        var params = JsonValue.object();
+        params.insert("command", command);
+        params.insert("label", JsonValue.string(label.view()));
+        params.insert("keep", JsonValue.fromBool(true));
+        params.insert("name", JsonValue.string(label.view()));
+        this.askHome("session.create", params);
+        this.showHost("");
+        this.say(String.format($"{label}: in a session of its own. Then choose {host} again").view());
+    }
+
     /// The computers, above the sessions. Without hosts there is nothing to choose.
     fn drawHosts(borrow mut this, ui: borrow mut Ui) {
         if (this.config.hosts.length == 0 || this.isQuick) { return; }
@@ -220,6 +242,14 @@ impl App {
         }
         ui.label(String.format($"{host} cannot be reached").view(), look(15.0, c.ink));
         ui.label(this.lost.view(), look(13.0, c.quiet));
+        let lacks = hindranceIn(this.lost.view()) == Hindrance.NoRexCee;
+        let address = match (this.hostFor(host.view())) { Some(one) => one.address.clone(), null => host.clone() };
+        let advice = adviceOn(this.lost.view(), host.view(), address.view());
+        if (advice.length > 0) {
+            ui.open(Style.box().w(Size.fixed(520.0)).py(6.0));
+            ui.label(advice.view(), look(13.0, c.ink).clamp(4));
+            ui.close();
+        }
         if (this.again.due != 0) {
             let now = Timer.now();
             let left = if (this.again.due > now) (this.again.due - now + 999) / 1000 else 1;
@@ -227,6 +257,10 @@ impl App {
         }
         if (plainButton(mut ui, this.colors, "away-again", if (this.again.due != 0) "Try Now" else "Try Again")) {
             this.connectNow();
+            ui.requestFrame();
+        }
+        if (lacks && host.length > 0 && plainButton(mut ui, this.colors, "away-install", "Install RexCee There")) {
+            this.plantThere(host.view());
             ui.requestFrame();
         }
     }

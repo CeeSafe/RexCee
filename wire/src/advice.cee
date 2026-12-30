@@ -1,0 +1,75 @@
+// What to do about another computer that cannot be reached, by what ssh or the other computer says of it.
+
+/// What keeps a computer out of reach.
+@derive(Equal)
+public enum Hindrance {
+    Unknown,
+    /// It takes none of the user's keys.
+    Refused,
+    /// It is new to ssh, or not the one that ssh knows by this name.
+    Stranger,
+    NoSuchName,
+    Silent,
+    /// It is there, and no ssh server.
+    NoServer,
+    TooManyKeys,
+    /// ssh came in, and RexCee is not there or not found.
+    NoRexCee,
+}
+
+public fn hindranceIn(why: StringView) -> Hindrance {
+    let has = (words: Slice<StringView>) => {
+        for (one in words) { if (why.indexOfIgnoreAsciiCase(one).isSome()) { return true; } }
+        return false;
+    };
+    if (has(["too many authentication failures"][..])) { return Hindrance.TooManyKeys; }
+    if (has(["permission denied (", "permission denied, please"][..])) { return Hindrance.Refused; }
+    if (has(["host key verification failed", "no matching host key"][..])) { return Hindrance.Stranger; }
+    if (has(
+        ["could not resolve", "name or service not known", "nodename nor servname", "no such host"][..],
+    )) { return Hindrance.NoSuchName; }
+    if (has(["connection refused"][..])) { return Hindrance.NoServer; }
+    if (has(
+        ["timed out", "no route to host", "unreachable", "host is down", "network is down"][..],
+    )) { return Hindrance.Silent; }
+    if (has(
+        [
+            "command not found",
+            "not found",
+            "not recognized",
+            "no such file or directory",
+            "unknown command",
+            // The last lines of what cmd and PowerShell say.
+            "operable program or batch file",
+            "CommandNotFoundException",
+            "there is no `rexcee pipe`",
+        ][..],
+    )) { return Hindrance.NoRexCee; }
+    return Hindrance.Unknown;
+}
+
+/// What the user can do, in a sentence or two; "" when nothing is known. `name` is what the configuration calls the computer.
+public fn adviceOn(why: StringView, name: StringView, address: StringView) -> String => match (hindranceIn(why)) {
+    Hindrance.Unknown => String.create(),
+    Hindrance.Refused => String.format(
+        $"It takes none of your ssh keys. In a terminal, `ssh-copy-id {address}` gives it one, for your password there.",
+    ),
+    Hindrance.Stranger => String.format(
+        $"ssh does not know this computer yet, or it is another one than before. `ssh {address}` in a terminal says which.",
+    ),
+    Hindrance.NoSuchName => String.from(
+        "No computer has that name here. Is it spelled right, and are you in the network, or the VPN, that knows it?",
+    ),
+    Hindrance.Silent => String.from(
+        "It does not answer. It may be off or asleep, in another network, or behind a firewall that lets no ssh in.",
+    ),
+    Hindrance.NoServer => String.from(
+        "It is on, but no ssh server runs there. On a Mac that is Remote Login under Sharing, on Windows the optional feature OpenSSH Server, on Linux the package openssh-server.",
+    ),
+    Hindrance.TooManyKeys => String.format(
+        $"ssh offered it too many keys. An `IdentityFile` and `IdentitiesOnly yes` for {address} in ~/.ssh/config name the right one.",
+    ),
+    Hindrance.NoRexCee => String.format(
+        $"RexCee is not there, or a login does not find it. `rexcee hosts install {name}` puts it there; `rexcee hosts change {name} --program PATH` says where it is.",
+    ),
+};

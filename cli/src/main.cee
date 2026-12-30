@@ -410,6 +410,7 @@ fn commandLine() -> Result<Command, ArgError> {
     )?;
     server.option(named("lines", "NUMBER", "How many lines of the log").defaultValue("200"))?;
     server.option(flagOf("forget", "With stop: let no session come back"))?;
+    server.option(flagOf("at-boot", "With install: with the computer and not only at login; on Linux and Windows"))?;
     server.option(flagOf("follow", "Go on with what the log gets"))?;
     all.subcommand(server)?;
 
@@ -459,13 +460,13 @@ fn commandLine() -> Result<Command, ArgError> {
 
     var hosts = Command.create(
         "hosts",
-        "The other computers of the configuration: list, add, change, remove or try them",
+        "The other computers of the configuration: list, add, change, remove or try them, or put RexCee on one",
     )?;
     hosts.option(jsonOption())?;
     hosts.option(named("program", "PATH", "How the command line is called there, if not rexcee"))?;
     hosts.option(named("rename", "NAME", "With change: its new name"))?;
     hosts.option(named("timeout", "TIME", "With check: how long to wait for each, such as 5s; else 10s"))?;
-    hosts.argument(Arg.named("what").choices(["list", "add", "change", "remove", "check"][..]))?;
+    hosts.argument(Arg.named("what").choices(["list", "add", "change", "remove", "check", "install"][..]))?;
     hosts.argument(Arg.named("name").help("The computer; with check all if left out"))?;
     hosts.argument(Arg.named("address").help("As ssh takes it, such as me@laptop.local"))?;
     all.subcommand(hosts)?;
@@ -533,6 +534,9 @@ struct Caller {
     next: u64;
     /// The way to another computer; null for this one.
     away: Remote?;
+    /// What that is called, and its address.
+    host: String;
+    address: String;
 }
 
 fn text(what: StringView) -> String => String.from(what);
@@ -553,7 +557,11 @@ impl Caller {
         let until = Timer.now() + 5000;
         loop {
             match (connectTo(path.view())) {
-                Ok(fd) => { return Ok(Caller { link: Link.over(fd), next: 1, away: null }); }
+                Ok(fd) => {
+                    return Ok(Caller {
+                        link: Link.over(fd), next: 1, away: null, host: String.create(), address: String.create(),
+                    });
+                }
                 Err(SocketError.BadPath) => { return Err(text("the socket's path is too long")); }
                 Err(SocketError.Refused) => {}
             }
@@ -571,7 +579,15 @@ impl Caller {
     /// With `asks`, ssh may ask for a password in our terminal.
     fn openHost(host: borrow Host, asks: bool) -> Result<Caller, String> {
         let away = reachRemote(host.address.view(), host.program.view(), asks, false)?;
-        return Ok(Caller { link: Link.over(away.fd.twin()), next: 1, away: Some(away) });
+        return Ok(
+            Caller {
+                link: Link.over(away.fd.twin()),
+                next: 1,
+                away: Some(away),
+                host: host.name.clone(),
+                address: host.address.clone(),
+            },
+        );
     }
 
     /// The next message, however long it takes.
@@ -589,7 +605,12 @@ impl Caller {
             if (this.link.broken) {
                 if (borrow this.away is Some(away)) {
                     let why = away.end().why;
-                    if (why.length > 0) { return Err(why); }
+                    if (why.length > 0) {
+                        return Err(withAdvice(
+                            why.view(),
+                            adviceOn(why.view(), this.host.view(), this.address.view()).view(),
+                        ));
+                    }
                 }
                 return Err(text("the server is gone"));
             }
@@ -1079,7 +1100,15 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             return printLog(lines.max(1), m.flag("follow"));
         }
         if (what == "install") {
+            if (m.flag("at-boot") && onMac()) {
+                return Err(text("a Mac starts a user's programs only when the user has logged in"));
+            }
             let path = startAtLogin()?;
+            if (m.flag("at-boot")) {
+                let by = startAtBoot()?;
+                Console.writeLine($"the server starts with the computer from now on: {by}");
+                return Ok(0);
+            }
             Console.writeLine($"the server starts at each login from now on: {path}");
             return Ok(0);
         }

@@ -1,0 +1,28 @@
+// What ssh says, as OpenSSH and Windows' shells word it.
+
+fn isFor(why: StringView, wanted: Hindrance) -> Result<void, TestFailure> => Check.isTrue(hindranceIn(why) == wanted, why);
+
+@test
+fn whatKeepsAComputerAwayIsKnown() -> Result<void, TestFailure> {
+    isFor("me@x: Permission denied (publickey,password).", Hindrance.Refused)?;
+    isFor("Host key verification failed.", Hindrance.Stranger)?;
+    isFor("ssh: Could not resolve hostname x: nodename nor servname provided, or not known", Hindrance.NoSuchName)?;
+    isFor("ssh: connect to host x port 22: Connection refused", Hindrance.NoServer)?;
+    isFor("ssh: connect to host x port 22: Operation timed out", Hindrance.Silent)?;
+    isFor("ssh: connect to host x port 22: No route to host", Hindrance.Silent)?;
+    isFor("Received disconnect from x port 22:2: Too many authentication failures", Hindrance.TooManyKeys)?;
+    isFor("bash: line 1: rexcee: command not found", Hindrance.NoRexCee)?;
+    isFor("sh: 1: rexcee: not found", Hindrance.NoRexCee)?;
+    isFor("'rexcee' is not recognized as an internal or external command,", Hindrance.NoRexCee)?;
+    isFor("operable program or batch file.", Hindrance.NoRexCee)?;
+    // A file that may not be read is no key that is refused.
+    isFor("sh: /opt/rexcee: Permission denied", Hindrance.Unknown)?;
+    return isFor("the connection broke", Hindrance.Unknown);
+}
+
+@test
+fn adviceNamesTheComputer() -> Result<void, TestFailure> {
+    Check.isTrue(adviceOn("rexcee: not found", "den", "me@den").view().contains("hosts install den`"), "by its name")?;
+    Check.isTrue(adviceOn("Permission denied (publickey).", "den", "me@den").view().contains("me@den`"), "for ssh")?;
+    return Check.equalText("", adviceOn("the connection broke", "den", "me@den").view());
+}

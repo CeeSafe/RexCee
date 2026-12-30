@@ -26,6 +26,8 @@ again dev * = always in $dir/code without --risky --model=
 again cat = ask
 END2
 is "the rules are right" 0 "$("$bin" config check >/dev/null 2>&1; echo $?)"
+# A server that a script starts in the background does not heed Ctrl+C. Its terminals' programs are to.
+(trap '' INT QUIT HUP; "$bin" ls >/dev/null)
 start asked "$dir" "sleep 72"; start inside "$dir/code" "sleep 73"; start outside "$dir/other" "sleep 73"
 start never "$dir" "sleep 74"; start script "$dir/code" "../dev one --risky --model big 'two words'"
 start piped "$dir" "cat | cat"; start over "$dir" "cat"; start given "$dir" "sleep 72"
@@ -40,7 +42,7 @@ is "one in the folder of its rule" "sleep 73" "$("$bin" resume -s inside)"
 is "but not elsewhere" "" "$("$bin" resume -s outside)"
 is "nor one that is never to" "" "$("$bin" resume -s never)"
 is "nor a part of a line" "" "$("$bin" resume -s piped)"
-is "nor one that has ended" "" "$(kept over "")"
+is "nor one that Ctrl+C has ended" "" "$(kept over "")"
 is "what the user gave counts more" "echo mine" "$("$bin" resume -s given)"
 rm -f "$dir/began"; again; i=0; while [ ! -e "$dir/began" ] && [ $i -lt 80 ]; do sleep 0.1; i=$((i + 1)); done; sleep 2
 is "always starts it at once, in its folder" "began one two words in $(cd "$dir/code" && pwd -P)" "$(cat "$dir/began")"

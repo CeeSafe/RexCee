@@ -131,7 +131,8 @@ rexcee desktop install      # `uninstall` takes it away again
 
 ## Other computers
 
-RexCee has to be on both. A line in the configuration names the other one, as ssh takes it, and how the command line is called there
+RexCee has to be on both; `rexcee hosts install` puts it on the other one, or updates it, and so does the button that the window shows when RexCee is
+not found there. That computer fetches it from GitHub itself and needs no administrator. A line in the configuration names the other one, as ssh takes it, and how the command line is called there
 if a login does not find `rexcee`:
 
     host laptop = me@laptop.local
@@ -150,7 +151,8 @@ The window's sidebar then has the computers, and every command takes one:
     rexcee forwards                              # what is forwarded; `rexcee close NUMBER` ends one
     rexcee hosts                                  # those of the configuration
     rexcee hosts add attic me@attic.local         # also change (an address, --rename, --program) and remove
-    rexcee hosts check                            # tries all of them at once, or one, and says what is wrong
+    rexcee hosts check                            # tries all of them at once, or one, and says what is wrong and what to do
+    rexcee hosts install attic me@attic.local     # puts RexCee there over ssh, the latest version, and adds the computer
 
 A block of another computer can also stand beside those of this one, in the same window:
 
@@ -233,7 +235,9 @@ It takes the font, sizes, colours, the cursor, the shell and how the mouse and t
 ### At login, and new versions
 
 `rexcee server install` has the server started at each login, and `rexcee server uninstall` no longer: with launchd on macOS, your own systemd on
-Linux, and your part of the registry on Windows. On Linux `loginctl enable-linger` has it run from the computer's start on.
+Linux, and your part of the registry on Windows. With `--at-boot` it
+starts with the computer, before anybody has logged in: on Linux by `loginctl enable-linger`, which `uninstall` leaves as it is, and on Windows by a task that an
+administrator's terminal can make. There, programs that such a server starts can open no windows. A Mac starts it only at login.
 
 "Look for a New Version" in the window, or `rexcee updates`, asks GitHub for the latest version. With `look-for-updates = on` the window does it once a day. It is off
 unless you want it, tells you and installs nothing. The Store's RexCee is kept up to date by the Store. `update-channel = preview`, or

@@ -1,0 +1,218 @@
+// RexCee put on another computer from here: ssh runs the install script of this very program there, which fetches the latest release,
+// compares it with its checksums and says where the command line is. Nothing else is needed there but ssh.
+
+import args;
+import rex_config;
+import rex_server;
+import rex_wire;
+
+const UNIX_SCRIPT: StringView<static> = embedText("../../install.sh");
+const WINDOWS_SCRIPT: StringView<static> = embedText("../../install.ps1");
+/// What the script there says before the program's place.
+const PLACE: StringView<static> = "rexcee-is-at ";
+const LAST_CALL: StringView<static> = "\nmain\n";
+
+/// What the script is told of here. They go into a script, so only plain ones.
+fn plantedSettings(windows: bool) -> Result<String, String> {
+    var out = String.create();
+    for (name in ["REXCEE_VERSION", "REXCEE_DOWNLOAD_BASE"]) {
+        let value = Environment.variable(name) ?? "";
+        if (value.length == 0) { continue; }
+        for (b in value.bytes()) {
+            if (b <= 0x20 || b >= 0x7F || b == '\'' || b == '"' || b == '$' || b == '`') {
+                return Err(String.format($"{name} has a character that is not handed on"));
+            }
+        }
+        out.append(if (windows) String.format($"$env:{name} = '{value}'\n").view()
+            else String.format($"export {name}='{value}'\n").view());
+    }
+    return Ok(out);
+}
+
+/// The script for macOS and Linux. Its end is a function, so that nothing it starts reads the rest of the script as its input.
+fn unixScript(settings: StringView) -> String {
+    let body = UNIX_SCRIPT[..UNIX_SCRIPT.lastIndexOf(LAST_CALL) ?? UNIX_SCRIPT.length];
+    var out = String.from(settings);
+    out.append(body);
+    out.append(
+        """
+
+        planted() {
+            main
+            at=$commands/rexcee
+            # On a Mac something else may have that place.
+            grep -q '^# RexCee: ' "$at" 2>/dev/null || [ $system = linux ] || at=$program
+            [ "$(command -v rexcee || true)" != "$at" ] || at=rexcee
+            echo "rexcee-is-at $at"
+        }
+        planted < /dev/null
+
+        """,
+    );
+    return out;
+}
+
+fn windowsScript(settings: StringView) -> String {
+    var out = String.from(settings);
+    out.append(WINDOWS_SCRIPT);
+    out.append(
+        """
+
+        $at = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RexCee").InstallLocation
+        [Console]::Out.WriteLine("rexcee-is-at " + (Join-Path $at "rexcee.exe"))
+
+        """,
+    );
+    return out;
+}
+
+/// How a script ended there.
+struct Planted {
+    status: i32;
+    /// Where the command line is, or "".
+    place: String;
+    /// The last thing that went to the errors.
+    wrong: String;
+}
+
+/// Has a command there read a script. What it says is shown as it comes, its errors only when they are no reason to try otherwise.
+fn plant(address: StringView, command: StringView, script: String) -> Result<Planted, String> {
+    var words = Vector<StringView>.create();
+    for (word in ["-T", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "--", address, command]) {
+        words.push(word);
+    }
+    // ssh asks for a password at the terminal itself, not in these streams.
+    let options = ChildOptions.streams(ChildStream.Piped, ChildStream.Piped, ChildStream.Piped);
+    let Ok(var child) = Process.spawn(sshProgram(), words, options) else {
+        return Err(String.from("ssh cannot be started"));
+    };
+    var input = child.takeInput();
+    let writes = Thread.service("script", move () => {
+        if (input.take() is Some(var to)) {
+            let _ = to.write(script.view().bytes());
+            let _ = to.flush();
+        }
+    });
+    if (writes.isErr()) { return Err(String.from("not enough threads")); }
+    let last = Arc<Mutex<String>>.create(Mutex<String>.create(String.create()));
+    let kept = last.clone();
+    var said = child.takeErrors();
+    let listens = Thread.spawn(move () => {
+        if (said.take() is Some(var from)) {
+            eachLine(mut from, (line) => {
+                if (line.trim().length == 0) { return; }
+                // What tells that there is no such shell is not for the user.
+                if (line.startsWith("RexCee ")) { Console.writeErrorLine(line); }
+                var held = kept.get().lock();
+                held.data().clear();
+                held.data().append(line.trim());
+            });
+        }
+    })!;
+    var place = String.create();
+    if (child.takeOutput() is Some(var from)) {
+        eachLine(mut from, (line) => {
+            if (line.startsWith(PLACE)) {
+                place = String.from(line[PLACE.length..].trim());
+            } else {
+                Console.writeLine(line);
+            }
+        });
+    }
+    listens.join();
+    let status = match (child.wait()) { Ok(ChildExit.Status(n)) => n, _ => 1 };
+    var held = last.get().lock();
+    return Ok(Planted { status: status, place: place, wrong: held.data().clone() });
+}
+
+/// Hands on each line of a stream, without its end.
+fn eachLine<R: Reader>(from: borrow mut R, tell: borrow mut fn(StringView)) {
+    var line = Vector<u8>.create();
+    var buffer = [0u8; 1024];
+    loop {
+        let n = from.read(mut buffer[..]).ok() ?? 0;
+        for (i in 0..n) {
+            if (buffer[i] != '\n') {
+                if (buffer[i] != '\r') { line.push(buffer[i]); }
+                continue;
+            }
+            tell(StringView.fromUtf8(line[..]) ?? "");
+            line.clear();
+        }
+        if (n == 0) { break; }
+    }
+    if (line.length > 0) { tell(StringView.fromUtf8(line[..]) ?? ""); }
+}
+
+/// The program's place as the shell of that computer takes it.
+fn placeWord(place: StringView) -> String {
+    for (b in place.bytes()) {
+        let isPlain = ((b | 0x20) >= 'a' && (b | 0x20) <= 'z') || (b >= '0' && b <= '9') || b == '/' || b == '\\' ||
+            b == ':' || b == '.' || b == '-' || b == '_';
+        if (isPlain) { continue; }
+        return if (place.contains("\\")) String.format($"\"{place}\"") else quoted(place);
+    }
+    return String.from(place);
+}
+
+/// Puts RexCee on a computer, or its latest version in the place of an older one, and keeps where it is in the configuration.
+fn plantHost(name: StringView, address: StringView?) -> Result<i32, String> {
+    let config = Config.load();
+    if (config.remoteRefusal() is Some(why)) { return Err(why); }
+    let known = config.hostOf(name).isSome();
+    if (address is Some(given)) {
+        if (known) { return Err(String.format($"the host {name} is there already: leave its address out")); }
+        if (!isAddress(given)) { return Err(String.format($"no address for ssh: {given}")); }
+    }
+    let host = match (address) {
+        Some(given) => Host { name: String.from(name), address: String.from(given), program: String.from("rexcee") },
+        null => hostNamed(config, name)?,
+    };
+    let to = host.address.view();
+    Console.writeErrorLine($"RexCee goes to {to}");
+    var done = plant(to, "sh -s", unixScript(plantedSettings(false)?.view()))?;
+    let said = done.wrong.view();
+    if (done.status != 0 && done.status != 255 && (said.contains(
+        "on Windows use install.ps1",
+    ) || (hindranceIn(said) == Hindrance.NoRexCee && !said.startsWith("RexCee ")))) {
+        // There is no `sh`, or one for Windows.
+        done = plant(
+            to,
+            "powershell -NoProfile -ExecutionPolicy Bypass -Command \"[Console]::In.ReadToEnd() | Invoke-Expression\"",
+            windowsScript(plantedSettings(true)?.view()),
+        )?;
+    }
+    if (done.status != 0 || done.place.length == 0) {
+        let why = if (done.wrong.length > 0) done.wrong.clone() else String.from(
+            "the script there did not come to its end",
+        );
+        let advice = if (done.status == 255) adviceOn(why.view(), name, to) else String.create();
+        return Err(withAdvice(why.view(), advice.view()));
+    }
+    let program = placeWord(done.place.view());
+    var wrong: String? = null;
+    if (address.isSome()) {
+        wrong = keepHost(
+            name,
+            String.format("{} {}", to, if (program.view() == "rexcee") "" else program.view()).view().trim(),
+        );
+    } else if (known && host.program.view() != program.view()) {
+        // One that the user wrote stays when it answers.
+        let (state, _) = verdictOn(tryHost(to, host.program.view(), 10));
+        if (host.program.view() == "rexcee" || state != "reachable") {
+            wrong = changeHost(name, null, null, Some(program.view()));
+        }
+    }
+    if (wrong is Some(why)) { return Err(why); }
+    if (known || address.isSome()) {
+        Console.writeLine($"{name} has RexCee now: `rexcee -H {name} ls`, or its name in the window's sidebar");
+    } else {
+        Console.writeLine(
+            $"{to} has RexCee now, as {program}. `rexcee hosts add NAME {to} --program {program}` keeps it",
+        );
+    }
+    return Ok(0);
+}
+
+fn withAdvice(why: StringView, advice: StringView) -> String =>
+    if (advice.length == 0) String.from(why) else String.format($"{why}\n{advice}");

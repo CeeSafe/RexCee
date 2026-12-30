@@ -207,9 +207,15 @@ fn checkHosts(config: borrow Config, only: StringView, seconds: u64, asJson: boo
         let reached = tries.remove(0).join();
         let (state, about) = verdictOn(reached);
         if (state != "reachable") { well = false; }
+        let advice = if (state == "reachable") String.create() else adviceOn(
+            about.view(),
+            hosts[i].name.view(),
+            hosts[i].address.view(),
+        );
         if (!asJson) {
             let one = borrow hosts[i];
             Console.writeLine($"{one.name}  {state}  {about}");
+            if (advice.length > 0) { Console.writeLine($"    {advice}"); }
             continue;
         }
         var out = JsonValue.object();
@@ -217,6 +223,7 @@ fn checkHosts(config: borrow Config, only: StringView, seconds: u64, asJson: boo
         out.insert("address", JsonValue.string(hosts[i].address.view()));
         out.insert("state", JsonValue.string(state));
         out.insert("about", JsonValue.string(about.view()));
+        if (advice.length > 0) { out.insert("advice", JsonValue.string(advice.view())); }
         all.push(out);
     }
     if (asJson) { printJson(all); }
@@ -241,6 +248,7 @@ fn performHosts(m: borrow Matches) -> Result<i32, String> {
     if (name.length == 0) { return Err(String.from("which computer?")); }
     var wrong: String? = null;
     match (what) {
+        "install" => { return plantHost(name, address); }
         "add" => {
             let place = address ?? { return Err(String.from("its address too, such as me@laptop.local")); };
             wrong = keepHost(name, String.format("{} {}", place, program ?? "").view().trim());

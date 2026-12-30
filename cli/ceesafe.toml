@@ -17,3 +17,6 @@ rex_icon = { path = "../icon" }
 rex_model = { path = "../model" }
 rex_server = { path = "../server" }
 rex_wire = { path = "../wire" }
+
+[embed]
+roots = [".."]
