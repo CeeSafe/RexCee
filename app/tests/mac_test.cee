@@ -5,7 +5,7 @@ import rex_config;
 
 @test
 fn everyCommandIsInAMenuOnce() -> Result<void, TestFailure> {
-    let menus = appMenu();
+    let menus = appMenu(true);
     Check.isTrue(menus.leftOut() == 0, "all fit")?;
     for (one in allCommands()) {
         var count: usize = 0;
@@ -27,5 +27,34 @@ fn addressesShowAndDoNothingElse() -> Result<void, TestFailure> {
         "rexcee://", "rexcee://run/ls", "rexcee://block/x", "rexcee://session/", "rexcee://session/%f", "rexcee://session/%ff",
         "http://session/a",
     ]) { Check.equalText("", if (placeOf(bad).isNull()) "" else bad)?; }
+    return Ok();
+}
+
+/// How many items of the menus have a shortcut, which is a key's binding, as `systemMenu` finds it.
+fn itemsWithKeys(ui: borrow Ui, menus: borrow MenuModel) -> usize {
+    var count: usize = 0;
+    for (k in 0..menus.partCount()) {
+        if (menus.partKind(k) is MenuPartKind.Item && ui.bindingForHash(menus.partAction(k)).isSome()) { count += 1; }
+    }
+    return count;
+}
+
+/// A Mac's menus take their keys before the window has them: the settings could not hear Command-W or Command-C.
+@test
+fn menusHaveNoKeysWhileTheSettingsListen() -> Result<void, TestFailure> {
+    var storage = Vector<u8>.create();
+    storage.resize(16777216, 0);
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    var ui = Ui.create(memory, UiCapacity.of(4096))!;
+    ui.setSecondaryIsCommand(true);
+    Check.isTrue(bindKeys(mut ui, Config.read("key cmd-j = files\n")), "all are bound")?;
+    let (usual, keyless) = (appMenu(true), appMenu(false));
+    Check.isTrue(itemsWithKeys(ui, usual) > 30, "menus show their keys")?;
+    Check.isTrue(ui.bindingForHash(hashId("copy")).isSome(), "also those of CeeUI")?;
+    Check.isTrue(itemsWithKeys(ui, keyless) == 0, "none has one while the settings listen")?;
+    Check.isTrue(usual.partCount() == keyless.partCount(), "and each is in its place")?;
+    for (k in 0..usual.partCount()) {
+        Check.equalText(StringView.fromUtf8(usual.partTitle(k)) ?? "?", StringView.fromUtf8(keyless.partTitle(k)) ?? "!")?;
+    }
     return Ok();
 }

@@ -188,7 +188,8 @@ fn runWindows() -> i32 {
     if (givenAddress() is Some(address)) { app.visit(address); }
     var drops = Drops.create();
     var caught = String.create();
-    let menus = appMenu();
+    let menus = appMenu(true);
+    let keyless = appMenu(false);
     var shows = true;
     var quickShows = false;
     var quickRuns = false;
@@ -254,13 +255,13 @@ fn runWindows() -> i32 {
             for (o in 0..others.length) { listens = listens || others[o].app.listens(others[o].pane.ui); }
             if (listens != heard) {
                 heard = listens;
-                if (listens) { freeKeys(mut pane.ui, app.config); } else { let _ = bindKeys(mut pane.ui, app.config); }
                 app.keysChanged = true;
             }
         }
         if (mac && app.keysChanged) {
             app.keysChanged = false;
-            if (systemMenu(menus, pane.ui) is Ok(menu)) {
+            // What is chosen is told by its place, which is the same in both.
+            if (systemMenu(if (heard) borrow keyless else borrow menus, pane.ui) is Ok(menu)) {
                 if (window.setMenu(menu).isOk()) { let _ = addWindowMenu(window); }
             }
         }

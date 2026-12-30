@@ -26,7 +26,9 @@ fn titleOf(name: StringView) -> StringView<static> {
     return "?";
 }
 
-fn appMenu() -> MenuModel {
+/// The menus. A shortcut is the key that is bound to an item's action, and without `keyed` each has an action that no key is bound to:
+/// while the settings listen, no key is to be a menu's, also none that CeeUI binds itself, as Command-C.
+fn appMenu(keyed: bool) -> MenuModel {
     var menus = MenuModel.create();
     for (line in MENU) {
         if (line.length == 0) {
@@ -34,7 +36,7 @@ fn appMenu() -> MenuModel {
         } else if (line.bytes()[0] >= 'A' && line.bytes()[0] <= 'Z') {
             menus.menu(line);
         } else {
-            menus.item(titleOf(line), line);
+            menus.item(titleOf(line), if (keyed) line else "no-key");
         }
     }
     return menus;
