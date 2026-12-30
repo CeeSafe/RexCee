@@ -13,10 +13,16 @@ has() { case "$3" in *"$2"*) echo "ok   $1";; *) echo "FAIL $1: no '$2' in '$3'"
 session=$("$bin" new -n work -c /tmp); has "a session is made" s "$session"
 "$bin" send --enter 'echo $((40+2)) $REXCEE_BLOCK $TERM_PROGRAM'; sleep 0.5
 has "a shell runs what is typed" "42 1 RexCee" "$("$bin" capture --trim)"
+before=$("$bin" ls)
+for line in "new -s one" "new --sessoin one" "run -z ls" "split --foo" "resume -q x"; do
+    set -- $line; said=$("$bin" "$@" 2>&1); is "an unknown option starts nothing: $line" "1 1" "$? $(echo "$said" | grep -c "there is no option $2 here")"
+done
+is "and all is as before" "$before" "$("$bin" ls)"
 "$bin" run --wait -- sh -c 'exit 7'; is "the status comes through" 7 $?
 "$bin" run --wait -- true; is "a quick program is not missed" 0 $?
 "$bin" run --wait -- sh -c 'kill -9 $$'; is "so does a signal" 137 $?
 kept=$("$bin" split --keep-open --label kept -- printf '%s|' "it's" 'a  b' '$HOME'); sleep 0.4
+"$bin" run --wait -- sh -c '[ "$1" = -s ]' x -s; is "options of the program are its own" 0 $?
 has "arguments stay as they are" "it's|a  b|\$HOME|" "$("$bin" capture -b "$kept")"
 has "a kept block is told as ended" "(ended)" "$("$bin" ls)"
 "$bin" close kept; is "by its label it is closed" 0 $?

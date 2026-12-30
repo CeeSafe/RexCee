@@ -722,11 +722,21 @@ fn focusedOf(state: borrow State, session: u64) -> Result<u64, String> {
     return Ok(state.sessions[s].windows[w].focused);
 }
 
+/// The program and its arguments. All after the first word is the program's, so an option that is none here would be taken as a program.
+fn checkProgram(words: Slice<StringView>) -> Result<void, String> {
+    if (words.length > 0 && words[0].length > 1 && words[0].startsWith("-")) {
+        let option = words[0];
+        return Err(String.format($"there is no option {option} here: see --help"));
+    }
+    return Ok();
+}
+
 /// The parameters of all that start a program.
 fn startOf(m: borrow Matches, isAway: bool) -> Result<JsonValue, String> {
     var out = JsonValue.object();
     var command = JsonValue.array();
     let Ok(words) = m.values("command") else { return Err(text("not enough memory")); };
+    checkProgram(words[..])?;
     for (w in words[..]) { command.push(JsonValue.string(w)); }
     out.insert("command", command);
     // The server's own folder is another.
@@ -1449,6 +1459,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         }
         "resume" => {
             let Ok(words) = m.values("command") else { return Err(text("not enough memory")); };
+            checkProgram(words[..])?;
             if (m.flag("clear") && words.length > 0) { return Err(text("--clear has no command")); }
             if (m.flag("clear") || words.length > 0) {
                 var command = JsonValue.array();
