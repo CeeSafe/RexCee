@@ -127,6 +127,7 @@ rexcee desktop install      # `uninstall` takes it away again
   screen from any program. Its session is called `Quick`. While there is such a key, closing the main window leaves RexCee running; ⌘Q
   quits it. Without a key, and on other systems, `rexcee do quick` and the command "Show or Hide Quick Terminal" do the same. Settings →
   Quick Terminal has its edge and size, whether it hides when another window has the keys, and which of your computers it is on.
+  `quick-private = on` asks the system to leave it out of a shared screen and of pictures of the screen; on macOS 15 and later some programs show it all the same.
 - **At login.** `rexcee server install` has the server start then, `rexcee server uninstall` no longer. Neither touches the server that
   runs. The command line is in the bundle: `RexCee.app/Contents/MacOS/rexcee`. Move the app before you install, not after.
 
@@ -196,6 +197,9 @@ server runs and with how many sessions; its menu opens the window and its settin
 configuration, and has the icon and the server start at login. It asks before it ends sessions. "Quit This Icon" leaves the server as it
 is. `tray = off` in the configuration does without it.
 
+On a Mac `dock = off` leaves the menu bar's icon alone: RexCee is then not in the Dock nor in Cmd-Tab, and has no menu at the top of the screen. It
+counts only while `tray` is on.
+
 ## Configuration
 
 `rexcee config init` writes a file with all that can be set, each line a comment; `rexcee config path` says where it is:
@@ -256,8 +260,12 @@ Linux, and your part of the registry on Windows. On Linux
 `--at-boot` has it start with the computer, before anybody has logged in, by `loginctl enable-linger`, which `uninstall` leaves as it is. Macs and Windows
 start it only at login.
 
-"Look for a New Version" in the window, or `rexcee updates`, asks GitHub for the latest version. With `look-for-updates = on` the window does it once a day. It is off
-unless you want it, tells you and installs nothing. The Store's RexCee is kept up to date by the Store. `update-channel = preview`, or
+In that service on Linux each block has a control group of its own. When memory runs out, the program that took too much ends, and the server and the
+other blocks go on; `systemd-cgtop` shows what each block takes. Who installed it before 1.8 gets this by `rexcee server install` once more. A
+server that was started in another way has no such groups.
+
+"Look for a New Version" in the window, or `rexcee updates`, asks GitHub for the latest version. With `look-for-updates = day`, or `hour` or `week`, the window does it by itself.
+It is off unless you want it, tells you and installs nothing. The Store's RexCee is kept up to date by the Store. `update-channel = preview`, or
 `rexcee updates --preview`, also tells of versions that are marked on GitHub as to be tried first.
 
 On a Mac, "New Version" then asks whether to install it, and so does `rexcee updates --install` without asking. With `install-updates = on` the window looks
@@ -438,7 +446,7 @@ the others.
 
 ### Settings
 
-"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 99 of them, on pages: general, appearance, terminal,
+"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 101 of them, on pages: general, appearance, terminal,
 windows, quick terminal, notifications, links and clipboard, sessions, computers, keys, colours, and the file. On a Mac the menu "Settings"
 opens each page; everywhere the list of commands does ("Settings: Terminal"). The field at the top finds a setting or a command by its name, and a
 command by what it belongs to or by its keys, such as `ctrl shift d`.

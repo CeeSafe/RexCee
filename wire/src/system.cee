@@ -18,6 +18,7 @@ const F_GETFL: i32 = 3;
 const F_SETFL: i32 = 4;
 const F_SETFD: i32 = 2;
 const FD_CLOEXEC: i32 = 1;
+const O_WRONLY: i32 = 1;
 const O_RDWR: i32 = 2;
 const POLLIN: u16 = 1;
 const POLLOUT: u16 = 4;
@@ -465,12 +466,13 @@ public struct Pty {
         folder: StringView,
         columns: usize,
         rows: usize,
+        group: StringView = "",
     ) -> Pty? {
         if (onWindows()) {
             let (end, made) = windowsStart(arguments, environment, folder, columns, rows) ?? { return null; };
             return Some(Pty { end: Fd.own(end), unix: null, windows: Some(made), over: false });
         }
-        let made = UnixPty.start(program, arguments, environment, folder, columns, rows) ?? { return null; };
+        let made = UnixPty.start(program, arguments, environment, folder, columns, rows, group) ?? { return null; };
         return Some(Pty { end: made.end.twin(), unix: Some(made), windows: null, over: false });
     }
 
@@ -547,7 +549,9 @@ struct UnixPty {
         folder: StringView,
         columns: usize,
         rows: usize,
+        group: StringView,
     ) -> UnixPty? {
+        let groupFile = zeroEnded(group);
         let path = zeroEnded(program);
         let place = zeroEnded(folder);
         let root = zeroEnded("/");
@@ -580,6 +584,14 @@ struct UnixPty {
                 unsafe {
                     setsid();
                     adopt(inner);
+                    // Linux' control group for it, before anything else is started: 0 is this process.
+                    if (group.length > 0) {
+                        let into = open(groupFile.view().ptr as *CChar, O_WRONLY);
+                        if (into >= 0) {
+                            write(into, "0".ptr as *void, 1);
+                            close(into);
+                        }
+                    }
                     // On Linux the first terminal that is opened without O_NOCTTY becomes the session's.
                     let own = open(name, O_RDWR);
                     if (own > 2) { close(own); }

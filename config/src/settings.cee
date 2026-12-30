@@ -145,7 +145,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 99;
+public const SETTINGS: usize = 101;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -220,6 +220,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("quick-width", "Its Width, in Percent of the Screen", SettingKind.Number(20.0, 100.0, 5.0)),
     setting("quick-height", "Its Height, in Percent of the Screen", SettingKind.Number(20.0, 100.0, 5.0)),
     setting("quick-hides", "It Hides When Another Window Has the Keys", SettingKind.Switch),
+    setting("quick-private", "It Is Left Out of a Shared Screen", SettingKind.Switch),
     setting("quick-host", "Computer That It Is On", SettingKind.Text),
     setting("even-splits", "Blocks Always Share Equally", SettingKind.Switch),
     setting("focus-wraps", "Focus Goes Around the Edges", SettingKind.Switch),
@@ -250,7 +251,8 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("share-ssh", "One SSH Login for Several Connections", SettingKind.Switch),
     setting("ssh-agent-for", "Computers That May Use Your SSH Agent", SettingKind.Text),
     setting("tray", "Icon in the Tray or Menu Bar", SettingKind.Switch),
-    setting("look-for-updates", "Look for a New Version Once a Day", SettingKind.Switch),
+    setting("dock", "Icon in the Dock", SettingKind.Switch),
+    setting("look-for-updates", "Look for a New Version Every", SettingKind.Choice("off hour day week")),
     setting("install-updates", "Install New Versions by Itself", SettingKind.Switch),
     setting("session-folder", "Folder of New Sessions", SettingKind.Text),
     setting("recent-folders", "Remember Folders Used Lately", SettingKind.Switch),
@@ -349,6 +351,7 @@ impl Config {
         "quick-width" => numberText(this.quickWidth),
         "quick-height" => numberText(this.quickHeight),
         "quick-hides" => wordOf(this.quickHides),
+        "quick-private" => wordOf(this.quickPrivate),
         "quick-host" => this.quickHost.clone(),
         "font-bold" => this.fontBold.clone(),
         "font-italic" => this.fontItalic.clone(),
@@ -430,10 +433,16 @@ impl Config {
         "clicked-files" => String.from(if (this.clicksBeside) "beside" else "system"),
         "sent-files" => String.from(if (this.sendsToFolder) "folder" else "apart"),
         "sent-files-limit" => numberText(this.sentLimit as f64),
-        "look-for-updates" => wordOf(this.looksForUpdates),
+        "look-for-updates" => String.from(match (this.looksEvery) {
+            0 => "off",
+            1 => "hour",
+            24 => "day",
+            _ => "week",
+        }),
         "install-updates" => wordOf(this.installsUpdates),
         "ssh-agent-for" => this.agentFor.clone(),
         "tray" => wordOf(this.tray),
+        "dock" => wordOf(this.dock),
         "session-folder" => this.sessionFolder.clone(),
         "shell" => this.shell.clone(),
         _ => String.create(),
@@ -458,6 +467,8 @@ impl Config {
                 for (word in words.split(" ")) { if (word == value) { known = true; } }
                 // It was a switch before 1.5.
                 if (name == "ask-before-closing" && switchOf(value).isSome()) { known = true; }
+                // And this one before 1.8: once a day.
+                if (name == "look-for-updates" && value == "on") { known = true; }
                 if (!known) { return Some(String.format($"{name} is one of: {words}")); }
             }
             SettingKind.Text => {}
@@ -543,6 +554,7 @@ impl Config {
             "quick-width" => { this.quickWidth = number; }
             "quick-height" => { this.quickHeight = number; }
             "quick-hides" => { this.quickHides = on; }
+            "quick-private" => { this.quickPrivate = on; }
             "quick-host" => { this.quickHost = String.from(value); }
             "font-bold" => {
                 if (value.length > 0 && fontFile(value).isNull()) {
@@ -652,10 +664,13 @@ impl Config {
             "clicked-files" => { this.clicksBeside = value == "beside"; }
             "sent-files" => { this.sendsToFolder = value == "folder"; }
             "sent-files-limit" => { this.sentLimit = truncate<u32>(number); }
-            "look-for-updates" => { this.looksForUpdates = on; }
+            "look-for-updates" => {
+                this.looksEvery = match (value) { "off" => 0, "hour" => 1, "week" => 168, _ => 24 };
+            }
             "install-updates" => { this.installsUpdates = on; }
             "ssh-agent-for" => { this.agentFor = String.from(value); }
             "tray" => { this.tray = on; }
+            "dock" => { this.dock = on; }
             "session-folder" => {
                 let folder = wholePath(value);
                 if (value.length > 0 && Directory.list(folder.view()).isErr()) {

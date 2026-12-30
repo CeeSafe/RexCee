@@ -104,7 +104,19 @@ fn versionsAreCompared() -> Result<void, TestFailure> {
 fn aUnitKeepsItsWords() -> Result<void, TestFailure> {
     let unit = unitFile(["/a b/rex$cee%", "server"][..], ["SHELL", "/bin/\"z$h"][..]);
     Check.isTrue(unit.view().contains("\nExecStart=\"/a b/rex$$cee%%\" \"server\"\n"), unit.view())?;
+    Check.isTrue(unit.view().contains("\nDelegate=yes\nOOMPolicy=continue\n\n[Install]"), unit.view())?;
     return Check.isTrue(unit.view().contains("\nEnvironment=\"SHELL=/bin/\\\"z$h\"\n"), unit.view());
+}
+
+@test
+fn onlyTheServiceHasGroups() -> Result<void, TestFailure> {
+    let folder = "/sys/fs/cgroup/user.slice/app.slice/rexcee.service";
+    Check.isTrue(groupFolder("0::/user.slice/app.slice/rexcee.service\n") == Some(String.from(folder)), "the service")?;
+    Check.isTrue(groupFolder("1:x:/\n0::/user.slice/app.slice/rexcee.service/server\n") == Some(String.from(folder)), "a server that was started anew")?;
+    for (one in ["0::/user.slice/session-3.scope\n", "4:memory:/rexcee.service\n", "0::/myrexcee.service\n", "0::/\n", ""]) {
+        Check.isTrue(groupFolder(one).isNull(), one)?;
+    }
+    return Ok();
 }
 
 @test

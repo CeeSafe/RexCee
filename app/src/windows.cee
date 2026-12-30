@@ -197,6 +197,7 @@ fn runWindows() -> i32 {
     if (givenFolder() is Some(folder)) { app.wantedFolders.push(folder); }
     var drops = Drops.create();
     var caught = String.create();
+    var inDock = true;
     let menus = appMenu(true);
     let keyless = appMenu(false);
     var shows = true;
@@ -291,6 +292,14 @@ fn runWindows() -> i32 {
             takeMenuChoices(mut window, menus, mut pane.platform);
         }
 
+        let wantsDock = app.config.dock || !app.config.tray;
+        if (mac && wantsDock != inDock) {
+            inDock = wantsDock;
+            let wasFront = isFront();
+            setDockIcon(inDock);
+            // The system puts a program that changes behind the others.
+            if (wasFront && thisProgram() is Some(own)) { giveFront(own); }
+        }
         if (app.config.quickKey.view() != caught.view()) {
             caught = app.config.quickKey.clone();
             takeQuickKey(mut app);
@@ -348,6 +357,11 @@ fn runWindows() -> i32 {
             if (quickWindow.isNull()) { quickWindow = openQuick(); }
             if (borrow mut quickWindow is Some(w)) {
                 w.setVisible(false);
+                match (w.nativeHandle()) {
+                    WindowHandle.AppKit(own, _) => { setMacPrivate(own, app.config.quickPrivate); }
+                    WindowHandle.Win32(own, _) => { setWindowsPrivate(own, app.config.quickPrivate); }
+                    _ => {}
+                }
                 if (quickArea(window, app.config) is Some(area)) { let _ = w.setFrame(area); }
                 w.setVisible(true);
                 // The system does not always let a program that is not in front come there by showing a window.

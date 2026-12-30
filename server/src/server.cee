@@ -186,6 +186,10 @@ public struct Server {
     /// The state as it was when what happens was looked for last, and its revision.
     before: State?;
     compared: u64;
+    /// Where each block has a control group of its own.
+    groups: Groups?;
+    /// A block is gone, and its group may be empty soon.
+    sweeps: bool;
     /// The ports that programs listened on when somebody wanted to know last, and when that was; null while nobody does.
     ports: Vector<Port>?;
     portsAt: u64;
@@ -240,7 +244,15 @@ impl Server {
         portsAt: 0,
         before: null,
         compared: 0,
+        groups: null,
+        sweeps: false,
     };
+
+    /// Gives each block a control group of its own from now on, where that can be. Before any is started.
+    fn partBlocks(borrow mut this) {
+        this.groups = Groups.open();
+        if (borrow this.groups is Some(all)) { all.sweep(); }
+    }
 
     /// Runs until it is told to stop.
     public fn run(borrow mut this) {
@@ -774,6 +786,7 @@ impl Server {
     fn endRunner(borrow mut this, block: u64) {
         let i = this.runnerOf(block) ?? { return; };
         let runner = this.runners.remove(i);
+        this.sweeps = true;
         for (c in 0..this.clients.length) { this.hide(c, block); }
         if (!runner.over) {
             this.dismissWaiters(block, null);
@@ -793,6 +806,10 @@ impl Server {
     }
 
     fn endLeaving(borrow mut this) {
+        if (this.sweeps && this.leaving.length == 0) {
+            this.sweeps = false;
+            if (borrow this.groups is Some(all)) { all.sweep(); }
+        }
         var i: usize = 0;
         while (i < this.leaving.length) {
             var dropped = [0u8; 4096];
@@ -941,7 +958,16 @@ impl Server {
         }
         let token = this.tokenFor();
         if (token.length > 0) { variables.push(String.format($"{TOKEN}={token}")); }
-        let pty = Pty.start(program, arguments, variables[..], folder, columns, rows) ?? { return false; };
+        let group = match (borrow this.groups) { Some(all) => all.make(block), null => String.create() };
+        let pty = Pty.start(
+            program,
+            arguments,
+            variables[..],
+            folder,
+            columns,
+            rows,
+            group.view(),
+        ) ?? { return false; };
         this.log.write(String.format($"b{block} started").view());
         this.runners.push(Runner {
             block: block,

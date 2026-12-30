@@ -297,6 +297,21 @@ public fn setMacOpacity(window: u64, share: f64) {
     }
 }
 
+/// Whether programs that take pictures of the screen, or share it, are to be kept from a window: `window` as for `setMacOpacity`. To be
+/// called on the main thread.
+/// Safety: `setSharingType:` takes a number (NSWindowSharingNone, NSWindowSharingReadOnly), and gives nothing.
+public fn setMacPrivate(window: u64, isPrivate: bool) {
+    let _ = tellObject(window as usize, "setSharingType:\0", if (isPrivate) 0 else 1);
+}
+
+/// Whether this program has an icon in the Dock, and with it a menu at the top of the screen. To be called on the main thread, with a
+/// window open.
+/// Safety: `setActivationPolicy:` takes a number (NSApplicationActivationPolicyRegular, ...Accessory), and gives a truth value.
+public fn setDockIcon(shows: bool) {
+    let program = tellObject(named("objc_getClass\0", "NSApplication\0"), "sharedApplication\0", 0);
+    let _ = tellObject(program, "setActivationPolicy:\0", if (shows) 0 else 1);
+}
+
 /// Plays one of the system's sounds, by its name there, with a volume from 0 to 1. To be called on the main thread.
 /// Safety: `setVolume:` takes a float, and gives nothing.
 public fn playMac(name: StringView, volume: f32) {

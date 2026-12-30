@@ -65,6 +65,8 @@ public fn unitFile(words: Slice<StringView>, settings: Slice<StringView>) -> Str
         appendUnit(mut out, words[w], true);
         out.append("\"");
     }
+    // For wire/src/groups.cee. Otherwise one program that is ended for want of memory would end them all.
+    out.append("\nDelegate=yes\nOOMPolicy=continue");
     out.append("\n\n[Install]\nWantedBy=default.target\n");
     return out;
 }

@@ -195,10 +195,14 @@ public struct Config {
     public windowsIn: WindowsIn;
     /// The window has the icon in the tray or the menu bar started.
     public tray: bool;
+    /// On a Mac, whether the window has an icon in the Dock. Without the other icon it always has.
+    public dock: bool;
     /// The program that a new block runs; "" for the user's own shell.
     public shell: String;
     /// The key that shows the quick terminal from any program, in `keysOf`'s spelling; "" for none.
     public quickKey: String;
+    /// Pictures of the screen, and a screen that is shared, do not have the quick terminal.
+    public quickPrivate: bool;
     /// What the keys at the places of `allPlaces` type now, for `cmd-[KeyP]`. Empty where nobody presses keys.
     public typed: Vector<String>;
     public hosts: Vector<Host>;
@@ -217,8 +221,8 @@ public struct Config {
     /// The user's keys in `rexcee files` and in `rexcee view`.
     public filesKeys: Vector<ActKey>;
     public viewKeys: Vector<ActKey>;
-    /// GitHub is asked once a day whether there is a newer version.
-    public looksForUpdates: bool;
+    /// After how many hours GitHub is asked again whether there is a newer version; 0 for never.
+    public looksEvery: u32;
     public installsUpdates: bool;
     /// The names of the hosts, between spaces, whose programs may use the keys of the ssh agent here.
     public agentFor: String;
@@ -336,8 +340,10 @@ impl Config {
         windowCards: true,
         windowsIn: WindowsIn.Both,
         tray: true,
+        dock: true,
         shell: String.create(),
         quickKey: String.create(),
+        quickPrivate: false,
         typed: Vector<String>.create(),
         hosts: Vector<Host>.create(),
         rules: Rules.None,
@@ -355,7 +361,7 @@ impl Config {
         openers: Vector<Opener>.create(),
         filesKeys: Vector<ActKey>.create(),
         viewKeys: Vector<ActKey>.create(),
-        looksForUpdates: false,
+        looksEvery: 0,
         installsUpdates: false,
         agentFor: String.create(),
         keys: Vector<Binding>.create(),
@@ -947,7 +953,10 @@ public fn sample() -> String {
         # windows-in = both
         # the icon in the tray, on a Mac in the menu bar
         # tray = on
-        # Whether the window asks GitHub once a day if there is a newer RexCee. It tells you, and installs nothing.
+        # On a Mac, whether RexCee is in the Dock too. Without it there is no menu at the top of the screen, and Cmd-Tab leaves
+        # RexCee out. It counts only while the icon in the menu bar is there.
+        # dock = on
+        # How often the window asks GitHub if there is a newer RexCee: hour, day, week or off. It tells you, and installs nothing.
         # look-for-updates = off
         # On a Mac, whether the window also fetches it, and has it take RexCee.app's place the next time that no server runs.
         # install-updates = off
@@ -961,6 +970,8 @@ public fn sample() -> String {
         # quick-width = 100
         # quick-height = 45
         # quick-hides = off
+        # Whether programs that share the screen or take pictures of it are kept from it. Some do so all the same on macOS 15 and later.
+        # quick-private = off
         # Its session is on this computer, or on one of the hosts above.
         # quick-host = laptop
 

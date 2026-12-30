@@ -34,7 +34,7 @@ fn group<region r>(page: usize, title: StringView<r>, names: StringView<r>) -> F
 
 /// All of them, in the order in which they show. Each setting is in one.
 fn allGroups() -> [FormGroup<static>; GROUPS] => [
-    group(0, "RexCee", "tray last-window key-hints outside-commands"),
+    group(0, "RexCee", "tray dock last-window key-hints outside-commands"),
     group(0, "New Versions", "look-for-updates install-updates update-channel"),
     group(1, "Window", "window-opacity window-icons tab-signs tab-messages notice-place"),
     group(1, "Blocks", "block-headers titles-by-programs padding-x padding-y"),
@@ -56,7 +56,7 @@ fn allGroups() -> [FormGroup<static>; GROUPS] => [
     group(3, "Floating Blocks", "floats-corner"),
     group(3, "Closing", "ask-before-closing undo-time empty-sessions"),
     group(4, "Its Place", "quick-edge quick-width quick-height"),
-    group(4, "Its Ways", "quick-hides quick-host"),
+    group(4, "Its Ways", "quick-hides quick-private quick-host"),
     group(5, "When a Program Is", "signs-for notices-for sounds-for badge-for"),
     group(5, "How", "notices program-notices sound-volume"),
     group(5, "List of Activity", "activity activity-order activity-idle"),
@@ -77,6 +77,10 @@ fn settingsPage(command: StringView) -> usize? {
 /// What a setting's name does not say.
 fn hintOf(name: StringView) -> StringView<static> => match (name) {
     "tray" => "Shows the server's icon, with its sessions and what may be done with it.",
+    "dock" =>
+        "On a Mac. Without it, and with the icon in the menu bar, RexCee has no menu at the top and is not in Cmd-Tab.",
+    "quick-private" =>
+        "For calls and recordings. Not on Linux; on macOS 15 and later some programs show it all the same.",
     "key-hints" => "After the first key of several, and in copy mode.",
     "outside-commands" => "`rexcee do`, scripts and coding agents may operate this window as you do.",
     "font" => "One that is installed, or a file. It shows once the window is opened anew.",
@@ -119,7 +123,8 @@ fn hintOf(name: StringView) -> StringView<static> => match (name) {
     "resume-programs" =>
         "The command that a program gave to bring it back: ask has it at the new shell's prompt, always runs it.",
     "look-for-updates" => "Asks GitHub. It tells you, and installs nothing.",
-    "install-updates" => "On a Mac. Looks once a day; a new one takes its place when no server runs.",
+    "install-updates" =>
+        "On a Mac. Looks once a day if nothing else is chosen; a new one takes its place when no server runs.",
     "clicked-files" =>
         "Those of another computer always open in a block. Lines `open .md = less` say it for a kind of file.",
     "sent-files" =>

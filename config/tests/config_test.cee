@@ -34,6 +34,15 @@ fn french() -> Vector<String> {
 }
 
 @test
+fn versionsAreLookedForAsOften() -> Result<void, TestFailure> {
+    Check.isTrue(Config.usual().looksEvery == 0, "never, unless asked")?;
+    Check.isTrue(Config.read("look-for-updates = on").looksEvery == 24, "as it was called before")?;
+    Check.isTrue(Config.read("look-for-updates = hour").looksEvery == 1 && Config.read("look-for-updates = week").looksEvery == 168, "others")?;
+    let c = Config.read("look-for-updates = often");
+    return Check.isTrue(c.problems.length == 1 && c.looksEvery == 0, "a word that is none");
+}
+
+@test
 fn keysHavePlaces() -> Result<void, TestFailure> {
     var c = Config.read("key cmd-[keyq] = find\nkey Ctrl-[Digit2] = split-right\nkey cmd-e [KeyA] = split-down\nkey cmd-[Nowhere] = find\nquick-key = ctrl-alt-[KeyQ]\nkey cmd-shift-d = none");
     Check.isTrue(c.problems.length == 1 && c.problems[0].line == 4, "there is no such place")?;

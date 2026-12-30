@@ -382,3 +382,11 @@ A function declared under `@cfg("!target.windows")` is refused inside `if (cfg("
 
 Wanted: that the system targets exclude each other in this check.
 Instead: `openPipe` in wire/src/system.cee, which has the wider condition around the call.
+
+## 45. No touches on desktop systems
+
+`Window.setTouches` is false on Windows and Linux (ADR 0155), whose computers may have touch screens. What a finger does there is what the system makes
+of it for a program that knows of none, which a program can neither ask nor change, so a terminal cannot be scrolled with a finger for sure.
+
+Wanted: `WM_POINTER` on Windows, `wl_touch` and XInput 2 on Linux.
+Instead: nothing. It was not tried on such a screen.

@@ -1,0 +1,70 @@
+// Control groups on Linux: each block's programs in one of their own, below the server's service. Then the system knows what each
+// takes, and when memory runs out it ends what took too much, and not the server with all blocks. Only in the service that
+// `rexcee server install` makes: systemd leaves what is below that to the server (`Delegate=yes`). All else belongs to others.
+
+/// The service, as wire/src/agent.cee writes it.
+public const SERVICE: StringView<static> = "rexcee.service";
+const ROOT: StringView<static> = "/sys/fs/cgroup";
+/// Where the server itself is: a group that others are below must have no programs of its own.
+const OWN: StringView<static> = "/server";
+const BLOCK: StringView<static> = "block-";
+
+public struct Groups {
+    /// The service's folder.
+    folder: String;
+}
+
+/// The service's folder by what /proc/self/cgroup says; null when this program is not in it.
+fn groupFolder(told: StringView) -> String? {
+    for (line in told.split("\n")) {
+        // The one of cgroup 2; the older ones have a number.
+        if (!line.startsWith("0::/")) { continue; }
+        var path = line[3..];
+        if (path.endsWith(OWN)) { path = path[..path.length - OWN.length]; }
+        if (!path.endsWith(SERVICE) || path.bytes()[path.length - SERVICE.length - 1] != '/') { return null; }
+        return Some(String.format($"{ROOT}{path}"));
+    }
+    return null;
+}
+
+fn writeGroup(path: StringView, text: StringView) -> bool {
+    var file = File.create(path).ok() ?? { return false; };
+    return file.write(text.bytes()).isOk();
+}
+
+impl Groups {
+    /// Moves this program into a group of its own, so that there can be others beside it. Null where that cannot be.
+    public fn open() -> Groups? {
+        if (!onLinux()) { return null; }
+        let told = procFile("/proc/self/cgroup");
+        let folder = groupFolder(told.view()) ?? { return null; };
+        let own = String.format($"{folder}{OWN}");
+        let _ = Directory.create(own.view());
+        let number = Process.id();
+        if (!writeGroup(
+            String.format($"{own}/cgroup.procs").view(),
+            String.format($"{number}").view(),
+        )) { return null; }
+        // Without this they are still apart, but what they take is not counted.
+        let _ = writeGroup(String.format($"{folder}/cgroup.subtree_control").view(), "+memory");
+        return Some(Groups { folder: folder });
+    }
+
+    /// The file that takes the numbers of a block's programs; "" when there can be none.
+    public fn make(borrow this, block: u64) -> String {
+        let folder = this.folder.view();
+        let _ = Directory.create(String.format($"{folder}/{BLOCK}{block}").view());
+        let file = String.format($"{folder}/{BLOCK}{block}/cgroup.procs");
+        return if ((File.kind(file.view()).ok() ?? null).isSome()) file else String.create();
+    }
+
+    /// Takes away the groups that nothing is in any more. The system keeps the others.
+    public fn sweep(borrow this) {
+        let folder = this.folder.view();
+        let all = Directory.list(folder).ok() ?? { return; };
+        for (one in all[..]) {
+            let name = one.view();
+            if (name.startsWith(BLOCK)) { let _ = Directory.remove(String.format($"{folder}/{name}").view()); }
+        }
+    }
+}

@@ -1292,6 +1292,17 @@ public fn setWindowsOpacity(window: u64, share: f64) {
     }
 }
 
+/// Whether programs that take pictures of the screen, or share it, are to be kept from a window: `window` is an HWND of this program.
+/// Safety: the type is SetWindowDisplayAffinity's. The numbers are WDA_EXCLUDEFROMCAPTURE and WDA_NONE.
+public fn setWindowsPrivate(window: u64, isPrivate: bool) {
+    let at = loaded("user32.dll", "SetWindowDisplayAffinity");
+    if (at == 0) { return; }
+    unsafe {
+        let does = at as extern "C" fn(usize, u32) -> i32;
+        does(window as usize, if (isPrivate) 0x11 else 0);
+    }
+}
+
 // ---- the console that this program itself runs in -------------------------------------------------------------------------
 
 /// Has our console give keys as a Unix terminal does, and heed what is written as one does; how both were. Null when it is none.

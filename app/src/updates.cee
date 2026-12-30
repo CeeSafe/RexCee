@@ -6,7 +6,7 @@ import rex_server;
 import rex_wire;
 
 const FIRST_LOOK_MS: u64 = 10000;
-const LOOK_EVERY_MS: u64 = 24 * 60 * 60 * 1000;
+const HOUR_MS: u64 = 60 * 60 * 1000;
 
 /// What the thread that asks found.
 struct Answered {
@@ -142,13 +142,17 @@ impl App {
         }).isOk();
     }
 
-    /// In each frame: takes the answer, and asks once a day when the configuration wants that.
+    /// In each frame: takes the answer, and asks as often as the configuration wants it.
     fn hearUpdate(borrow mut this) {
         let now = Timer.now();
         this.hearFetched();
-        let looks = this.config.looksForUpdates || (this.config.installsUpdates && systemName() == "mac");
+        var hours = this.config.looksEvery;
+        if (hours == 0 && this.config.installsUpdates && systemName() == "mac") { hours = 24; }
+        let looks = hours > 0;
+        // One that is chosen now counts at once.
+        if (this.updates.due > now + hours as u64 * HOUR_MS) { this.updates.due = now + hours as u64 * HOUR_MS; }
         if (looks && this.isMain() && !isPackaged() && now >= this.updates.due) {
-            this.updates.due = now + LOOK_EVERY_MS;
+            this.updates.due = now + hours as u64 * HOUR_MS;
             this.askForUpdate();
         }
         if (!this.updates.asks) { return; }
