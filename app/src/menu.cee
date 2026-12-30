@@ -309,18 +309,8 @@ impl App {
                 this.line.ask("window.move", params);
             }
             "join" => {
-                var beside = this.focusedBlock();
-                if (beside == 0) { return; }
                 // The first beside the block with the keys, the others under it.
-                var way: StringView = "right";
-                for (block in blocks[..]) {
-                    var params = blockParams(block);
-                    params.insert("beside", JsonValue.fromU64(beside));
-                    params.insert("way", JsonValue.string(way));
-                    this.line.ask("block.move", params);
-                    beside = block;
-                    way = "down";
-                }
+                this.joinBlocks(id, this.focusedBlock(), Way.Right);
             }
             "sessions" => {
                 let place = this.menu.at;

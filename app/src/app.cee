@@ -132,6 +132,11 @@ struct App {
     fieldFocus: bool;
     /// The split whose edge is dragged, or 0.
     dragged: u64;
+    /// The window whose tab or row the pointer was on in this frame, and that element; the one it rests on, and when the card comes.
+    over: u64;
+    overRow: u32;
+    rests: u64;
+    restsUntil: u64;
     finding: Finding;
     /// The floating block that is moved or sized, or 0; from where, and where it was.
     held: u64;
@@ -286,6 +291,10 @@ impl App {
         chosen: 0,
         fieldFocus: false,
         dragged: 0,
+        over: 0,
+        overRow: 0,
+        rests: 0,
+        restsUntil: 0,
         finding: Finding.none(),
         held: 0,
         sizes: false,

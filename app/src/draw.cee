@@ -75,6 +75,8 @@ impl App {
         ui.close();
         if (this.sidebar && right) { this.drawSide(mut ui, metrics); }
         this.drawNotice(mut ui);
+        this.drawCarried(mut ui);
+        this.drawCard(mut ui);
         if (this.asking == Asking.Find) {
             this.drawFind(mut ui, metrics);
         } else if (this.asking == Asking.Reading) {
@@ -110,6 +112,7 @@ impl App {
 
     fn drawSide(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         let c = this.colors;
+        var landing = Landing.none();
         var fold: u64 = 0;
         var to: u64 = 0;
         var toWindow: u64 = 0;
@@ -160,6 +163,7 @@ impl App {
             }
             ui.label(session.label.view(), this.sideLook(13.0, if (shown) c.ink else c.quiet).bold());
             if (folds || !lists) { this.drawFolded(mut ui, session); }
+            this.carrySession(mut ui, hashId(name.view()), id, mut landing);
             ui.close();
             let _ = ui.access(hashId(name.view()), AccessRole.Button, session.label.view().bytes());
             if (wantsMenu(ui, hashId(name.view()))) { menuFor = id; }
@@ -187,6 +191,7 @@ impl App {
                 if (this.state.blockAt(window.focused) is Some(b)) {
                     ui.label(whereOf(this.state.blocks[b]), this.sideLook(11.0, c.quiet));
                 }
+                this.carryRow(mut ui, hashId(row.view()), number, false, mut landing);
                 ui.close();
                 let _ = ui.access(hashId(row.view()), AccessRole.Button, this.windowTitle(window).bytes());
                 if (wantsMenu(ui, hashId(row.view()))) {
@@ -208,6 +213,7 @@ impl App {
         ui.close();
         let active = if (this.activity) this.drawActivity(mut ui) else 0;
         ui.close();
+        this.land(landing);
         if (fold != 0) { this.line.ask("session.fold", sessionParams(fold)); }
         if (active != 0) { this.showBlock(active); }
         if ((to != 0 || active != 0) && this.asking == Asking.Filter) { this.closeField(); }
@@ -247,6 +253,7 @@ impl App {
     /// `over` is the width of a bar that lies over the blocks.
     fn drawTabs(borrow mut this, ui: borrow mut Ui, over: f32?) {
         let c = this.colors;
+        var landing = Landing.none();
         var show: usize? = null;
         var close: u64 = 0;
         var menuFor: u64 = 0;
@@ -300,6 +307,7 @@ impl App {
                 ui.label("×", look(13.0, c.quiet));
                 ui.close();
                 let _ = ui.access(hashId(cross.view()), AccessRole.Button, "Close window".bytes());
+                this.carryRow(mut ui, hashId(tab.view()), number, true, mut landing);
                 ui.close();
                 let _ = ui.access(hashId(tab.view()), AccessRole.Button, this.windowTitle(window).bytes());
                 if (wantsMenu(ui, hashId(tab.view()))) { menuFor = number; }
@@ -317,6 +325,8 @@ impl App {
         let themes = plainButton(mut ui, this.colors, "tab-theme", "Theme");
         let palette = plainButton(mut ui, this.colors, "tab-commands", "Commands");
         ui.close();
+        this.takeOnBar(ui, hashId("tabs"), mut landing);
+        this.land(landing);
         if (update) { this.perform("updates"); }
         if (settings) { this.perform("settings"); }
         if (themes) { this.perform("themes"); }
@@ -419,6 +429,7 @@ impl App {
                     .when(placed.length > 1 && this.config.activeEdge, (s) => s.p(this.config.edgeWidth - 1.0)),
             );
             if (headed) { this.drawHead(mut ui, block, block == focused, zoomed == block); }
+            let _ = ui.dragSource(hashId(String.format($"head-{block}").view()), DragPayload.of(BLOCK_LOAD, block));
             let top = Area { x: room.x, y: room.y, w: room.w, h: HEAD_HEIGHT as f64 };
             if (this.config.headers == Headers.Hover && !p.down && within(ui, box, top) && !onOne(ui, box, over[..])) {
                 ui.open(Style.column().absolute().passthrough().left(0.0).top(0.0).z(6).w(Size.fixed(w)));
@@ -427,7 +438,10 @@ impl App {
             }
             this.drawTile(mut ui, metrics, i, block == focused);
             if (placed.length > 1) { this.drawOver(mut ui, block == focused, w, h); }
-            if (!onOne(ui, box, over[..])) { this.takeDrop(mut ui, hashId(name.view()), block, w, h); }
+            if (!onOne(ui, box, over[..])) {
+                this.takeDrop(mut ui, hashId(name.view()), block, w, h);
+                this.takeCarried(mut ui, hashId(name.view()), block, w, h);
+            }
             ui.close();
             if (follows && block != focused && this.pointed != block && ui.hovered(name.view()) && !onOne(
                 ui,

@@ -526,7 +526,10 @@ impl Server {
                 return done();
             }
             "block.apart" => {
+                let session = numberAt(params, "session");
+                if (session is Some(s)) { if (this.state.sessionAt(s).isNull()) { return refused("no such session"); } }
                 let window = this.state.moveOut(block) ?? { return refused("it has a window to itself"); };
+                if (session is Some(s)) { let _ = this.state.moveWindow(window, s, MOST_CELLS as usize); }
                 return one("window", window);
             }
             "block.aside" => {

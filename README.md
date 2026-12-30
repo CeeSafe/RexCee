@@ -270,6 +270,11 @@ A secondary click on a terminal or its head, on a window's tab or on a session o
 that does not show can be read, muted, renamed, moved and closed there without going to it. When a program in the terminal takes the
 mouse, the click there is the program's; the block's head and the sidebar still show their menus.
 
+With the mouse, windows go to another place by their tab or their row in the sidebar: between others, onto a session, or onto a side of a
+terminal, where their blocks then are. A block goes by its head to a side of another block, onto its middle to change places with it, onto a
+window's tab, or beside the tabs to get a window of its own. Sessions go up and down by their row. A pointer that rests on a tab or a row
+shows a card with what is in that window; `window-cards = off` has none.
+
 Files that you drop on a terminal are written there as paths; on another computer they are sent first, in the same way. Pasting does it with a picture
 from the clipboard, if there is no text in it (macOS and Windows). Links that programs open, such as a login page, open where the window is: `BROWSER` is set
 for them on macOS and Linux, and a link from another computer asks first. `links-to-window = off` leaves that alone.

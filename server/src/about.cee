@@ -149,7 +149,7 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     method("block.move", "block:number beside:number way:way? ratio:part?", "", "Puts a block beside another"),
     method("block.widen", "block:number way:way amount:part?", "", "Moves a block's edge"),
     method("block.rename", "block:number name:text", "", "Labels a block"),
-    method("block.apart", "block:number", "window:number", "Gives a block a window of its own"),
+    method("block.apart", "block:number session:number?", "window:number", "Gives a block a window of its own"),
     method("block.aside", "block:number", "", "Sends a block to the background"),
     method(
         "block.clear",

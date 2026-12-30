@@ -145,7 +145,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 89;
+public const SETTINGS: usize = 90;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -229,6 +229,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("badge-for", "Count in the Dock When a Program Is", SettingKind.Text),
     setting("activity", "Activity in the Sidebar at the Start", SettingKind.Switch),
     setting("activity-order", "Order of Activity", SettingKind.Choice("urgency session")),
+    setting("window-cards", "Cards at Tabs", SettingKind.Switch),
     setting("activity-idle", "Idle Programs in Activity", SettingKind.Switch),
     setting("windows-in", "Where Windows Are Listed", SettingKind.Choice("both tabs sidebar")),
     setting("links-to-window", "Links of Programs Open Where the Window Is", SettingKind.Switch),
@@ -398,6 +399,7 @@ impl Config {
         "badge-for" => statesOf(this.badgeFor),
         "activity" => wordOf(this.activity),
         "activity-order" => String.from(if (this.byUrgency) "urgency" else "session"),
+        "window-cards" => wordOf(this.windowCards),
         "activity-idle" => wordOf(this.showsIdle),
         "windows-in" => String.from(match (this.windowsIn) {
             WindowsIn.Both => "both",
@@ -606,6 +608,7 @@ impl Config {
             "sound-volume" => { this.soundVolume = number; }
             "activity" => { this.activity = on; }
             "activity-order" => { this.byUrgency = value == "urgency"; }
+            "window-cards" => { this.windowCards = on; }
             "activity-idle" => { this.showsIdle = on; }
             "windows-in" => {
                 this.windowsIn = if (value == "tabs") WindowsIn.Tabs

@@ -179,6 +179,8 @@ public struct Config {
     public activity: bool;
     public byUrgency: bool;
     public showsIdle: bool;
+    /// Whether a card tells what is in a window when the pointer rests on its tab.
+    public windowCards: bool;
     public windowsIn: WindowsIn;
     /// The window has the icon in the tray or the menu bar started.
     public tray: bool;
@@ -300,6 +302,7 @@ impl Config {
         activity: true,
         byUrgency: true,
         showsIdle: false,
+        windowCards: true,
         windowsIn: WindowsIn.Both,
         tray: true,
         shell: String.create(),
@@ -870,6 +873,8 @@ public fn sample() -> String {
         # activity = on
         # activity-order = urgency
         # activity-idle = off
+        # A card with a window's blocks, when the pointer rests on its tab or its row in the sidebar.
+        # window-cards = on
         # Where windows are listed: both, tabs or sidebar.
         # windows-in = both
         # the icon in the tray, on a Mac in the menu bar

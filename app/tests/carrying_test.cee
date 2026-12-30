@@ -1,0 +1,28 @@
+// Where something goes that the pointer lets go.
+
+import rex_model;
+
+@test
+fn theNearestSideTakesIt() {
+    assert(wayName(sideOf(partAt(0.1, 0.5, true))) == "left");
+    assert(wayName(sideOf(partAt(0.9, 0.4, true))) == "right");
+    assert(wayName(sideOf(partAt(0.5, 0.05, true))) == "up");
+    assert(wayName(sideOf(partAt(0.6, 0.95, true))) == "down");
+}
+
+@test
+fn theMiddleIsOnlyForBlocks() {
+    assert(partAt(0.5, 0.5, true) is Part.Middle);
+    assert(!(partAt(0.5, 0.45, false) is Part.Middle));
+}
+
+@test
+fn aPlaceCountsWithoutTheOneThatMoves() {
+    assert(placeAfterMove(Some(0), 2, true) == 2);
+    assert(placeAfterMove(Some(0), 2, false) == 1);
+    assert(placeAfterMove(Some(2), 0, false) == 0);
+    assert(placeAfterMove(Some(1), 0, true) == 1);
+    assert(placeAfterMove(null, 1, true) == 2);
+}
+
+fn sideOf(part: Part) -> Way => match (part) { Part.Side(way) => way, Part.Middle => Way.Left };

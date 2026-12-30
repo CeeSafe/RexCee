@@ -46,7 +46,7 @@ fn allGroups() -> [FormGroup<static>; GROUPS] => [
     group(2, "Scrolling", "wheel-speed alt-wheel-speed wheel-zooms scrollback"),
     group(2, "Mouse and Keyboard", "copy-on-select middle-click-pastes alt-click-moves option-key write-sends"),
     group(2, "Shell", "shell terminal-type ssh-agent"),
-    group(3, "Tabs", "windows-in tab-bar tabs-at wide-tabs"),
+    group(3, "Tabs", "windows-in tab-bar tabs-at wide-tabs window-cards"),
     group(3, "Sidebar", "sidebar sidebar-at sidebar-width sidebar-text-size"),
     group(3, "Splits and Focus", "even-splits focus-wraps focus-follows-mouse"),
     group(3, "Floating Blocks", "floats-corner"),

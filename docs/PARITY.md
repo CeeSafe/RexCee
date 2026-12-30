@@ -61,6 +61,17 @@ A fifth comparison, after 1.5.1, read the pages on custom UI, program resume and
 | 46 | **Keys in the settings.** Pressed instead of written, grouped, and searched by what they are | done: also the quick terminal's key. Not: keys that follow one another, which are written in the file |
 | 47 | **Rules for a company's computers.** Settings that an administrator fixes in a file that the user cannot change | done: docs/ADMINISTRATORS.md. Also turns off other computers, and pairing. Not: a profile of macOS, and an oldest version |
 
+A sixth comparison, after 1.6.0, read the pages on resume rules, on Windows and on servers, and the list of changes up to 29 December 2026.
+It found:
+
+| Phase | What comes | State |
+|---|---|---|
+| 48 | **The mouse.** Windows and blocks go to another place by dragging them; a card with what is in a window, when the pointer rests on it | done. Not: files between the list and other apps, and floating blocks, which a drag moves inside their window |
+| 49 | **Rules for what starts again.** Which programs, and in which folders; programs that do not say themselves how | next |
+| 50 | **Other computers and servers.** RexCee put on another computer from here, over ssh; what to check when one cannot be reached; a server that starts with the computer | |
+| 51 | **Windows.** An entry in Explorer's menu for a folder, a number at the taskbar's button, sessions of coding agents that come back | |
+| 52 | **Smaller things.** `%` in copy mode, Ctrl+J and Ctrl+K in lists, a question before a link whose text names another address, the 256 colours by the theme, states that can be hidden each, what a blocked program says in place of its window's title | |
+
 These wait for CeeUI or CeeSafe: ligatures, the pace of the cursor's blinking, smooth scrolling, trackpad
 gestures, animations, an icon in Linux's tray, windows whose background alone is clear, and edges of terminals in a program's colour.
 

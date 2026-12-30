@@ -1,0 +1,421 @@
+// What the pointer carries to another place: a window by its tab or its row, a block by its heading, a session by its row. And the
+// card that tells what is in a window on whose tab or row the pointer rests.
+
+import ceeui;
+import json;
+import rex_model;
+import rex_wire;
+
+const WINDOW_LOAD: u32 = 0x5701;
+const BLOCK_LOAD: u32 = 0x5702;
+const SESSION_LOAD: u32 = 0x5703;
+
+/// How long the pointer rests before the card comes.
+const REST_MS: u64 = 600;
+const NEVER: u64 = 0xFFFFFFFFFFFFFFFF;
+const CARD_WIDTH: f32 = 300.0;
+/// What a block has there: its name, and a line under it when there is something to tell.
+const CARD_ROW: f32 = 20.0;
+const CARD_LINE: f32 = 16.0;
+const MOST_CARD_BLOCKS: usize = 8;
+
+/// Where something was let go.
+enum Onto {
+    Nothing,
+    Window,
+    Session,
+    /// The bar with the tabs, beside these.
+    Bar,
+}
+
+/// What the rows and tabs saw of the pointer in a frame.
+struct Landing {
+    onto: Onto;
+    /// The window or the session that it was let go on, and on which half.
+    to: u64;
+    after: bool;
+    kind: u32;
+    load: u64;
+    /// The window whose tab or row is under the pointer, or 0, and that element.
+    over: u64;
+    row: u32;
+}
+
+impl Landing {
+    fn none() -> Landing => Landing {
+        onto: Onto.Nothing, to: 0, after: false, kind: 0, load: 0, over: 0, row: 0,
+    };
+
+    fn on(borrow mut this, onto: Onto, to: u64, after: bool, what: DragPayload) {
+        this.onto = onto;
+        this.to = to;
+        this.after = after;
+        this.kind = what.kind;
+        this.load = what.value;
+    }
+}
+
+/// The part of a block that something is let go on: a side, or the middle.
+enum Part {
+    Side(Way),
+    Middle,
+}
+
+/// The side that is nearest, by parts of the width and height; the middle only where that is asked for.
+fn partAt(x: f32, y: f32, middle: bool) -> Part {
+    let nearest = x.min(1.0 - x).min(y).min(1.0 - y);
+    if (middle && nearest > 0.3) { return Part.Middle; }
+    if (nearest == x) { return Part.Side(Way.Left); }
+    if (nearest == 1.0 - x) { return Part.Side(Way.Right); }
+    return Part.Side(if (nearest == y) Way.Up else Way.Down);
+}
+
+/// Where a list has one that is put before or after another, counted once it has left its own place.
+fn placeAfterMove(from: usize?, to: usize, after: bool) -> usize {
+    let place = if (after) to + 1 else to;
+    return match (from) { Some(f) => if (f < place) place - 1 else place, null => place };
+}
+
+/// The half that something gets, in points of the block's place.
+fn halfOf(part: Part, w: f32, h: f32) -> Rect => match (part) {
+    Part.Middle => Rect { x: 0.0, y: 0.0, w: w, h: h },
+    Part.Side(Way.Left) => Rect { x: 0.0, y: 0.0, w: w / 2.0, h: h },
+    Part.Side(Way.Right) => Rect { x: w / 2.0, y: 0.0, w: w / 2.0, h: h },
+    Part.Side(Way.Up) => Rect { x: 0.0, y: 0.0, w: w, h: h / 2.0 },
+    Part.Side(Way.Down) => Rect { x: 0.0, y: h / 2.0, w: w, h: h / 2.0 },
+};
+
+fn wayName(way: Way) -> StringView => match (way) {
+    Way.Left => "left",
+    Way.Right => "right",
+    Way.Up => "up",
+    Way.Down => "down",
+};
+
+impl App {
+    /// For a tab or a row that is open: it can be carried off, and takes what is let go on it. `across` tells that its neighbours are
+    /// at its sides.
+    fn carryRow(borrow this, ui: borrow mut Ui, h: u32, window: u64, across: bool, landing: borrow mut Landing) {
+        let _ = ui.dragSource(h, DragPayload.of(WINDOW_LOAD, window));
+        if (ui.overHash(h)) {
+            landing.over = window;
+            landing.row = h;
+        }
+        this.takeBeside(mut ui, h, WINDOW_LOAD, window, across, mut landing);
+        this.takeInto(mut ui, h, BLOCK_LOAD, Onto.Window, window, mut landing);
+    }
+
+    /// For the row of a session that is open.
+    fn carrySession(borrow this, ui: borrow mut Ui, h: u32, session: u64, landing: borrow mut Landing) {
+        let _ = ui.dragSource(h, DragPayload.of(SESSION_LOAD, session));
+        this.takeBeside(mut ui, h, SESSION_LOAD, session, false, mut landing);
+        this.takeInto(mut ui, h, WINDOW_LOAD, Onto.Session, session, mut landing);
+        this.takeInto(mut ui, h, BLOCK_LOAD, Onto.Session, session, mut landing);
+    }
+
+    /// One of the same kind goes before or after it: a line shows where.
+    fn takeBeside(
+        borrow this,
+        ui: borrow mut Ui,
+        h: u32,
+        kind: u32,
+        id: u64,
+        across: bool,
+        landing: borrow mut Landing,
+    ) {
+        let box = ui.boxOfHash(h) ?? { return; };
+        let p = ui.dragPosition();
+        let after = if (across) p.x > box.x + box.w / 2.0 else p.y > box.y + box.h / 2.0;
+        match (ui.dropTarget(h, kind)) {
+            DropState.Away => {}
+            DropState.Over(what) => {
+                if (what.value == id) { return; }
+                let line = Style.box().absolute().passthrough().z(5).bg(this.colors.accent);
+                ui.open(if (across) line.top(0.0).left(if (after) box.w - 2.0 else 0.0).w(Size.fixed(2.0)).h(
+                    Size.fixed(box.h),
+                )
+                    else line.left(0.0).top(if (after) box.h - 2.0 else 0.0).h(Size.fixed(2.0)).w(Size.fixed(box.w)));
+                ui.close();
+            }
+            DropState.Dropped(what) => {
+                landing.on(if (kind == SESSION_LOAD) Onto.Session else Onto.Window, id, after, what);
+            }
+        }
+    }
+
+    /// One of another kind goes into it.
+    fn takeInto(borrow this, ui: borrow mut Ui, h: u32, kind: u32, onto: Onto, id: u64, landing: borrow mut Landing) {
+        let box = ui.boxOfHash(h) ?? { return; };
+        match (ui.dropTarget(h, kind)) {
+            DropState.Away => {}
+            DropState.Over(_) => {
+                ui.open(
+                    Style.box().absolute().passthrough().left(0.0).top(0.0).z(5).w(Size.fixed(box.w)).h(
+                        Size.fixed(box.h),
+                    ).rounded(Radius.Md).border(2.0, this.colors.accent),
+                );
+                ui.close();
+            }
+            DropState.Dropped(what) => {
+                landing.on(onto, id, true, what);
+            }
+        }
+    }
+
+    /// The bar takes what is let go beside its tabs.
+    fn takeOnBar(borrow this, ui: borrow Ui, h: u32, landing: borrow mut Landing) {
+        if (landing.onto != Onto.Nothing) { return; }
+        for (kind in [WINDOW_LOAD, BLOCK_LOAD]) {
+            if (ui.dropTarget(h, kind) is DropState.Dropped(what)) { landing.on(Onto.Bar, 0, true, what); }
+        }
+    }
+
+    /// Once the rows are drawn: what was let go on them goes there.
+    fn land(borrow mut this, landing: Landing) {
+        if (landing.over != 0) {
+            this.over = landing.over;
+            this.overRow = landing.row;
+        }
+        match (landing.onto) {
+            Onto.Nothing => {}
+            Onto.Window => {
+                if (landing.kind == BLOCK_LOAD) {
+                    this.blockInto(landing.load, landing.to);
+                } else {
+                    this.windowBeside(landing.load, landing.to, landing.after);
+                }
+            }
+            Onto.Session => {
+                if (landing.kind == SESSION_LOAD) {
+                    this.sessionBeside(landing.load, landing.to, landing.after);
+                } else {
+                    this.intoSession(landing.kind, landing.load, landing.to);
+                }
+            }
+            Onto.Bar => {
+                let s = this.shownSession() ?? { return; };
+                let session = this.state.sessions[s].id;
+                if (landing.kind == WINDOW_LOAD) {
+                    this.windowTo(landing.load, session);
+                } else if (!this.isAlone(landing.load)) {
+                    this.line.ask("block.apart", blockParams(landing.load));
+                }
+            }
+        }
+    }
+
+    fn windowBeside(borrow mut this, window: u64, other: u64, after: bool) {
+        if (window == other) { return; }
+        let from = this.state.windowAt(window) ?? { return; };
+        let to = this.state.windowAt(other) ?? { return; };
+        let place = placeAfterMove(if (from.session == to.session) Some(from.window) else null, to.window, after);
+        if (from.session == to.session && place == from.window) { return; }
+        var params = windowParams(window);
+        params.insert("session", JsonValue.fromU64(this.state.sessions[to.session].id));
+        params.insert("place", JsonValue.fromU64(place as u64));
+        this.line.ask("window.move", params);
+    }
+
+    /// After a session's other windows.
+    fn windowTo(borrow mut this, window: u64, session: u64) {
+        var params = windowParams(window);
+        params.insert("session", JsonValue.fromU64(session));
+        this.line.ask("window.move", params);
+    }
+
+    fn sessionBeside(borrow mut this, session: u64, other: u64, after: bool) {
+        let from = this.state.sessionAt(session) ?? { return; };
+        let to = this.state.sessionAt(other) ?? { return; };
+        let place = placeAfterMove(Some(from), to, after);
+        if (place == from) { return; }
+        var params = sessionParams(session);
+        params.insert("place", JsonValue.fromU64(place as u64));
+        this.line.ask("session.move", params);
+    }
+
+    fn intoSession(borrow mut this, kind: u32, load: u64, session: u64) {
+        let window = if (kind == WINDOW_LOAD) load else this.windowOf(load);
+        let at = this.state.windowAt(window) ?? { return; };
+        let same = this.state.sessions[at.session].id == session;
+        if (kind == WINDOW_LOAD || this.isAlone(load)) {
+            if (!same) { this.windowTo(window, session); }
+            return;
+        }
+        var params = blockParams(load);
+        params.insert("session", JsonValue.fromU64(session));
+        this.line.ask("block.apart", params);
+    }
+
+    fn blockInto(borrow mut this, block: u64, window: u64) {
+        if (this.windowOf(block) == window) { return; }
+        let at = this.state.windowAt(window) ?? { return; };
+        this.blockBeside(block, this.state.sessions[at.session].windows[at.window].focused, Way.Right);
+    }
+
+    fn blockBeside(borrow mut this, block: u64, beside: u64, way: Way) {
+        var params = blockParams(block);
+        params.insert("beside", JsonValue.fromU64(beside));
+        params.insert("way", JsonValue.string(wayName(way)));
+        this.line.ask("block.move", params);
+    }
+
+    /// All blocks of a window beside a block: the first at that side, the others under it.
+    fn joinBlocks(borrow mut this, window: u64, beside: u64, way: Way) {
+        let at = this.state.windowAt(window) ?? { return; };
+        if (beside == 0 || this.windowOf(beside) == window) { return; }
+        let blocks = this.state.sessions[at.session].windows[at.window].blocks();
+        var last = beside;
+        var side = way;
+        for (block in blocks[..]) {
+            this.blockBeside(block, last, side);
+            last = block;
+            side = Way.Down;
+        }
+    }
+
+    fn windowOf(borrow this, block: u64) -> u64 {
+        let at = this.state.spotOf(block) ?? { return 0; };
+        return this.state.sessions[at.session].windows[at.window].id;
+    }
+
+    fn isAlone(borrow this, block: u64) -> bool {
+        let at = this.state.spotOf(block) ?? { return false; };
+        return this.state.sessions[at.session].windows[at.window].blocks().length < 2;
+    }
+
+    /// For a block's place that is open: another block goes to a side of it or changes places with it, a window's blocks go to a side.
+    fn takeCarried(borrow mut this, ui: borrow mut Ui, tile: u32, block: u64, w: f32, h: f32) {
+        let box = ui.boxOfHash(tile) ?? { return; };
+        let p = ui.dragPosition();
+        let (x, y) = ((p.x - box.x) / box.w.max(1.0), (p.y - box.y) / box.h.max(1.0));
+        for (kind in [WINDOW_LOAD, BLOCK_LOAD]) {
+            let part = partAt(x, y, kind == BLOCK_LOAD);
+            match (ui.dropTarget(tile, kind)) {
+                DropState.Away => {}
+                DropState.Over(what) => {
+                    if (this.isOwn(what, block)) { return; }
+                    // The half that it gets.
+                    let half = halfOf(part, w, h);
+                    ui.open(
+                        Style.box().absolute().passthrough().left(half.x).top(half.y).z(30).w(Size.fixed(half.w)).h(
+                            Size.fixed(half.h),
+                        ).bg(this.colors.accent & 0xFFFFFF00 | 0x22).border(2.0, this.colors.accent),
+                    );
+                    ui.close();
+                }
+                DropState.Dropped(what) => {
+                    if (this.isOwn(what, block)) { return; }
+                    match (part) {
+                        Part.Middle => {
+                            var params = blockParams(what.value);
+                            params.insert("with", JsonValue.fromU64(block));
+                            this.line.ask("block.swap", params);
+                        }
+                        Part.Side(way) => {
+                            if (kind == BLOCK_LOAD) {
+                                this.blockBeside(what.value, block, way);
+                            } else {
+                                this.joinBlocks(what.value, block, way);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether it would go beside itself.
+    fn isOwn(borrow this, what: DragPayload, block: u64) -> bool =>
+        if (what.kind == BLOCK_LOAD) what.value == block else this.windowOf(block) == what.value;
+
+    /// What is carried, by its name, at the pointer.
+    fn drawCarried(borrow this, ui: borrow mut Ui) {
+        let what = ui.dragging() ?? { return; };
+        let c = this.colors;
+        let name: StringView = match (what.kind) {
+            WINDOW_LOAD => {
+                let at = this.state.windowAt(what.value) ?? { return; };
+                this.windowTitle(this.state.sessions[at.session].windows[at.window])
+            }
+            BLOCK_LOAD => this.blockTitle(this.state.blockAt(what.value) ?? { return; }),
+            SESSION_LOAD => this.state.sessions[this.state.sessionAt(what.value) ?? { return; }].label.view(),
+            _ => { return; }
+        };
+        let p = ui.dragPosition();
+        ui.open(
+            Style.row().id("carried").fixed().passthrough().left(p.x + 12.0).top(p.y + 12.0).z(400).px(10.0).py(5.0)
+                .rounded(Radius.Md).bg(c.raised).border(1.0, c.accent),
+        );
+        ui.label(name, look(12.0, c.ink));
+        ui.close();
+    }
+
+    fn cardRow(borrow this, block: u64) -> f32 {
+        let b = this.state.blockAt(block) ?? { return CARD_ROW; };
+        let one = borrow this.state.blocks[b];
+        return if (one.running && one.report.doing == Doing.Nothing) CARD_ROW else CARD_ROW + CARD_LINE;
+    }
+
+    /// The card of the window whose tab or row the pointer rests on: its blocks, and what they do.
+    fn drawCard(borrow mut this, ui: borrow mut Ui) {
+        let now = Timer.now();
+        let over = replace(mut this.over, 0);
+        if (over != this.rests) {
+            this.rests = over;
+            this.restsUntil = now + REST_MS;
+        }
+        if (over == 0 || !this.config.windowCards) { return; }
+        // After a press it does not come before the pointer was elsewhere.
+        if (ui.pointer().down || this.asking != Asking.Nothing) { this.restsUntil = NEVER; }
+        if (this.restsUntil == NEVER) { return; }
+        if (now < this.restsUntil) {
+            ui.requestFrameAfter(round<f64>(this.restsUntil - now) / 1000.0);
+            return;
+        }
+        let at = this.state.windowAt(over) ?? { return; };
+        let row = ui.boxOfHash(this.overRow) ?? { return; };
+        let c = this.colors;
+        let window = borrow this.state.sessions[at.session].windows[at.window];
+        let blocks = window.blocks();
+        let shown = blocks.length.min(MOST_CARD_BLOCKS);
+        let screen = ui.screenSize();
+        var high: f32 = 48.0;
+        for (i in 0..shown) { high += this.cardRow(blocks[i]) + 4.0; }
+        let inBar = this.overRow == hashId(String.format($"tab-{over}").view());
+        let above = if (this.config.tabsBelow) row.y - high - 6.0 else row.y + row.h + 6.0;
+        let beside = if (this.config.sidebarRight) row.x - CARD_WIDTH - 14.0 else row.x + row.w + 14.0;
+        let x = if (inBar) row.x else beside;
+        let y = if (inBar) above else row.y;
+        ui.open(
+            Style.column().id("window-card").fixed().passthrough().left(
+                x.min(screen.w - CARD_WIDTH - 8.0).max(8.0),
+            ).top(y.min(screen.h - high - 8.0).max(8.0)).z(300).w(Size.fixed(CARD_WIDTH)).p(10.0).gap(4.0)
+                .rounded(Radius.Lg).bg(c.side).border(1.0, c.edge).clip(),
+        );
+        ui.label(this.windowTitle(window), look(13.0, c.ink).bold());
+        for (i in 0..shown) {
+            let b = this.state.blockAt(blocks[i]) ?? { continue; };
+            let one = borrow this.state.blocks[b];
+            ui.open(
+                Style.column().w(Size.grow()).h(Size.fixed(this.cardRow(blocks[i]))).justify(Justify.Center).clip(),
+            );
+            ui.open(Style.row().w(Size.grow()).gap(6.0).alignXY(AxisAlign.Start, AxisAlign.Center));
+            this.drawSign(mut ui, one.report.doing, if (one.unread) c.accent else 0);
+            ui.label(this.blockTitle(b), look(12.0, if (blocks[i] == window.focused) c.ink else c.quiet));
+            ui.label(whereOf(one), look(11.0, c.quiet));
+            ui.close();
+            if (!one.running) {
+                let exit = one.exit;
+                ui.labelFormat($"ended with {exit}", look(11.0, if (exit == 0) c.quiet else c.alarm));
+            } else if (one.report.doing != Doing.Nothing) {
+                ui.label(one.report.line().view(), look(11.0, c.quiet));
+            }
+            ui.close();
+        }
+        if (blocks.length > shown) {
+            let more = blocks.length - shown;
+            ui.labelFormat($"and {more} more", look(11.0, c.quiet));
+        }
+        ui.close();
+    }
+}
