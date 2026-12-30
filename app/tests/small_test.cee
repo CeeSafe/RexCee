@@ -1,0 +1,45 @@
+@test
+fn aBadgeShowsItsNumber() -> Result<void, TestFailure> {
+    Check.isTrue(badgePixels(0).length == 0, "none for nothing")?;
+    let one = badgePixels(1);
+    Check.isTrue(one.length == BADGE_SIDE * BADGE_SIDE, "a square")?;
+    Check.isTrue(one[0] == 0 && one[one.length - 1] == 0, "with clear corners")?;
+    // The foot of a 1 is wide, and it is stored first.
+    let foot = 7 * BADGE_SIDE + 11;
+    let head = (BADGE_SIDE - 8) * BADGE_SIDE + 11;
+    Check.isTrue(one[foot] == BADGE_INK && one[head] == BADGE_BACK, "the right way up")?;
+    Check.isTrue(badgePixels(10)[..] == badgePixels(400)[..], "9+ from ten on")?;
+    return Check.equalText("2 programs want you", badgeWords(2).view());
+}
+
+@test
+fn aDriveIsAFolder() -> Result<void, TestFailure> {
+    Check.equalText("C:\\", folderGiven("C:\"").view())?;
+    Check.equalText("C:\\", folderGiven("C:\" ").view())?;
+    return Check.equalText("C:\\a b", folderGiven("C:\\a b").view());
+}
+
+@test
+fn aLinkMayPoseAsAnother() -> Result<void, TestFailure> {
+    let real = "https://evil.example/x";
+    for (words in ["https://bank.example", "www.bank.example/login", "bank.com", " bank.com/a ", "HTTP://bank.example:80", "https://ev.example…"]) {
+        Check.isTrue(posesAs(words, real), words)?;
+    }
+    for (words in ["https://evil.example", "http://www.EVIL.example/other", "https://evil.exam…", "README.md", "src/main.rs", "here", "see bank.com",
+        "me@bank.com", "v1.2.3", "#12", ""]) {
+        Check.isTrue(!posesAs(words, real), words)?;
+    }
+    Check.isTrue(posesAs("https://bank.com", "https://bank.com@evil.example/"), "a name before the @ is none of a computer")?;
+    return Check.isTrue(posesAs("bank.com", "ssh://other.example"), "with any scheme");
+}
+
+@test
+fn bracketsHaveTheirOther() -> Result<void, TestFailure> {
+    let text = "if (a[1] + (b)) {\n  x\n}";
+    let end = 17usize;
+    Check.isTrue(pairOf(text.bytes(), 3, end) == Some(14), "outer")?;
+    Check.isTrue(pairOf(text.bytes(), 14, end) == Some(3), "and back")?;
+    Check.isTrue(pairOf(text.bytes(), 0, end) == Some(14), "the first one behind the caret")?;
+    Check.isTrue(pairOf(text.bytes(), 16, end) == Some(text.length - 1), "over lines")?;
+    return Check.isTrue(pairOf("a ( b".bytes(), 0, 5).isNull(), "none alone");
+}

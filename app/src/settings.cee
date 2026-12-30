@@ -138,8 +138,8 @@ impl App {
         }
         let count = titles.length;
         this.chosen = this.chosen.min(count - 1);
-        if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % count; }
-        if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + count - 1) % count; }
+        if (goesDown(ui)) { this.chosen = (this.chosen + 1) % count; }
+        if (goesUp(ui)) { this.chosen = (this.chosen + count - 1) % count; }
         var taken: usize? = if (entered) Some(this.chosen) else null;
         if (this.opening.length > 0) {
             // Its beginning tells where it leads, and a long one would run out of the card.

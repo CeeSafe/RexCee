@@ -137,6 +137,11 @@ public struct Config {
     public tabsBelow: bool;
     public sidebarRight: bool;
     public tabSigns: bool;
+    /// The states of programs that show there, and whether what a program waits for takes the title's place.
+    public signsFor: String;
+    public tellsWaiting: bool;
+    /// Ctrl+J and Ctrl+K go through lists.
+    public listKeys: bool;
     public outsideCommands: bool;
     /// How much a window of the app covers of what is behind it, in percent.
     public opacity: f32;
@@ -274,6 +279,9 @@ impl Config {
         tabsBelow: false,
         sidebarRight: false,
         tabSigns: true,
+        signsFor: String.from("working blocked error done"),
+        tellsWaiting: true,
+        listKeys: true,
         outsideCommands: true,
         opacity: 100.0,
         keepsEmpty: false,
@@ -880,6 +888,9 @@ public fn sample() -> String {
         # sounds-for = none
         # sound-volume = 50
         # badge-for = blocked error done
+        # signs-for = working blocked error done
+        # tab-messages = on
+        # list-keys = on
         # The list of that in the sidebar, by urgency or by session, and whether idle programs are in it.
         # activity = on
         # activity-order = urgency

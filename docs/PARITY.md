@@ -70,10 +70,11 @@ It found:
 | 49 | **Rules for what starts again.** Which programs, and in which folders; programs that do not say themselves how | done: `again` lines in the configuration. Not: on Windows, a program that says nothing; and rules in the settings' form |
 | 50 | **Other computers and servers.** RexCee put on another computer from here, over ssh; what to check when one cannot be reached; a server that starts with the computer | done: `rexcee hosts install`, advice in the window and in `hosts check`, `server install --at-boot` on Linux. Not: on Windows, whose Defender takes a program for harmful that has itself started so; a server that several users share |
 | 51 | **Windows.** An entry in Explorer's menu for a folder, a number at the taskbar's button, sessions of coding agents that come back | done: the installer writes the entry, for folders, drives and the empty place in a folder; Claude Code and Codex come back after a restart. Tried on Windows 11 with a program that plays the agent; the number has not been seen at a real taskbar. Not: an entry in the first menu of Windows 11, which takes a package that is signed, nor any from the Store's package |
-| 52 | **Smaller things.** `%` in copy mode, Ctrl+J and Ctrl+K in lists, a question before a link whose text names another address, the 256 colours by the theme, states that can be hidden each, what a blocked program says in place of its window's title | next |
+| 52 | **Smaller things.** `%` in copy mode, Ctrl+J and Ctrl+K in lists, a question before a link whose text names another address, the 256 colours by the theme, states that can be hidden each, what a blocked program says in place of its window's title | done, but for the 256 colours, which the terminal of CeeSafe's editor fixes (CEESAFE_FINDINGS.md, 41) |
 
 These wait for CeeUI or CeeSafe: ligatures, the pace of the cursor's blinking, smooth scrolling, trackpad
-gestures, animations, an icon in Linux's tray, windows whose background alone is clear, and edges of terminals in a program's colour.
+gestures, animations, an icon in Linux's tray, windows whose background alone is clear, edges of terminals in a program's colour, the colours
+from 16 to 255 by the theme, and links with words of their own in a window that comes to a session later.
 
 ## What needs a decision
 

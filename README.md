@@ -287,6 +287,7 @@ for them on macOS and Linux, and a link from another computer asks first. `links
 Links in a terminal open with a click while Command is held, or Ctrl on Windows and Linux: addresses, those that programs put behind
 words, and files and folders of this computer by their names, also with a line behind them (`main.cee:12`). A link that leads to another
 program, such as `ssh://` or `vscode://`, asks first, and so does a file that opening may run. `app-links` and `trusted-links` change that.
+A link whose words are an address on another computer than the one it leads to asks as well, and shows where it leads.
 
 The program that has your keys may put text on the clipboard (OSC 52), as editors and tmux do on other computers. When it wants to read
 the clipboard, you are asked: `clipboard-write` and `clipboard-read`.
@@ -316,7 +317,9 @@ rexcee wait -b tests --state done --for 10m     # wait for what a program says
 rexcee mute tests                               # hear nothing of that window; --off to hear it again
 ```
 
-`notices-for`, `sounds-for` and `badge-for` choose for which states you get a notification, a sound and a number at the icon in the Dock or at the taskbar's button on Windows. "Filter Sidebar"
+`notices-for`, `sounds-for` and `badge-for` choose for which states you get a notification, a sound and a number at the icon in the Dock or at the taskbar's button on Windows,
+and `signs-for` which show on tabs. While a program waits for you or has failed, its tab says what it told instead of the title; `tab-messages = off`
+leaves the title. "Filter Sidebar"
 finds windows by name or folder, a click on the arrow folds a session, and `windows-in` lists windows in the tabs, the sidebar or both.
 `tab-bar = hover` and `block-headers = hover` hide the bar with the tabs and the lines above blocks until the pointer is there, and
 `window-icons = on` gives each window a sign for its program. The block with the keys has an edge with `active-edge = on`, whose
@@ -409,7 +412,7 @@ have allowed it there with `/hooks`.
 
 ### Settings
 
-"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 90 of them, on pages: general, appearance, terminal,
+"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 93 of them, on pages: general, appearance, terminal,
 windows, quick terminal, notifications, links and clipboard, sessions, computers, keys, colours, and the file. On a Mac the menu "Settings"
 opens each page; everywhere the list of commands does ("Settings: Terminal"). The field at the top finds a setting or a command by its name, and a
 command by what it belongs to or by its keys, such as `ctrl shift d`.
@@ -419,7 +422,7 @@ command by what it belongs to or by its keys, such as `ctrl shift d`.
 - Keys: choose a command, then press its keys; they count at once. RexCee's own keys do nothing meanwhile, but those that the system keeps for
   itself cannot be pressed. You can also choose them by buttons. Keys that do something else are taken over only by "Take Them Over".
 - Fonts: the installed ones for code are in a list, as far as their files' names tell; any other goes in by its name or file.
-- Notifications: for each state of a program, whether it notifies, sounds, and on a Mac counts in the Dock.
+- Notifications: for each state of a program, whether it shows on tabs, notifies, sounds, and counts in the Dock or at the taskbar's button.
 - Before several lines are pasted into a program that would run each at once, RexCee asks, and lets you change them first. `ask-before-paste = never` has it as before.
 - A text counts at Return, or when you leave the field. Escape leaves it as it was.
 
@@ -427,6 +430,8 @@ All of it is in one text file, of which "The File" shows the place and what is w
 comments, conditions and own commands stay. The file from before the last change is beside it, as `config.before`. You can change the
 file by hand as well, and for conditions, modes and commands of your own you have to ([docs/CONFIGURATION.md](docs/CONFIGURATION.md)). The window
 sees that within a second while it is used. A font counts once the window is opened anew.
+
+In the lists that commands open, Ctrl+J and Ctrl+K go down and up as the arrows do, unless `list-keys = off`.
 
 ### Copy mode
 
@@ -436,6 +441,7 @@ sees that within a second while it is used. A font counts once the window is ope
 |---|---|
 | arrows or `h j k l`, `w b e` | a character or a row; a word |
 | `0 $`, `g G` | the ends of the line, of the text |
+| `%` | to the other one of a pair of brackets |
 | Ctrl+D, Ctrl+U; Page Down, Page Up | half a page; a page |
 | `f`, `t` and a character, then `;` `,` | to that character in the line, or up to it; `F` and `T` go back; again, and the other way |
 | `v`, `V`, `r`, `o` | select signs, whole lines, or a rectangle (also Ctrl+V); go to the selection's other end |

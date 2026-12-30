@@ -64,8 +64,8 @@ impl App {
         let found = all.length;
         if (found == 0) { return false; }
         let before = this.chosen;
-        if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found; }
-        if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found - 1) % found; }
+        if (goesDown(ui)) { this.chosen = (this.chosen + 1) % found; }
+        if (goesUp(ui)) { this.chosen = (this.chosen + found - 1) % found; }
         var kept = entered && this.chosen < found;
         let from = if (this.chosen >= MOST_SHOWN) this.chosen + 1 - MOST_SHOWN else 0;
         for (own in from..found.min(from + MOST_SHOWN)) {

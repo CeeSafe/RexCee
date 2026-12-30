@@ -82,7 +82,7 @@ impl App {
         for (id in window.blocks()[..]) {
             let b = this.state.blockAt(id) ?? { continue; };
             let doing = this.state.blocks[b].report.doing;
-            if (doing.weight() > most.weight()) { most = doing; }
+            if (doing.weight() > most.weight() && hasState(this.config.signsFor.view(), doing)) { most = doing; }
         }
         return most;
     }

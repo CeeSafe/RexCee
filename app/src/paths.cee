@@ -125,8 +125,8 @@ impl App {
             ui.label(if (this.recentsAsked != 0) "…" else "No folder that was used lately", look(13.0, c.quiet));
         } else {
             this.chosen = this.chosen.min(found.length - 1);
-            if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found.length; }
-            if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found.length - 1) % found.length; }
+            if (goesDown(ui)) { this.chosen = (this.chosen + 1) % found.length; }
+            if (goesUp(ui)) { this.chosen = (this.chosen + found.length - 1) % found.length; }
         }
         var clicked: usize? = null;
         let from = if (this.chosen >= MOST_PATHS) this.chosen + 1 - MOST_PATHS else 0;
@@ -428,8 +428,8 @@ impl App {
             ui.label(if (!this.paths.known) "…" else "Nothing there is called that", look(13.0, c.quiet));
         } else {
             this.chosen = this.chosen.min(names.length - 1);
-            if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % names.length; }
-            if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + names.length - 1) % names.length; }
+            if (goesDown(ui)) { this.chosen = (this.chosen + 1) % names.length; }
+            if (goesUp(ui)) { this.chosen = (this.chosen + names.length - 1) % names.length; }
         }
         var clicked: usize? = null;
         let from = if (this.chosen >= MOST_PATHS) this.chosen + 1 - MOST_PATHS else 0;

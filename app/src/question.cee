@@ -187,8 +187,8 @@ impl App {
             return;
         }
         this.chosen = this.chosen.min(rows - 1);
-        if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % rows; }
-        if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + rows - 1) % rows; }
+        if (goesDown(ui)) { this.chosen = (this.chosen + 1) % rows; }
+        if (goesUp(ui)) { this.chosen = (this.chosen + rows - 1) % rows; }
         var taken: usize? = if (entered) Some(this.chosen) else null;
         let from = if (this.chosen >= MOST_ROWS) this.chosen + 1 - MOST_ROWS else 0;
         for (row in from..found.length.min(from + MOST_ROWS)) {

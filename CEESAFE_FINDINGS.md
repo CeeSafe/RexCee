@@ -344,3 +344,19 @@ declare `tcsetattr`, `ioctl` and `signal`, and on Windows the console's function
 
 Wanted: a raw mode, the size, and its changes, in lib/std.
 Instead: `wire/src/screen.cee`, with its `unsafe` in system.cee and windows.cee.
+
+## 40. A terminal that is written down loses where its links lead
+
+`Terminal`'s recording has the text and its colours, but not the addresses that programs gave with OSC 8. A window that comes to a session later
+shows the words of such a link and nothing behind them, until the program writes them again.
+
+Wanted: `ESC ]8;;ADDRESS` around those cells in the recording.
+Instead: nothing. Words that are an address themselves still lead there.
+
+## 41. The colours from 16 to 255 are the same in every theme
+
+`TerminalShades.colors` has the first sixteen; the others are xterm's, by a function in view.cee that nobody can replace. So a theme cannot
+bring a cube and greys that fit its own colours, and a program that asks for them stands out in a light theme.
+
+Wanted: all 256 in `TerminalShades`, the later ones as now unless they are given.
+Instead: nothing; `contrast` keeps such text readable.

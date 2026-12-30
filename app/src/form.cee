@@ -268,7 +268,7 @@ impl App {
             for (one in allGroups()) {
                 if (one.page != section) { continue; }
                 this.formHeading(mut ui, one.title);
-                if (one.names.startsWith("notices-for ")) {
+                if (one.names.startsWith("signs-for ")) {
                     this.formStates(mut ui);
                     continue;
                 }
@@ -308,18 +308,18 @@ impl App {
         ui.close();
     }
 
-    /// For each state of a program whether it notifies, sounds and counts in the Dock.
+    /// For each state of a program whether it shows on tabs, notifies, sounds and counts in the Dock or at the taskbar's button.
     fn formStates(borrow mut this, ui: borrow mut Ui) {
         let c = this.colors;
         let mac = ui.usesCommand();
         let titles: [StringView<static>; 4] = ["Working", "Waiting for You", "Failed", "Done"];
         let states: [StringView<static>; 4] = ["working", "blocked", "error", "done"];
-        let ways: [StringView<static>; 3] = ["notices-for", "sounds-for", "badge-for"];
-        let words: [StringView<static>; 3] = ["Notify", "Sound", "Dock"];
+        let ways: [StringView<static>; 4] = ["signs-for", "notices-for", "sounds-for", "badge-for"];
+        let words: [StringView<static>; 4] = ["Tab", "Notify", "Sound", if (mac) "Dock" else "Taskbar"];
         for (s in 0..4usize) {
             this.formRow(mut ui, titles[s]);
-            for (w in 0..3usize) {
-                if (w == 2 && !mac) { continue; }
+            for (w in 0..4usize) {
+                if (w == 3 && !mac && !onWindows()) { continue; }
                 let value = this.config.valueOf(ways[w]);
                 let on = holdsWord(value.view(), states[s]);
                 let id = String.format("form-{}-{}", ways[w], states[s]);

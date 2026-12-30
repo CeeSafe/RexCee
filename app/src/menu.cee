@@ -90,6 +90,7 @@ impl App {
         if (!inside) { return; }
         this.menu.link = match (borrow this.aim) {
             Aim.Address(address) => Aim.Address(address.clone()),
+            Aim.Posing(address) => Aim.Posing(address.clone()),
             Aim.Path(path) => Aim.Path(path.clone()),
             Aim.Nothing => Aim.Nothing,
         };
@@ -252,7 +253,9 @@ impl App {
                 match (name) {
                     "link-copy" => {
                         match (link) {
-                            Aim.Address(text) | Aim.Path(text) => { this.copyText(text, "the link"); }
+                            Aim.Address(text) | Aim.Posing(text) | Aim.Path(text) => {
+                                this.copyText(text, "the link");
+                            }
                             Aim.Nothing => {}
                         }
                     }

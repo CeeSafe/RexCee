@@ -37,6 +37,7 @@ fn bindKeys(ui: borrow mut Ui, config: borrow Config) -> bool {
             }
         }
     }
+    well = ui.bind("ctrl-j", "list-down", "list") && ui.bind("ctrl-k", "list-up", "list") && well;
     well = bindSteps(mut ui, config) && bindReading(mut ui) && well;
     let all = config.bindings(ui.usesCommand());
     for (i in 0..all.length) {
@@ -57,6 +58,11 @@ fn freeKeys(ui: borrow mut Ui, config: borrow Config) {
         for (large in [false, true]) { let _ = ui.unbind(metaKeys(WITH_OPTION[i..i + 1], large).view(), "terminal"); }
     }
 }
+
+/// Whether the choice in a list goes on by one. The keys with Control count where the list's card has the context for them.
+fn goesDown(ui: borrow Ui) -> bool => ui.keyHit(Key.Down) || ui.action("list-down");
+
+fn goesUp(ui: borrow Ui) -> bool => ui.keyHit(Key.Up) || ui.action("list-up");
 
 /// Whether all of a query's letters are in a title, in their order: "spr" finds "Split Right".
 fn fits(title: StringView, query: StringView) -> bool {

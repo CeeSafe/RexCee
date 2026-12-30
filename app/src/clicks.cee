@@ -11,6 +11,8 @@ import rex_wire;
 enum Aim {
     Nothing,
     Address(String),
+    /// An address that a program put behind words that are another one.
+    Posing(String),
     /// A file or folder of this computer, by its whole path.
     Path(String),
 }
@@ -23,6 +25,8 @@ enum Doubt {
     Away,
     /// Another program than a browser gets it.
     Program,
+    /// Its words were another address.
+    Poses,
     /// Opening it may run it.
     Runs,
     /// Several lines are to be pasted.
@@ -173,8 +177,12 @@ fn aimAt(spot: borrow TerminalSpot, folder: StringView, here: bool) -> (Aim, usi
             }
             return (Aim.Nothing, 0, 0, false);
         }
-        if (!isOpenable(address) && !leadsToProgram(address)) { return (Aim.Nothing, 0, 0, false); }
-        return (Aim.Address(spot.address.clone()), spot.from, spot.to, false);
+        if (!isOpenable(address) && !leadsToProgram(address) && placeOf(address).isNull()) {
+            return (Aim.Nothing, 0, 0, false);
+        }
+        let words = spot.text.view()[spot.from..spot.to.max(spot.from)];
+        let aim = if (posesAs(words, address)) Aim.Posing(spot.address.clone()) else Aim.Address(spot.address.clone());
+        return (aim, spot.from, spot.to, false);
     }
     let line = spot.text.view();
     let (first, past) = addressAt(line, spot.at);
@@ -199,6 +207,60 @@ fn aimAt(spot: borrow TerminalSpot, folder: StringView, here: bool) -> (Aim, usi
         if (pathOf(one, folder) is Some(path)) { return (Aim.Path(path), start, end, faint); }
     }
     return (Aim.Nothing, 0, 0, false);
+}
+
+/// Endings of names of computers that hardly any file has.
+const NAME_ENDS: StringView<static> =
+    "com org net edu gov mil int io dev app ai co us uk de fr eu ch at nl info biz xyz online site";
+
+/// The computer that words name if they look like an address: by a scheme, by `www.`, or by an ending as names of computers have it.
+fn computerIn(words: StringView) -> StringView? {
+    let text = words.trim();
+    var rest = text;
+    var sure = false;
+    if (text.indexOf("://") is Some(at)) {
+        rest = text[at + 3..];
+        sure = true;
+    }
+    for (b in text.bytes()) { if (b <= ' ') { return null; } }
+    var end: usize = 0;
+    let bytes = rest.bytes();
+    while (end < bytes.length && bytes[end] != '/' && bytes[end] != '?' && bytes[end] != '#' && bytes[end] != '\\') {
+        end += 1;
+    }
+    var name = rest[..end];
+    if (name.lastIndexOf("@") is Some(at)) {
+        // `me@example.org` is a person.
+        if (!sure) { return null; }
+        name = name[at + 1..];
+    }
+    // A port; the colons of an address in brackets are none.
+    if (!name.endsWith("]")) {
+        if (name.lastIndexOf(":") is Some(at)) { name = name[..at]; }
+    }
+    if (name.endsWith(".") && !name.endsWith("..")) { name = name[..name.length - 1]; }
+    if (name.length > 4 && name[..4].equalsIgnoreAsciiCase("www.")) { return Some(name[4..]); }
+    if (!sure) {
+        let dot = name.lastIndexOf(".") ?? { return null; };
+        if (dot == 0) { return null; }
+        for (one in NAME_ENDS.split(" ")) { if (one.equalsIgnoreAsciiCase(name[dot + 1..])) { return Some(name); } }
+        return null;
+    }
+    return if (name.length > 0) Some(name) else null;
+}
+
+/// Whether the words of a link are an address on another computer than the one it leads to.
+fn posesAs(words: StringView, address: StringView) -> bool {
+    let shown = computerIn(words) ?? { return false; };
+    let real = computerIn(address) ?? { return true; };
+    // A program may have cut it short.
+    for (cut in ["…", "..."]) {
+        if (shown.endsWith(cut)) {
+            let start = shown[..shown.length - cut.length];
+            return real.length < start.length || !real[..start.length].equalsIgnoreAsciiCase(start);
+        }
+    }
+    return !shown.equalsIgnoreAsciiCase(real);
 }
 
 /// The titles of the answers to a doubt; the last one is no.
@@ -244,6 +306,7 @@ impl App {
     fn openAim(borrow mut this, aim: borrow Aim) {
         match (aim) {
             Aim.Address(address) => { this.openLink(address.view()); }
+            Aim.Posing(address) => { this.doubt(address.view(), Doubt.Poses); }
             Aim.Path(path) => {
                 if (mayRun(path.view()) && File.kind(path.view()).ok() != Some(Some(PathKind.Directory))) {
                     this.doubt(path.view(), Doubt.Runs);
@@ -323,6 +386,11 @@ impl App {
                 }
                 if (this.tileOf(kept.block) is Some(i)) { this.tiles[i].view.agreed = Some(kept.bytes); }
             }
+            return;
+        }
+        if (doubt == Doubt.Poses) {
+            // What leads to another program is still asked about.
+            this.openLink(address);
             return;
         }
         if (answer == 1) {

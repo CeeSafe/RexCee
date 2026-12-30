@@ -145,7 +145,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 90;
+public const SETTINGS: usize = 93;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -175,6 +175,9 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("tabs-at", "Tabs at the", SettingKind.Choice("top bottom")),
     setting("sidebar-at", "Sidebar at the", SettingKind.Choice("left right")),
     setting("tab-signs", "State of Programs on Tabs", SettingKind.Switch),
+    setting("signs-for", "Show It When a Program Is", SettingKind.Text),
+    setting("tab-messages", "What a Program Waits For, in Place of the Title", SettingKind.Switch),
+    setting("list-keys", "Ctrl+J and Ctrl+K Go Through Lists", SettingKind.Switch),
     setting("outside-commands", "Commands from Outside the Window", SettingKind.Switch),
     setting("line-height", "Line Height", SettingKind.Number(0.8, 2.0, 0.1)),
     setting("contrast", "Least Contrast of Text", SettingKind.Number(1.0, 21.0, 0.5)),
@@ -372,6 +375,9 @@ impl Config {
         "tabs-at" => String.from(if (this.tabsBelow) "bottom" else "top"),
         "sidebar-at" => String.from(if (this.sidebarRight) "right" else "left"),
         "tab-signs" => wordOf(this.tabSigns),
+        "signs-for" => statesOf(this.signsFor),
+        "tab-messages" => wordOf(this.tellsWaiting),
+        "list-keys" => wordOf(this.listKeys),
         "outside-commands" => wordOf(this.outsideCommands),
         "window-opacity" => numberText(this.opacity as f64),
         "undo-time" => numberText(this.undoTime as f64),
@@ -565,6 +571,8 @@ impl Config {
             "tabs-at" => { this.tabsBelow = value == "bottom"; }
             "sidebar-at" => { this.sidebarRight = value == "right"; }
             "tab-signs" => { this.tabSigns = on; }
+            "tab-messages" => { this.tellsWaiting = on; }
+            "list-keys" => { this.listKeys = on; }
             "outside-commands" => { this.outsideCommands = on; }
             "window-opacity" => { this.opacity = round<f32>(number); }
             "undo-time" => { this.undoTime = truncate<u32>(number); }
@@ -593,7 +601,7 @@ impl Config {
             }
             "sidebar" => { this.sidebar = on; }
             "notices" => { this.notices = on; }
-            "notices-for" | "sounds-for" | "badge-for" => {
+            "notices-for" | "sounds-for" | "badge-for" | "signs-for" => {
                 let states = statesIn(value) ?? {
                     return Some(String.format($"{name} is none, or some of: working blocked error done"));
                 };
@@ -601,6 +609,8 @@ impl Config {
                     this.noticesFor = states;
                 } else if (name == "sounds-for") {
                     this.soundsFor = states;
+                } else if (name == "signs-for") {
+                    this.signsFor = states;
                 } else {
                     this.badgeFor = states;
                 }

@@ -35,10 +35,25 @@ number() { "$bin" ls | grep "  $1\$" | grep -o '^s[0-9]*' | tr -d s; }
 is "a click alone opens no link" "$(number here)" "$(at 120:move:300,400 150:click:300,400)"
 is "one with the key does" "$(number other)" "$(at 120:move:300,400 "150:click:300,400,$held")"
 
+# A link whose words are another address than the one it leads to. It is written again and again, since a window that comes later gets
+# the words without where they lead (CEESAFE_FINDINGS.md, 40).
+cat > "$dir/poses" <<'END'
+while :; do
+    printf '\033[H'; i=0
+    while [ $i -lt 40 ]; do printf '\033]8;;rexcee://session/goal\033\\https://bank.example/a/long/way/for/the/pointer\033]8;;\033\\\r\n'; i=$((i+1)); done
+    sleep 0.4
+done
+END
+"$bin" new -n poses -- /bin/sh "$dir/poses" >/dev/null
+"$bin" new -n goal -- /bin/sh -c 'exec sleep 600' >/dev/null
+"$bin" close here; "$bin" close other; sleep 0.5
+is "a link that poses as another is asked about, and Return declines" "$(number poses)" "$(at 120:move:300,400 "150:click:300,400,$held" 190:key:enter)"
+is "and opened when the user agrees" "$(number goal)" "$(at 120:move:300,400 "150:click:300,400,$held" 190:key:up 210:key:enter)"
+
 "$bin" new -n away -- /bin/sh -c "$(lines nosuchprogram://x/yyyyyyyyyyyyy) exec sleep 600" >/dev/null
-"$bin" close here; sleep 0.5
+"$bin" close poses; sleep 0.5
 # Up from "Do Not" to "Always": the link itself leads nowhere.
-"$bin" close other; sleep 0.5
+"$bin" close goal; sleep 0.5
 play 5 120:move:300,400 "150:click:300,400,$held" 190:key:enter
 is "a link to another program is asked about, and Return declines" 0 "$(grep -c '^trusted-links' "$dir/config")"
 play 5 120:move:300,400 "150:click:300,400,$held" 190:key:up 210:key:enter

@@ -25,6 +25,8 @@ enum Move {
     LineEnd,
     First,
     Last,
+    /// The other one of a pair of brackets.
+    Pair,
 }
 
 /// What a key leads to.
@@ -71,6 +73,34 @@ fn kindOf(b: u8) -> u32 =>
     if (b <= ' ') 0
         else if (b == '_' || b >= 0x80 || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')) 1
         else 2;
+
+const OPENS: StringView<static> = "([{";
+const CLOSES: StringView<static> = ")]}";
+
+/// The bracket that belongs to the first one from `at` on in its line, which ends at `end`. Others of its kind between them count,
+/// brackets in quotation marks too, since nobody knows what language a terminal shows.
+fn pairOf(text: Slice<u8>, at: usize, end: usize) -> usize? {
+    let (opens, closes) = (OPENS.bytes(), CLOSES.bytes());
+    for (from in at..end.max(at)) {
+        for (kind in 0..opens.length) {
+            let forward = text[from] == opens[kind];
+            if (!forward && text[from] != closes[kind]) { continue; }
+            var depth: usize = 0;
+            var k = from;
+            loop {
+                if (text[k] == opens[kind]) {
+                    depth = if (forward) depth + 1 else depth - 1;
+                } else if (text[k] == closes[kind]) {
+                    depth = if (forward) depth - 1 else depth + 1;
+                }
+                if (depth == 0) { return Some(k); }
+                if (if (forward) k + 1 >= text.length else k == 0) { return null; }
+                k = if (forward) k + 1 else k - 1;
+            }
+        }
+    }
+    return null;
+}
 
 impl Reader {
     fn bytes(borrow this) -> Slice<u8> => this.part.text.view().bytes();
@@ -136,6 +166,7 @@ impl Reader {
             Move.LineEnd => { if (end > start) { this.caret = this.before(end); } }
             Move.First => { this.caret = 0; }
             Move.Last => { this.caret = this.lastLine(); }
+            Move.Pair => { if (pairOf(this.bytes(), this.caret, end) is Some(other)) { this.caret = other; } }
             Move.WordNext => {
                 var k = this.caret;
                 let kind = kindOf(this.bytes()[k]);
@@ -423,6 +454,7 @@ impl Reader {
             '$' => Move.LineEnd,
             'g' => Move.First,
             'G' => Move.Last,
+            '%' => Move.Pair,
             _ => null,
         };
         if (to is Some(way)) {
@@ -464,7 +496,8 @@ impl Reader {
         for (_ in 0..this.count.max(1)) {
             let from = this.caret;
             this.go(to);
-            if (this.caret == from) { break; }
+            // Twice would lead back.
+            if (this.caret == from || to == Move.Pair) { break; }
         }
         this.count = 0;
     }

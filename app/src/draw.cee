@@ -58,6 +58,24 @@ fn shortFolder(folder: StringView) -> StringView {
 
 fn look(size: f32, color: u32) -> TextStyle => TextStyle.of().size(size).color(color).clamp(1);
 
+/// How much of what a program says a tab has room for.
+const MOST_TAB_WORDS: usize = 40;
+
+/// The first so many characters.
+fn shortWords(text: StringView, most: usize) -> String {
+    var out = String.create();
+    var count: usize = 0;
+    for (c in text.chars()) {
+        if (count == most) {
+            out.append("…");
+            break;
+        }
+        out.appendChar(c.value);
+        count += 1;
+    }
+    return out;
+}
+
 impl App {
     fn draw(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         let c = this.colors;
@@ -100,6 +118,26 @@ impl App {
         if (window.label.length > 0) { return window.label.view(); }
         let b = this.state.blockAt(window.focused) ?? { return ""; };
         return this.blockTitle(b);
+    }
+
+    /// What a tab or a row in the sidebar says: what a program waits for or failed with, else the window's title.
+    fn tabWords(borrow this, window: borrow rex_model.Tab) -> String {
+        if (this.config.tellsWaiting && !window.muted) {
+            var most = Doing.Working;
+            var said = "";
+            for (id in window.blocks()[..]) {
+                let b = this.state.blockAt(id) ?? { continue; };
+                let report = borrow this.state.blocks[b].report;
+                if (report.doing.weight() <= most.weight() || !hasState(
+                    this.config.signsFor.view(),
+                    report.doing,
+                )) { continue; }
+                most = report.doing;
+                said = report.message.view().trim();
+            }
+            if (said.length > 0) { return shortWords(said, MOST_TAB_WORDS); }
+        }
+        return String.from(this.windowTitle(window));
     }
 
     fn blockTitle(borrow this, b: usize) -> StringView => blockName(this.state.blocks[b], this.config.programTitles);
@@ -187,13 +225,13 @@ impl App {
                 );
                 this.drawNews(mut ui, window);
                 this.drawProgram(mut ui, window);
-                ui.label(this.windowTitle(window), this.sideLook(13.0, if (active) c.ink else c.quiet));
+                ui.label(this.tabWords(window).view(), this.sideLook(13.0, if (active) c.ink else c.quiet));
                 if (this.state.blockAt(window.focused) is Some(b)) {
                     ui.label(whereOf(this.state.blocks[b]), this.sideLook(11.0, c.quiet));
                 }
                 this.carryRow(mut ui, hashId(row.view()), number, false, mut landing);
                 ui.close();
-                let _ = ui.access(hashId(row.view()), AccessRole.Button, this.windowTitle(window).bytes());
+                let _ = ui.access(hashId(row.view()), AccessRole.Button, this.tabWords(window).view().bytes());
                 if (wantsMenu(ui, hashId(row.view()))) {
                     menuFor = number;
                     menuKind = MenuOf.Window;
@@ -295,7 +333,7 @@ impl App {
                 );
                 this.drawNews(mut ui, window);
                 this.drawProgram(mut ui, window);
-                ui.label(this.windowTitle(window), look(13.0, if (active) c.ink else c.quiet));
+                ui.label(this.tabWords(window).view(), look(13.0, if (active) c.ink else c.quiet));
                 if (wide) {
                     ui.open(Style.box().w(Size.grow()));
                     ui.close();
@@ -309,7 +347,7 @@ impl App {
                 let _ = ui.access(hashId(cross.view()), AccessRole.Button, "Close window".bytes());
                 this.carryRow(mut ui, hashId(tab.view()), number, true, mut landing);
                 ui.close();
-                let _ = ui.access(hashId(tab.view()), AccessRole.Button, this.windowTitle(window).bytes());
+                let _ = ui.access(hashId(tab.view()), AccessRole.Button, this.tabWords(window).view().bytes());
                 if (wantsMenu(ui, hashId(tab.view()))) { menuFor = number; }
                 if (ui.clicked(cross.view())) { close = number; } else if (ui.clicked(tab.view())) { show = Some(w); }
             }
@@ -807,6 +845,7 @@ impl App {
             ).top(70.0).z(80).w(Size.fixed(width))
                 .bg(c.side).border(1.0, c.edge).rounded(Radius.Lg).p(8.0).gap(2.0),
         );
+        if (this.config.listKeys) { ui.keyContext("list"); }
         let asks = this.asking == Asking.Question;
         if (asks) { this.drawQuestionTitle(mut ui); }
         let asked = if (asks && this.questions.length > 0) this.questions[0].hint.clone() else String.create();
@@ -832,6 +871,7 @@ impl App {
             Asking.Sure =>
                 if (this.inDoubt == Doubt.Away) "The other computer wants this opened"
                     else if (this.inDoubt == Doubt.Program) "Open this with another program?"
+                    else if (this.inDoubt == Doubt.Poses) "The link says another address than it leads to"
                     else if (this.inDoubt == Doubt.Pastes) "Paste this? Each line may be run"
                     else if (this.inDoubt == Doubt.Runs) "Open this file? That may run it"
                     else if (this.inDoubt != Doubt.Nothing) "The program here wants to read the clipboard"
@@ -853,8 +893,8 @@ impl App {
             let all = offered(this.config, this.fieldText());
             let found = all.length;
             if (found > 0) {
-                if (ui.keyHit(Key.Down)) { this.chosen = (this.chosen + 1) % found; }
-                if (ui.keyHit(Key.Up)) { this.chosen = (this.chosen + found - 1) % found; }
+                if (goesDown(ui)) { this.chosen = (this.chosen + 1) % found; }
+                if (goesUp(ui)) { this.chosen = (this.chosen + found - 1) % found; }
             }
             // As many as fit, with the chosen one among them.
             let most: usize = 10;
