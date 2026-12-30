@@ -748,6 +748,32 @@ public fn removeSettings(key: StringView) -> bool {
     }
 }
 
+/// Removes a key that has neither keys nor values in it. False when it stays, or is not there.
+/// Safety: the name ends in a zero and lives through the calls; what RegQueryInfoKeyW is not asked for is null, and the key
+/// that was opened is closed once. The types are those of the four functions.
+public fn removeEmptyKey(key: StringView) -> bool {
+    let (openAt, askAt) = (loaded("advapi32.dll", "RegOpenKeyExW"), loaded("advapi32.dll", "RegQueryInfoKeyW"));
+    let (closeAt, removeAt) = (loaded("advapi32.dll", "RegCloseKey"), loaded("advapi32.dll", "RegDeleteKeyW"));
+    if (openAt == 0 || askAt == 0 || closeAt == 0 || removeAt == 0 || key.length == 0) { return false; }
+    let wideKey = wide(key);
+    var opened: usize = 0;
+    var keys: u32 = 1;
+    var values: u32 = 1;
+    unsafe {
+        let open = openAt as extern "C" fn(usize, *u16, u32, u32, *mut usize) -> i32;
+        let ask =
+            askAt as extern "C" fn(usize, usize, usize, usize, *mut u32, usize, usize, *mut u32, usize, usize, usize, usize,) -> i32;
+        let close = closeAt as extern "C" fn(usize) -> i32;
+        let remove = removeAt as extern "C" fn(usize, *u16) -> i32;
+        // KEY_QUERY_VALUE
+        if (open(USER_KEY, wideKey.view().ptr, 0, 1, borrow mut opened as *mut usize) != 0) { return false; }
+        let status = ask(opened, 0, 0, 0, borrow mut keys as *mut u32, 0, 0, borrow mut values as *mut u32, 0, 0, 0, 0);
+        close(opened);
+        // The system itself refuses one with keys in it, but not one with values.
+        return status == 0 && keys == 0 && values == 0 && remove(USER_KEY, wideKey.view().ptr) == 0;
+    }
+}
+
 /// Removes one text of a key. One that is not there is as good.
 /// Safety: the names end in a zero and live through the call. The type is RegDeleteKeyValueW's.
 public fn removeSetting(key: StringView, name: StringView) -> bool {

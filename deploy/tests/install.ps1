@@ -28,6 +28,13 @@ function Is($what, $want, $got) {
 function UserPath { "$([Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames'))" }
 # As it is meant to be used; what it said, or what went wrong.
 function Install { try { ($text | Invoke-Expression) 6>&1 | Out-String } catch { "went wrong: $_" } }
+# The user's keys around Explorer's menu, and how many values each has.
+$around = 'HKCU:\Software\Classes\Directory', 'HKCU:\Software\Classes\Drive'
+function Keys { ($around | Where-Object { Test-Path $_ } | ForEach-Object { Get-Item $_; Get-ChildItem -Recurse $_ } | ForEach-Object { "$($_.Name) $($_.ValueCount)" }) -join "`n" }
+$menus = Keys
+# What another program might have there: a key that has a value and nothing else.
+$other = 'HKCU:\Software\Classes\Drive\shell'; $lent = -not (Test-Path 'HKCU:\Software\Classes\Drive')
+if ($lent) { New-Item -Force $other -Value theirs | Out-Null }
 $before = UserPath; $path = $env:Path
 $env:REXCEE_VERSION = $null; $env:REXCEE_DOWNLOAD_BASE = "http://localhost:$port"; $env:REXCEE_INSTALL = $dir
 $env:REXCEE_SOCKET = "$work\s"; $env:REXCEE_CONFIG = "$work\config"
@@ -59,6 +66,11 @@ finally {
     Stop-Job $server; Remove-Job $server -Force
 }
 Is 'it can be removed' False (Test-Path $list)
+if ($lent) {
+    Is 'what another program has in the menu stays' theirs (Get-Item $other).GetValue('')
+    Remove-Item -Recurse 'HKCU:\Software\Classes\Drive'
+}
+Is 'the menu is as before, without empty keys' $menus (Keys)
 Is 'the Path is as before' $before.TrimEnd(';') (UserPath).TrimEnd(';')
 $env:Path = $path
 Start-Sleep 5; Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

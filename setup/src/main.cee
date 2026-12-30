@@ -122,6 +122,15 @@ fn leaveFolders(folder: StringView) {
             if (line.view().startsWith(own.view())) { removeSettings(key); }
         }
     }
+    // The keys around them, which were made with them. Another program's entries stay, and so do the keys that hold them.
+    for (key in [
+        "Software\\Classes\\Directory\\Background\\shell",
+        "Software\\Classes\\Directory\\Background",
+        "Software\\Classes\\Directory\\shell",
+        "Software\\Classes\\Directory",
+        "Software\\Classes\\Drive\\shell",
+        "Software\\Classes\\Drive",
+    ]) { let _ = removeEmptyKey(key); }
 }
 
 /// Leaves the addresses to nobody, if they are ours.

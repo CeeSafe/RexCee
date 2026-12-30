@@ -2,7 +2,7 @@
 
 What Rex says that it does and RexCee does not yet, and in which order that is to come. The source is what Rex 1.0.2 tells of itself:
 the help of its commands, and the lists of actions, methods and kinds of blocks that its command line prints. Its window lists 239
-actions, of which about 90 are single settings. RexCee's has 129 commands, 4 more that take a text or a number, and 88 settings; before phase 14 it had 47 commands.
+actions, of which about 90 are single settings. RexCee's has 132 commands, 4 more that take a text or a number, and 93 settings; before phase 14 it had 47 commands.
 
 | Phase | What comes | State |
 |---|---|---|
@@ -72,8 +72,23 @@ It found:
 | 51 | **Windows.** An entry in Explorer's menu for a folder, a number at the taskbar's button, sessions of coding agents that come back | done: the installer writes the entry, for folders, drives and the empty place in a folder; Claude Code and Codex come back after a restart. Tried on Windows 11 with a program that plays the agent; the number has not been seen at a real taskbar. Not: an entry in the first menu of Windows 11, which takes a package that is signed, nor any from the Store's package |
 | 52 | **Smaller things.** `%` in copy mode, Ctrl+J and Ctrl+K in lists, a question before a link whose text names another address, the 256 colours by the theme, states that can be hidden each, what a blocked program says in place of its window's title | done, but for the 256 colours, which the terminal of CeeSafe's editor fixes (CEESAFE_FINDINGS.md, 41) |
 
+A seventh comparison, after 1.7.0, went once more through the lists of actions, settings, commands and methods, and the list of changes up
+to 29 December 2026. What it names was looked up in RexCee's sources, not tried. It found:
+
+| Phase | What comes | State |
+|---|---|---|
+| 53 | **Shells and small things of the window.** A block that was opened with another shell gets that one after a restart, not the usual one; removing a computer asks first; empty space at the end of what is pasted is left out; the bar with the tabs hides while there is one; all settings back to how they came, with a copy of the file; the configuration's folder opened; text only in the theme's colours; a terminal's text at the bottom | open |
+| 54 | **Other computers.** One that wants more than a key: the window's ssh asks nothing now, so its questions and the links in them are to be shown; several addresses for one computer; its name and address changed in the settings, with what is wrong with it; one login of ssh for several connections (not on Windows) | open |
+| 55 | **Files.** Files dropped on a block that is another computer's, and clicks on its paths; the keys of the browser and the viewer to choose, and what they do as methods; which program opens which kind of file; a limit for files that were dropped | open |
+| 56 | **Scripts and agents.** Events for text that was copied and links that were clicked; `run` in a shell that has read its user's setup; keys by their place on the keyboard; agents that name a session by its task | open |
+| 57 | **Systems.** Each terminal in a group of its own on Linux, so that one that takes all memory does not end the others; the quick terminal left out of a shared screen; the icon in the Dock, the menu bar or both; looking for a new version each hour or week; scrolling with a finger on Windows, which CeeUI may do already | open |
+
+Larger, and each a decision of its own: a server that several users share, or that lets each in as themselves; packages for Linux's own
+package managers, and FreeBSD; blocks that a user's script draws; RexCee as Windows's terminal for all console programs, and the first menu of
+Windows 11, which takes a signed package; a microphone and a speaker over the connection, which Rex calls an experiment.
+
 These wait for CeeUI or CeeSafe: ligatures, the pace of the cursor's blinking, smooth scrolling, trackpad
-gestures, animations, an icon in Linux's tray, windows whose background alone is clear, edges of terminals in a program's colour, the colours
+gestures, files dragged out to other programs, animations, an icon in Linux's tray, windows whose background alone is clear, edges of terminals in a program's colour, the colours
 from 16 to 255 by the theme, and links with words of their own in a window that comes to a session later.
 
 ## What needs a decision
