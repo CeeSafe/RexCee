@@ -1,0 +1,58 @@
+// The number at the taskbar's button on Windows, which takes a small picture there and no text. On a Mac the Dock writes it itself.
+
+/// How wide and high the picture is.
+const BADGE_SIDE: usize = 32;
+/// How long until it is put there once more.
+const MARK_AGAIN_MS: u64 = 5000;
+const BADGE_BACK: u32 = 0xFFD13438;
+const BADGE_INK: u32 = 0xFFFFFFFF;
+
+/// The digits and a plus, five rows of three points each, the first row's in the highest bits.
+const BADGE_SIGNS: [u16; 11] = [
+    0b111_101_101_101_111,
+    0b010_110_010_010_111,
+    0b111_001_111_100_111,
+    0b111_001_111_001_111,
+    0b101_101_111_001_001,
+    0b111_100_111_001_111,
+    0b111_100_111_101_111,
+    0b111_001_010_010_010,
+    0b111_101_111_101_111,
+    0b111_101_111_001_111,
+    0b000_010_111_010_000,
+];
+
+/// What it says to those who do not see it.
+fn badgeWords(count: u64) -> String =>
+    if (count == 0) String.create() else if (count == 1) String.from("1 program wants you")
+        else String.format($"{count} programs want you");
+
+/// The picture, from its lowest row up, 0xAARRGGBB: a disc with one digit, or 9+. Empty for 0.
+fn badgePixels(count: u64) -> Vector<u32> {
+    var out = Vector<u32>.create();
+    if (count == 0) { return out; }
+    var signs = Vector<usize>.create();
+    signs.push(count.min(9) as usize);
+    if (count > 9) { signs.push(10); }
+    let point: usize = if (signs.length == 1) 4 else 3;
+    let wide = (signs.length * 4 - 1) * point;
+    let (left, top) = ((BADGE_SIDE - wide) / 2, (BADGE_SIDE - 5 * point) / 2);
+    for (up in 0..BADGE_SIDE) {
+        let y = BADGE_SIDE - 1 - up;
+        for (x in 0..BADGE_SIDE) {
+            // Twice the way from the middle, which is between two points.
+            let across = (2 * x + 1).max(BADGE_SIDE) - (2 * x + 1).min(BADGE_SIDE);
+            let down = (2 * y + 1).max(BADGE_SIDE) - (2 * y + 1).min(BADGE_SIDE);
+            var color = if (across * across + down * down <= BADGE_SIDE * BADGE_SIDE) BADGE_BACK else 0;
+            if (x >= left && x < left + wide && y >= top && y < top + 5 * point) {
+                let (column, row) = ((x - left) / point, (y - top) / point);
+                if (column % 4 < 3) {
+                    let bit = truncate<u32>(14 - (row * 3 + column % 4));
+                    if ((BADGE_SIGNS[signs[column / 4]] >> bit) & 1 == 1) { color = BADGE_INK; }
+                }
+            }
+            out.push(color);
+        }
+    }
+    return out;
+}

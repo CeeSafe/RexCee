@@ -148,6 +148,9 @@ struct App {
     toldAt: Vector<u64>;
     /// The number that the icon in the Dock has.
     badge: u64;
+    /// The number at the taskbar's button on Windows, and when it was put there.
+    marked: u64;
+    markedAt: u64;
     /// The session that the server was told of; null before the first time.
     told: u64?;
     notice: String;
@@ -303,6 +306,8 @@ impl App {
         news: Vector<News>.create(),
         toldAt: Vector<u64>.create(),
         badge: 0,
+        marked: 0,
+        markedAt: 0,
         told: null,
         notice: String.create(),
         noticeUntil: 0,
@@ -489,6 +494,11 @@ impl App {
             "visit" => {
                 // Another computer has nothing to say about what shows here.
                 if (this.host.length == 0) { this.visit(textAt(message, "address")); }
+                return;
+            }
+            "folder" => {
+                // A folder that Explorer named is one of this computer.
+                if (this.host.length == 0) { this.wantedFolders.push(String.from(textAt(message, "address"))); }
                 return;
             }
             "open" => {

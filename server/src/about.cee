@@ -80,7 +80,12 @@ public fn allMethods() -> [Method<static>; METHODS] => [
         "A window tells what its user said; without an answer they did not want to",
     ),
     method("client.open", "address:text client:number?", "", "Has a window open an address or a file"),
-    method("client.visit", "address:text client:number?", "", "Has a window show what a rexcee:// address names"),
+    method(
+        "client.visit",
+        "address:text? folder:text? client:number?",
+        "",
+        "Has a window show what a rexcee:// address names, or a new shell in a folder",
+    ),
     method("client.limit", "", "", "From now on this connection may only watch"),
     method(
         "session.create",

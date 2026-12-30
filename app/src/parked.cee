@@ -225,6 +225,7 @@ impl App {
                 this.dropQuestion(host.view(), message);
             }
             "visit" => { if (isHome) { this.visits = String.from(textAt(message, "address")); } }
+            "folder" => { if (isHome) { this.wantedFolders.push(String.from(textAt(message, "address"))); } }
             "do" => { if (isHome && this.config.outsideCommands) { asked.push(String.from(textAt(message, "name"))); } }
             _ => {}
         }

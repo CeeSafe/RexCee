@@ -235,9 +235,9 @@ It takes the font, sizes, colours, the cursor, the shell and how the mouse and t
 ### At login, and new versions
 
 `rexcee server install` has the server started at each login, and `rexcee server uninstall` no longer: with launchd on macOS, your own systemd on
-Linux, and your part of the registry on Windows. With `--at-boot` it
-starts with the computer, before anybody has logged in: on Linux by `loginctl enable-linger`, which `uninstall` leaves as it is, and on Windows by a task that an
-administrator's terminal can make. There, programs that such a server starts can open no windows. A Mac starts it only at login.
+Linux, and your part of the registry on Windows. On Linux
+`--at-boot` has it start with the computer, before anybody has logged in, by `loginctl enable-linger`, which `uninstall` leaves as it is. Macs and Windows
+start it only at login.
 
 "Look for a New Version" in the window, or `rexcee updates`, asks GitHub for the latest version. With `look-for-updates = on` the window does it once a day. It is off
 unless you want it, tells you and installs nothing. The Store's RexCee is kept up to date by the Store. `update-channel = preview`, or
@@ -248,7 +248,8 @@ once a day and fetches it by itself; it takes RexCee.app's place the next time t
 it. It is off unless you want it. A new version is taken only if Apple notarized it and it has the same makers' signature as the one that you have; an older one
 never is. `rexcee server restart` has a running server be the new one.
 
-On a Mac, Finder's menu for a folder has "New RexCee Window Here" under Services, once RexCee.app is in Applications.
+On a Mac, Finder's menu for a folder has "New RexCee Window Here" under Services, once RexCee.app is in Applications. On Windows the installer
+puts it into Explorer's menu, for a folder and for the empty place in one; Windows 11 has it under "Show more options".
 
 A theme of your own is a file `NAME.theme` in the folder `themes` beside the configuration, with a line such as `paper = #1b1030` for each colour.
 `rexcee import ghostty FILE --theme "Violet Night"` makes one of another terminal's file (Ghostty, kitty, Alacritty, Windows Terminal, iTerm2's `.itermcolors`); it then stands in the lists of
@@ -315,7 +316,7 @@ rexcee wait -b tests --state done --for 10m     # wait for what a program says
 rexcee mute tests                               # hear nothing of that window; --off to hear it again
 ```
 
-`notices-for`, `sounds-for` and `badge-for` choose for which states you get a notification, a sound and a number in the Dock. "Filter Sidebar"
+`notices-for`, `sounds-for` and `badge-for` choose for which states you get a notification, a sound and a number at the icon in the Dock or at the taskbar's button on Windows. "Filter Sidebar"
 finds windows by name or folder, a click on the arrow folds a session, and `windows-in` lists windows in the tabs, the sidebar or both.
 `tab-bar = hover` and `block-headers = hover` hide the bar with the tabs and the lines above blocks until the pointer is there, and
 `window-icons = on` gives each window a sign for its program. The block with the keys has an edge with `active-edge = on`, whose
@@ -402,13 +403,13 @@ takes one alone, `--dry-run` only says what would be done, and a skill called `r
 Claude Code and Codex also get a command for the beginning of a session, in `settings.json` and `hooks.json`; all else in these files keeps
 its value and order. It tells the agent which block it is in, and leaves the command that resumes the session: after a restart of the server
 it stands at the block's prompt, as with `rexcee resume`. Options that you started the agent with are not in it. Codex runs it only once you
-have allowed it there with `/hooks`. On Windows the session is not brought back, as the system does not tell which program has the terminal.
+have allowed it there with `/hooks`.
 
 `rexcee guide --into FOLDER` writes the whole guide into any other folder of skills.
 
 ### Settings
 
-"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 89 of them, on pages: general, appearance, terminal,
+"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 90 of them, on pages: general, appearance, terminal,
 windows, quick terminal, notifications, links and clipboard, sessions, computers, keys, colours, and the file. On a Mac the menu "Settings"
 opens each page; everywhere the list of commands does ("Settings: Terminal"). The field at the top finds a setting or a command by its name, and a
 command by what it belongs to or by its keys, such as `ctrl shift d`.

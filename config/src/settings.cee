@@ -226,7 +226,7 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("notices-for", "Notify When a Program Is", SettingKind.Text),
     setting("sounds-for", "Play a Sound When a Program Is", SettingKind.Text),
     setting("sound-volume", "Volume of Sounds on a Mac, in Percent", SettingKind.Number(0.0, 100.0, 10.0)),
-    setting("badge-for", "Count in the Dock When a Program Is", SettingKind.Text),
+    setting("badge-for", "Count at the Icon When a Program Is", SettingKind.Text),
     setting("activity", "Activity in the Sidebar at the Start", SettingKind.Switch),
     setting("activity-order", "Order of Activity", SettingKind.Choice("urgency session")),
     setting("window-cards", "Cards at Tabs", SettingKind.Switch),

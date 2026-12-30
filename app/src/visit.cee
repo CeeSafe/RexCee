@@ -15,13 +15,27 @@ fn givenAddress() -> StringView<static>? {
     return Process.argument(2);
 }
 
-/// Has the window that was used last show it. False when there is none.
-fn passOn(address: StringView) -> bool {
+/// The folder among the program's arguments, from Explorer's menu: `rexcee_app --folder PATH`.
+fn givenFolder() -> String? {
+    if (Process.argument(1) != Some("--folder")) { return null; }
+    let folder = folderGiven(Process.argument(2) ?? "");
+    return if ((File.kind(folder.view()).ok() ?? null) == Some(PathKind.Directory)) Some(folder) else null;
+}
+
+/// A folder as Explorer names it. Of a drive it gives `"C:\"`, whose last two characters are one quotation mark to a program, with
+/// what may come behind.
+fn folderGiven(word: StringView) -> String {
+    let short = word.trimEnd();
+    return if (short.endsWith("\"")) String.format("{}\\", short[..short.length - 1]) else String.from(word);
+}
+
+/// Has the window that was used last show it, `what` being an address or a folder. False when there is none.
+fn passOn(what: StringView, value: StringView) -> bool {
     let path = socketPath() ?? { return false; };
     let Ok(fd) = connectTo(path.view()) else { return false; };
     var link = Link.over(fd);
     var params = JsonValue.object();
-    params.insert("address", JsonValue.string(address));
+    params.insert(what, JsonValue.string(value));
     link.send(request(1, "client.visit", params));
     var waits = Waits.create();
     let end = Timer.now() + VISIT_MS;
@@ -42,8 +56,12 @@ fn passOn(address: StringView) -> bool {
 
 /// Whether another window shows what this program was started for, so that it need not open.
 fn isShownElsewhere() -> bool {
-    let address = givenAddress() ?? { return false; };
-    if (placeOf(address).isNull() || !passOn(address)) { return false; }
+    if (givenFolder() is Some(folder)) {
+        if (!passOn("folder", folder.view())) { return false; }
+    } else {
+        let address = givenAddress() ?? { return false; };
+        if (placeOf(address).isNull() || !passOn("address", address)) { return false; }
+    }
     // The user clicked, so this program may bring a window to the front, which the other may not do for itself.
     if (onWindows()) { if (Process.executable() is Ok(own)) { let _ = frontWindowOf(own.view(), "RexCee"); } }
     return true;

@@ -1,0 +1,20 @@
+@test
+fn aBadgeShowsItsNumber() -> Result<void, TestFailure> {
+    Check.isTrue(badgePixels(0).length == 0, "none for nothing")?;
+    let one = badgePixels(1);
+    Check.isTrue(one.length == BADGE_SIDE * BADGE_SIDE, "a square")?;
+    Check.isTrue(one[0] == 0 && one[one.length - 1] == 0, "with clear corners")?;
+    // The foot of a 1 is wide, and it is stored first.
+    let foot = 7 * BADGE_SIDE + 11;
+    let head = (BADGE_SIDE - 8) * BADGE_SIDE + 11;
+    Check.isTrue(one[foot] == BADGE_INK && one[head] == BADGE_BACK, "the right way up")?;
+    Check.isTrue(badgePixels(10)[..] == badgePixels(400)[..], "9+ from ten on")?;
+    return Check.equalText("2 programs want you", badgeWords(2).view());
+}
+
+@test
+fn aDriveIsAFolder() -> Result<void, TestFailure> {
+    Check.equalText("C:\\", folderGiven("C:\"").view())?;
+    Check.equalText("C:\\", folderGiven("C:\" ").view())?;
+    return Check.equalText("C:\\a b", folderGiven("C:\\a b").view());
+}

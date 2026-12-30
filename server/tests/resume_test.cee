@@ -1,6 +1,7 @@
 // The command that brings a program back, as a shell reads it.
 
 import json;
+import rex_wire;
 
 fn wordsOf(all: Slice<StringView>) -> Vector<String> {
     var out = Vector<String>.create();
@@ -27,4 +28,21 @@ fn aCommandHasNoControlCharacters() -> Result<void, TestFailure> {
     }
     let Ok(good) = Json.parse("[\"a\", \"b c\"]".bytes()) else { return Check.isTrue(false, "no JSON"); };
     return Check.isTrue((resumedWords(good) ?? Vector<String>.create()).length == 2, "two words");
+}
+
+/// From a hook up to what the block started.
+fn chainOf(names: Slice<StringView>) -> Vector<Forebear> {
+    var out = Vector<Forebear>.create();
+    for (i in 0..names.length) { out.push(Forebear { process: truncate<u32>(i) + 1, name: String.from(names[i]) }); }
+    return out;
+}
+
+@test
+fn onWindowsAHookSpeaksForTheAgentAlone() {
+    assert(speaksFor(chainOf(["rexcee", "claude", "powershell"][..])[..]) == 2, "right below the shell");
+    assert(speaksFor(chainOf(["rexcee", "bash", "bash", "claude", "cmd", "powershell"][..])[..]) == 4, "through shells on both sides");
+    assert(speaksFor(chainOf(["rexcee", "cmd", "claude"][..])[..]) == 3, "or the block's own program");
+    assert(speaksFor(chainOf(["rexcee", "powershell"][..])[..]) == 0, "not for what the user ran");
+    assert(speaksFor(chainOf(["rexcee", "claude", "node", "python", "make", "cmd"][..])[..]) == 0, "nor for what runs an agent");
+    assert(speaksFor(Vector<Forebear>.create()[..]) == 0, "nor from elsewhere");
 }

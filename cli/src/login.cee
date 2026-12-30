@@ -9,7 +9,6 @@ const UNIT: StringView<static> = "rexcee.service";
 const RUN_KEY: StringView<static> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 /// The tray's own has another name, `RexCee`.
 const RUN_NAME: StringView<static> = "RexCee Server";
-const TASK: StringView<static> = "RexCee Server";
 
 fn homeFolder() -> Result<StringView<static>, String> {
     let home = Environment.variable("HOME") ?? "";
@@ -92,55 +91,24 @@ fn startAtLogin() -> Result<String, String> {
     return Ok(path);
 }
 
-/// Has the server, which is to start at each login, start with the computer too. What has it started.
+/// Has the server, which is to start at each login, start with the computer too, on Linux. What has it started.
 fn startAtBoot() -> Result<String, String> {
-    if (onWindows()) {
-        let Ok(program) = Process.executable() else { return Err(String.from("this program's place is not known")); };
-        let user = Environment.variable("USERNAME") ?? "";
-        let domain = Environment.variable("USERDOMAIN") ?? "";
-        if (user.length == 0) { return Err(String.from("the user's name is not known")); }
-        let who = if (domain.length > 0) String.format($"{domain}\\{user}") else String.from(user);
-        let line = windowsLogin(program.view());
-        // Without a password, which it would have to be told: such a task reaches no other computer's files.
-        var words = Vector<StringView>.create();
-        for (word in [
-            "/Create", "/F", "/TN", TASK, "/SC", "ONSTART", "/RU", who.view(), "/NP", "/RL", "LIMITED", "/TR", line.view(),
-        ]) { words.push(word); }
-        let Ok(done) = Process.capture("schtasks", words, null) else {
-            return Err(String.from("schtasks cannot be started"));
-        };
-        if (done.status != 0) {
-            let why = lastLine(done.stderr[..]);
-            return Err(
-                String.format($"Windows did not take the task, which an administrator's terminal may make: {why}"),
-            );
-        }
-        return Ok(String.format($"the task {TASK}"));
-    }
     // systemd then starts the user's services with the computer and keeps them after the last login.
     var words = Vector<StringView>.create();
     words.push("enable-linger");
-    match (Process.capture("loginctl", words, null)) {
-        Ok(said) => {
-            if (said.status == 0) { return Ok(String.from("loginctl enable-linger")); }
-            let why = lastLine(said.stderr[..]);
-            return Err(
-                String.format(
-                    $"it starts at login, but not before: `sudo loginctl enable-linger $USER` may do it ({why})",
-                ),
-            );
-        }
-        Err(_) => { return Err(String.from("there is no loginctl here")); }
-    }
+    let Ok(said) = Process.capture("loginctl", words, null) else {
+        return Err(String.from("there is no loginctl here"));
+    };
+    if (said.status == 0) { return Ok(String.from("loginctl enable-linger")); }
+    let why = lastLine(said.stderr[..]);
+    return Err(
+        String.format($"it starts at login, but not before: `sudo loginctl enable-linger $USER` may do it ({why})"),
+    );
 }
 
 /// Has it no longer started. False when it was not.
 fn notAtLogin() -> Result<bool, String> {
     if (onWindows()) {
-        var words = Vector<StringView>.create();
-        for (word in ["/Delete", "/F", "/TN", TASK]) { words.push(word); }
-        let had = match (Process.capture("schtasks", words, null)) { Ok(done) => done.status == 0, Err(_) => false };
-        if (had && !(settingOf(RUN_KEY, RUN_NAME) is Setting.Text(_, _))) { return Ok(true); }
         if (!(settingOf(RUN_KEY, RUN_NAME) is Setting.Text(_, _))) { return Ok(false); }
         return if (removeSetting(RUN_KEY, RUN_NAME)) Ok(true) else Err(String.from("the registry cannot be written"));
     }

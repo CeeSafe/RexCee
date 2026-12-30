@@ -250,17 +250,26 @@ fn carry(host: borrow Host, token: StringView) -> Result<i32, String> {
             }
         }
         Console.write(CALM);
+        // What to do about it comes after it, on a line of its own.
+        let cut = why.view().indexOf("\n") ?? why.length;
+        let said = String.from(why.view()[..cut]);
+        let advice = why.view()[cut..].trim();
+        let more = if (advice.length > 0) String.format($"\r\n{advice}") else String.create();
         if (again) {
             let delay = CARRY_DELAYS[tries.min(CARRY_DELAYS.length - 1)];
             tries += 1;
             Console.write(
-                String.format($"\r\n[{host.name}: {why}. Trying again in {delay} s; Enter tries now]\r\n").view(),
+                String.format(
+                    $"\r\n[{host.name}: {said}. Trying again in {delay} s; Enter tries now]{more}\r\n",
+                ).view(),
             );
             if (!waitForUser(mut held, Some(delay * 1000))) { return Ok(GIVEN_UP); }
             asks = false;
             continue;
         }
-        Console.write(String.format($"\r\n[{host.name}: {why}. Enter tries again, Ctrl+C ends this]\r\n").view());
+        Console.write(
+            String.format($"\r\n[{host.name}: {said}. Enter tries again, Ctrl+C ends this]{more}\r\n").view(),
+        );
         if (!waitForUser(mut held, null)) { return Ok(GIVEN_UP); }
         // A thread waits for keys on Windows, and would take the password's.
         asks = !onWindows() || held.screen.isNull();

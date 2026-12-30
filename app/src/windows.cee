@@ -73,6 +73,14 @@ fn frameOf<region r>(
             _ => {}
         }
     }
+    // The button may not be there yet when the window opens, and a new taskbar has none of the old one's marks.
+    if (app.badge != app.marked || (app.badge > 0 && Timer.now() >= app.markedAt + MARK_AGAIN_MS)) {
+        app.marked = app.badge;
+        app.markedAt = Timer.now();
+        if (window.nativeHandle() is WindowHandle.Win32(own, _)) {
+            let _ = markButton(own, badgePixels(app.badge)[..], BADGE_SIDE, badgeWords(app.badge).view());
+        }
+    }
     pane.platform.takeKeys((key) => app.hearKey(pane.ui, key));
     pane.begin(mut window);
     app.frame(mut pane.ui, raster);
@@ -186,6 +194,7 @@ fn runWindows() -> i32 {
     if (wrongFont is Some(why)) { app.say(why.view()); }
     if (app.config.tray) { startTray(); }
     if (givenAddress() is Some(address)) { app.visit(address); }
+    if (givenFolder() is Some(folder)) { app.wantedFolders.push(folder); }
     var drops = Drops.create();
     var caught = String.create();
     let menus = appMenu(true);

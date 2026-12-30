@@ -326,6 +326,8 @@ impl Server {
             "client.answer" => { return this.takeAnswer(client, params); }
             "client.open" => { return this.haveOpened("open", textAt(params, "address"), numberAt(params, "client")); }
             "client.visit" => {
+                let folder = textAt(params, "folder");
+                if (folder.length > 0) { return this.haveOpened("folder", folder, numberAt(params, "client")); }
                 return this.haveOpened("visit", textAt(params, "address"), numberAt(params, "client"));
             }
             "window.wait" => {
@@ -590,17 +592,18 @@ impl Server {
                     if (resumeLine(words[..], onWindows()).isNull()) {
                         return refused("Windows' shells read such words in different ways: put the command in a file");
                     }
+                    var teller: u32 = 0;
                     if (numberAt(params, "process") is Some(asks)) {
                         // Told by something that the program runs, not by the user, whose own stays.
                         if (this.runners[i].resume.words.length > 0 && this.runners[i].resume.holder == 0) {
                             return refused("the user has given one");
                         }
-                        let front = this.runners[i].pty.frontProcess();
-                        if (front == 0 || !isJustBelow(truncate<u32>(asks.min(0xFFFFFFFF)), front, MOST_STEPS)) {
+                        teller = this.programFor(i, truncate<u32>(asks.min(0xFFFFFFFF)));
+                        if (teller == 0) {
                             return refused("that is not the program of this block");
                         }
                     }
-                    if (!this.setResume(i, words, flagAt(params, "stays"))) {
+                    if (!this.setResume(i, words, flagAt(params, "stays"), teller)) {
                         return refused("Windows does not tell when a program ends: say --stay");
                     }
                 }

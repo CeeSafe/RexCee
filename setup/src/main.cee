@@ -14,6 +14,10 @@ const RUN_KEY: StringView<static> = "Software\\Microsoft\\Windows\\CurrentVersio
 /// Has the system open addresses that begin with rexcee:// with RexCee.
 const SCHEME_KEY: StringView<static> = "Software\\Classes\\rexcee";
 const SCHEME_COMMAND: StringView<static> = "Software\\Classes\\rexcee\\shell\\open\\command";
+/// Explorer's menu for a folder, and for the empty place in one.
+const FOLDER_KEY: StringView<static> = "Software\\Classes\\Directory\\shell\\RexCee";
+const INSIDE_KEY: StringView<static> = "Software\\Classes\\Directory\\Background\\shell\\RexCee";
+const DRIVE_KEY: StringView<static> = "Software\\Classes\\Drive\\shell\\RexCee";
 const ENVIRONMENT_KEY: StringView<static> = "Environment";
 const HOME: StringView<static> = "https://github.com/CeeSafe/RexCee";
 /// What the packer gave them for numbers.
@@ -97,6 +101,29 @@ fn takeScheme(program: StringView) -> bool => setSetting(SCHEME_KEY, "", "URL:Re
     setSetting(SCHEME_KEY, "URL Protocol", "", false) &&
     setSetting(SCHEME_COMMAND, "", String.format($"\"{program}\" --address \"%1\"").view(), false);
 
+/// Has Explorer's menu open a folder with the program. %V is the folder in all three.
+fn takeFolders(program: StringView) -> bool {
+    for (key in [FOLDER_KEY, INSIDE_KEY, DRIVE_KEY]) {
+        let command = String.format($"{key}\\command");
+        if (!setSetting(key, "", "New RexCee Window Here", false) || !setSetting(key, "Icon", program, false) ||
+            !setSetting(command.view(), "", String.format($"\"{program}\" --folder \"%V\"").view(), false)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Takes the entries out of it, if they are ours.
+fn leaveFolders(folder: StringView) {
+    let own = String.format($"\"{folder}\\rexcee_app.exe\"");
+    for (key in [FOLDER_KEY, INSIDE_KEY, DRIVE_KEY]) {
+        let command = String.format($"{key}\\command");
+        if (settingOf(command.view(), "") is Setting.Text(line, _)) {
+            if (line.view().startsWith(own.view())) { removeSettings(key); }
+        }
+    }
+}
+
 /// Leaves the addresses to nobody, if they are ours.
 fn leaveScheme(folder: StringView) {
     if (settingOf(SCHEME_COMMAND, "") is Setting.Text(line, _)) {
@@ -137,6 +164,9 @@ fn install(folder: StringView) -> Result<String, String> {
     }
     if (!takeScheme(program.view())) {
         told.append("rexcee:// addresses will open nothing: the registry cannot be written.\n\n");
+    }
+    if (!takeFolders(program.view())) {
+        told.append("Explorer's menu for a folder has no entry: the registry cannot be written.\n\n");
     }
     if (!changePath(folder, true)) {
         told.append("Your Path could not be changed, so terminals do not find the command rexcee.\n\n");
@@ -221,6 +251,7 @@ fn uninstall(folder: StringView) -> Result<String, String> {
     let shortcut = shortcutPath()?;
     if (isThere(shortcut.view())) { let _ = File.remove(shortcut.view()); }
     leaveScheme(folder);
+    leaveFolders(folder);
     removeSetting(RUN_KEY, "RexCee");
     // What `rexcee server install` made.
     removeSetting(RUN_KEY, "RexCee Server");

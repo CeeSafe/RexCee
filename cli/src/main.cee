@@ -410,7 +410,7 @@ fn commandLine() -> Result<Command, ArgError> {
     )?;
     server.option(named("lines", "NUMBER", "How many lines of the log").defaultValue("200"))?;
     server.option(flagOf("forget", "With stop: let no session come back"))?;
-    server.option(flagOf("at-boot", "With install: with the computer and not only at login; on Linux and Windows"))?;
+    server.option(flagOf("at-boot", "With install: with the computer and not only at login; on Linux"))?;
     server.option(flagOf("follow", "Go on with what the log gets"))?;
     all.subcommand(server)?;
 
@@ -1102,6 +1102,12 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         if (what == "install") {
             if (m.flag("at-boot") && onMac()) {
                 return Err(text("a Mac starts a user's programs only when the user has logged in"));
+            }
+            if (m.flag("at-boot") && onWindows()) {
+                // Windows Defender takes a program for harmful that has itself started so.
+                return Err(
+                    text("on Windows the server starts at login; the task scheduler can start it with the computer"),
+                );
             }
             let path = startAtLogin()?;
             if (m.flag("at-boot")) {

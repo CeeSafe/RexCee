@@ -49,14 +49,14 @@ impl App {
         return true;
     }
 
-    /// The number at the icon in the Dock: the blocks that want the user, or that something waits in.
+    /// The number at the icon in the Dock, or at the taskbar's button on Windows: the blocks that want the user, or that something waits in.
     fn countNews(borrow mut this) {
-        if (!this.onMac || !this.isMain()) { return; }
+        if ((!this.onMac && !onWindows()) || !this.isMain()) { return; }
         var count = this.countIn(this.state);
         for (p in 0..this.parked.length) { count += this.countIn(this.parked[p].state); }
         if (count == this.badge) { return; }
         this.badge = count;
-        setBadge(count);
+        if (this.onMac) { setBadge(count); }
     }
 
     fn countIn(borrow this, state: borrow State) -> u64 {

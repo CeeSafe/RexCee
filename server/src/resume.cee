@@ -21,12 +21,22 @@ struct Resume {
     words: Vector<String>;
     /// The program it belongs to: when another has the terminal, the command is forgotten. 0 for one that stays until it is taken away.
     holder: u32;
+    /// When that program began, on Windows, which gives numbers out again.
+    since: u64;
     /// What is still to be written into a new shell.
     typed: String;
+    /// It stands at a shell's prompt on Windows, and when to look next whether something runs there.
+    stands: u64;
 }
 
 impl Resume {
-    fn none() -> Resume => Resume { words: Vector<String>.create(), holder: 0, typed: String.create() };
+    fn none() -> Resume => Resume {
+        words: Vector<String>.create(),
+        holder: 0,
+        since: 0,
+        typed: String.create(),
+        stands: 0,
+    };
 
     fn toJson(borrow this) -> JsonValue {
         var out = JsonValue.array();
@@ -93,18 +103,51 @@ fn isPlainPath(word: StringView) -> bool {
 
 /// How many processes may be between an agent and what it runs when a session begins: its own starter, and a shell.
 const MOST_STEPS: usize = 3;
+/// How often it is looked whether something runs in a shell on Windows, where that takes a list of all programs.
+const STANDS_MS: u64 = 2000;
+
+/// The program that an agent's hook speaks for on Windows, where nobody tells who has the terminal: `chain` goes from the hook to
+/// what the block started. It is the first below that which is no shell, if the hook is not far below it; 0 for none.
+fn speaksFor(chain: Slice<Forebear>) -> u32 {
+    var i = chain.length;
+    while (i > 1) {
+        i -= 1;
+        if (isShell(nameOf(chain[i].name.view()), "")) { continue; }
+        return if (i <= MOST_STEPS) chain[i].process else 0;
+    }
+    // The hook itself, as when the user ran it.
+    return 0;
+}
+
+/// When a process began, or 0 for one that is gone.
+fn sinceOf(process: u32) -> u64 => match (livingAt(process)) { Some(one) => one.since, null => 0 };
 
 impl Server {
-    /// Takes over how a block's program comes back. With `stays` it is for the block, whatever runs there.
-    fn setResume(borrow mut this, i: usize, words: Vector<String>, stays: bool) -> bool {
+    /// The program of a block that a process speaks for, or 0 when it is not the one that the user started there.
+    fn programFor(borrow this, i: usize, process: u32) -> u32 {
+        if (onWindows()) {
+            let root = this.runners[i].pty.process();
+            return if (root == 0) 0 else speaksFor(forebears(process, root)[..]);
+        }
+        let front = this.runners[i].pty.frontProcess();
+        return if (front != 0 && isJustBelow(process, front, MOST_STEPS)) front else 0;
+    }
+
+    /// Takes over how a block's program comes back. With `stays` it is for the block, whatever runs there. `teller` is the program
+    /// that told it, or 0 when the user did.
+    fn setResume(borrow mut this, i: usize, words: Vector<String>, stays: bool, teller: u32) -> bool {
         var holder: u32 = 0;
         // Given at the shell's prompt it is for the block: the program that has the terminal then is `rexcee` itself.
         if (words.length > 0 && !stays && this.runners[i].pty.frontName().view() != "rexcee") {
-            holder = this.runners[i].pty.frontProcess();
+            holder = if (onWindows()) teller else this.runners[i].pty.frontProcess();
             // Windows does not tell who has the terminal.
             if (holder == 0) { return false; }
         }
-        this.runners[i].resume = Resume { words: words, holder: holder, typed: String.create() };
+        var one = Resume.none();
+        one.words = words;
+        one.holder = holder;
+        if (onWindows()) { one.since = sinceOf(holder); }
+        this.runners[i].resume = one;
         this.state.touch();
         return true;
     }
@@ -118,14 +161,38 @@ impl Server {
             let line = replace(mut this.runners[i].resume.typed, String.create());
             this.runners[i].unsent.extend(line.view().bytes());
             if (this.runners[i].resume.holder != 0) {
-                this.runners[i].resume.holder = this.runners[i].pty.frontProcess();
+                if (onWindows()) {
+                    this.runners[i].resume.stands = Timer.now() + STANDS_MS;
+                } else {
+                    this.runners[i].resume.holder = this.runners[i].pty.frontProcess();
+                }
             }
+            return;
+        }
+        if (onWindows()) {
+            if (!this.isOverOnWindows(i)) { return; }
+            this.runners[i].resume = Resume.none();
+            this.state.touch();
             return;
         }
         let holder = this.runners[i].resume.holder;
         if (holder == 0 || this.runners[i].pty.frontProcess() == holder) { return; }
         this.runners[i].resume = Resume.none();
         this.state.touch();
+    }
+
+    /// Whether the program has ended that a command belongs to, or something runs in the shell at whose prompt the command stood.
+    fn isOverOnWindows(borrow mut this, i: usize) -> bool {
+        let holder = this.runners[i].resume.holder;
+        if (holder == 0) { return false; }
+        if (this.runners[i].resume.stands == 0) {
+            return this.runners[i].resume.since == 0 || sinceOf(holder) != this.runners[i].resume.since;
+        }
+        let now = Timer.now();
+        if (now < this.runners[i].resume.stands) { return false; }
+        this.runners[i].resume.stands = now + STANDS_MS;
+        let shell = this.runners[i].pty.process();
+        return shell != 0 && programsBelow([shell][..]).length > 1;
     }
 
     /// The folder that a block is in.
@@ -150,6 +217,10 @@ impl Server {
         };
         if (way == Resumes.Always) { line.append("\r"); }
         let stays = match (kept.get("stays")) { Some(v) => v.asBool() ?? false, null => false };
-        this.runners[i].resume = Resume { words: words, holder: if (stays) 0 else 1, typed: line };
+        var one = Resume.none();
+        one.words = words;
+        one.holder = if (stays) 0 else 1;
+        one.typed = line;
+        this.runners[i].resume = one;
     }
 }
