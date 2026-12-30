@@ -73,6 +73,12 @@ fn starting(command: borrow mut Command) -> Result<void, ArgError> {
         named("env", "NAME", "Set NAME=VALUE for it, or hand on this shell's NAME; may be given often").many(),
     )?;
     command.option(named("shell", "SHELL", "The shell that starts it; none for the program alone"))?;
+    command.option(
+        flagOf(
+            "interactive",
+            "Have the shell read your own setup before the program, such as ~/.zshrc; not on Windows",
+        ),
+    )?;
     command.option(named("open", "FILE", "Open a file or folder, as the configuration has it for its kind"))?;
     command.option(flagOf("no-focus", "Leave the focus where it is"))?;
     command.option(named("on", "HOST", "Run it on another computer of the server's configuration, and show it here"))?;
@@ -227,6 +233,14 @@ fn commandLine() -> Result<Command, ArgError> {
     agents.option(flagOf("project", "For all who work on the project in this folder, and not for you alone"))?;
     agents.option(flagOf("dry-run", "Only say what would be done"))?;
     agents.option(flagOf("force", "Also in place of a guide of that name which is not RexCee's"))?;
+    agents.option(
+        named(
+            "name-sessions",
+            "ON",
+            "With install: have them name their session after the task; else each stays as it is",
+        )
+            .choices(["on", "off"][..]),
+    )?;
     agents.option(jsonOption())?;
     agents.argument(
         Arg.named("what").choices(["status", "install", "remove", "hello"][..]).help(
@@ -806,6 +820,7 @@ fn startOf(m: borrow Matches, isAway: bool) -> Result<JsonValue, String> {
     }
     out.insert("label", JsonValue.string(m.value("label") ?? ""));
     if (m.value("shell") is Some(shell)) { out.insert("shell", JsonValue.string(shell)); }
+    if (m.flag("interactive")) { out.insert("interactive", JsonValue.fromBool(true)); }
     let Ok(given) = m.values("env") else { return Err(text("not enough memory")); };
     var variables = JsonValue.array();
     for (one in given[..]) {
@@ -1033,13 +1048,17 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
         "agents" => {
             let what = m.value("what") ?? "status";
             if (what == "hello") {
-                helloAgent(m.value("whose") ?? "");
+                helloAgent(m.value("whose") ?? "", m.value("name-sessions") == Some("on"));
                 return Ok(0);
             }
             if (m.value("whose").isSome()) { return Err(text("an agent is named with --agent")); }
             var only = Vector<String>.create();
             if (m.values("agent") is Ok(names)) { for (one in names[..]) { only.push(String.from(one)); } }
-            let wish = Wish { what: String.from(what), only: only, dry: m.flag("dry-run"), force: m.flag("force") };
+            let names: bool? = match (m.value("name-sessions")) { Some(word) => Some(word == "on"), null => null };
+            if (names.isSome() && what != "install") { return Err(text("--name-sessions is for install")); }
+            let wish = Wish {
+                what: String.from(what), only: only, dry: m.flag("dry-run"), force: m.flag("force"), names: names,
+            };
             return tellAgents(wish, m.flag("project"), m.flag("json"));
         }
         "diagnose" => {

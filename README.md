@@ -53,6 +53,7 @@ Either starts a server when none runs. The command line in short:
     rexcee wait work              # until the session or window of this name is gone
     rexcee capture -s work -w 2 --format html > screen.html
     rexcee run --env STAGE=test --shell none -- ./check
+    rexcee run --interactive -- my-tool   # with what only ~/.zshrc or ~/.bashrc sets; not on Windows
     rexcee place logs first --in work     # a window's or a session's place
     rexcee inspect logs           # all about a session, a window or a block
     rexcee clients                # the windows that are connected
@@ -212,6 +213,12 @@ is. `tray = off` in the configuration does without it.
 
 `rexcee config check` tells what is wrong, with its line; `rexcee config reload` has the server and every window read it again. A
 wrong line is passed over, and the others count. `rexcee keys` lists the commands and their keys.
+
+A key is named by the character that it types, or by its place: `key cmd-[KeyQ] = find` is the key right of Tab, also on a French keyboard,
+where that types an `a`. The names are those of web pages: `[KeyA]` to `[KeyZ]`, `[Digit0]` to `[Digit9]`, `[Minus]`, `[Equal]`, `[BracketLeft]`,
+`[BracketRight]`, `[Backslash]`, `[Semicolon]`, `[Quote]`, `[Backquote]`, `[Comma]`, `[Period]`, `[Slash]`, and `[IntlBackslash]`, `[IntlRo]` and
+`[IntlYen]`, which only some keyboards have. The window's menus show what the key types now, and follow when you change the layout. On Linux it is
+X11's first layout that counts.
 
 On a company's computers an administrator can fix settings for all users, and turn off other computers and pairing:
 docs/ADMINISTRATORS.md. `rexcee config fixed` tells what was fixed.
@@ -411,6 +418,7 @@ rexcee agents install             # for those that are on this computer; also "T
 rexcee agents                     # how it stands; changes nothing
 rexcee agents remove              # takes away what RexCee has put there, and nothing else
 rexcee agents install --project   # for all who work on the project in this folder
+rexcee agents install --name-sessions on   # they also name their session after the task; `off` ends that
 ```
 
 Claude Code gets a skill in `~/.claude/skills` (or below `CLAUDE_CONFIG_DIR`); Codex, OpenCode, Pi and Antigravity share the one in
@@ -421,6 +429,10 @@ Claude Code and Codex also get a command for the beginning of a session, in `set
 its value and order. It tells the agent which block it is in, and leaves the command that resumes the session: after a restart of the server
 it stands at the block's prompt, as with `rexcee resume`. Options that you started the agent with are not in it. Codex runs it only once you
 have allowed it there with `/hooks`.
+
+With `--name-sessions on` an agent is asked to name RexCee's session once it knows its task. Claude Code and Codex are asked only while the
+session is called `session-` and a number, so that a name of yours stays. Without the option each agent keeps what it has, and a new one does as
+the others.
 
 `rexcee guide --into FOLDER` writes the whole guide into any other folder of skills.
 

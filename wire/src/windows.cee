@@ -1372,3 +1372,20 @@ fn windowsTyped() -> Vector<u16>? {
     }
     return null;
 }
+
+/// What the keys with these scan codes type without Shift in the layout in use, as the window asks for it; 0 for nothing.
+/// Safety: the type is MapVirtualKeyW's, which takes and gives numbers.
+public fn typedOnWindows(keys: Slice<u32>) -> Vector<u32> {
+    var out = Vector<u32>.create();
+    let at = loaded("user32.dll", "MapVirtualKeyW");
+    if (at == 0) { return out; }
+    unsafe {
+        let maps = at as extern "C" fn(u32, u32) -> u32;
+        for (k in keys) {
+            // MAPVK_VSC_TO_VK, then MAPVK_VK_TO_CHAR, whose highest bit tells of a dead key.
+            let key = maps(k, 1);
+            out.push(if (key == 0) 0 else maps(key, 2) & 0x7FFFFFFF);
+        }
+    }
+    return out;
+}

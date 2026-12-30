@@ -109,6 +109,10 @@ end
 | `window-active`, `block-active` | another window of a session, or block of a window, is the active one: `event.was` is the number of the one before |
 | `client-new`, `client-closed` | a window came or went: `event.client`, its number, and `event.called`, its name |
 | `client-shows` | a window shows another session: as above |
+| `copied` | the user copied text from a block with the mouse or in copy mode: `event.text`, or null if it is longer than 64 KiB, and `event.length`, in bytes |
+| `link` | the user clicked a link or a file's name in a block: `event.address`, whether it was opened or not |
+
+In a block whose program is on another computer, the last two have its name as `event.host`.
 
 This computer's server does it, whether a window is open or not, for its own sessions. What begins more than 30 times in 10 seconds feeds itself: it is left out until
 the configuration is read again. Of `title`, `program`, `report`, `size` and `ports`, which programs may change as often as they like, only those above
@@ -135,4 +139,5 @@ In commands and reactions `block` is as the state has it (`id`, `label`, `title`
 
 - What programs call themselves and tell comes from them, also over ssh from elsewhere. Do not write it into a shell with
   `block.write`: hand it to a program as one of its words, `command: ["my-program", event.text]`, where nothing reads it as a command.
+- What is copied may be a password. Every program of yours can hear it with `rexcee events`, as it can read the clipboard.
 - A command ends after a million steps. At most 64 run at a time.

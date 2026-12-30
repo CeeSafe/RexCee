@@ -47,6 +47,12 @@ xdotool type --delay 15 "bash $dir/eats"; xdotool key Return; sleep 1
 head -c 600000 /dev/zero | tr '\0' x | xclip -selection clipboard; xdotool key ctrl+shift+v
 i=0; while [ ! -s "$dir/long" ] && [ $i -lt 40 ]; do sleep 0.25; i=$((i + 1)); done
 is "a long text is pasted whole" 600012 "$(tr -d ' ' < "$dir/long")"
+# A key by its place, on the keyboard of France too, where the key right of Tab types an a. 24 is that key's number in X11.
+echo 'key ctrl-alt-[KeyQ] = window-new' >> "$REXCEE_CONFIG"; "$bin/rexcee" config reload >/dev/null; sleep 1; had=$(count ' b[0-9]')
+xdotool key ctrl+alt+24; sleep 1; is "a key by its place" $((had + 1)) "$(count ' b[0-9]')"
+setxkbmap fr; sleep 2; xdotool key ctrl+alt+24; sleep 1; is "is the same one in another layout" $((had + 2)) "$(count ' b[0-9]')"
+xdotool key ctrl+alt+38; sleep 1; is "and that which types a q now is not" $((had + 2)) "$(count ' b[0-9]')"
+setxkbmap us; sleep 2; xdotool key ctrl+alt+24; sleep 1; is "and it is again when the layout is" $((had + 3)) "$(count ' b[0-9]')"
 "$bin/rexcee" do config-folder; sleep 1; is "the folder of the configuration is shown" "$dir" "$(cat "$dir/shown")"
 xdotool key alt+F4; sleep 2; is "the window closes" no "$(runs $app)"
 is "its sessions stay" 2 "$(count '^s')"

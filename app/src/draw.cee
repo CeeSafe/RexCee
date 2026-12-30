@@ -758,7 +758,10 @@ impl App {
             keepFunctionKeys(mut tile.out, this.config.bindings(ui.usesCommand())[..]);
         }
         ui.close();
-        if (tile.view.copied.take() is Some(text)) { this.copied = Some(text); }
+        if (tile.view.copied.take() is Some(text)) {
+            tellOf(mut this.line, this.onlyWatches, "copied", text.view(), block);
+            this.copied = Some(text);
+        }
         let doubted = tile.view.doubted.take();
         let turned = replace(mut tile.view.zoomed, 0.0);
         let middled = replace(mut tile.view.middled, false);

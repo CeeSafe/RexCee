@@ -31,7 +31,7 @@ fn newToken() -> String? {
 /// What is started there, of what was asked for here.
 fn startThere(params: borrow JsonValue) -> String {
     var out = JsonValue.object();
-    for (name in ["command", "open", "folder", "label", "env", "shell"]) {
+    for (name in ["command", "open", "folder", "label", "env", "shell", "interactive"]) {
         if (params.get(name) is Some(value)) { out.insert(name, value.clone()); }
     }
     let Ok(bytes) = Json.encode(out) else { return String.from("{}"); };

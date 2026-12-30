@@ -33,11 +33,14 @@ fn hooksOfOthersStay() -> Result<void, TestFailure> {
 
 @test
 fn theTextIsKnownAsOurs() -> Result<void, TestFailure> {
-    let text = skillText("/a b/rexcee");
+    let text = skillText("/a b/rexcee", false);
     Check.isTrue(text.view().startsWith("---\nname: rexcee\ndescription: "), "a head")?;
     Check.isTrue(text.view().contains("\n---\n\n# RexCee\n"), "its end")?;
     Check.isTrue(text.view().contains("`/a b/rexcee`"), "the place")?;
     Check.isTrue(isOurText(text.view()) && isOurText(GUIDE.trim()), "ours")?;
+    let named = skillText("", true);
+    Check.isTrue(!text.view().contains(NAMES_WORDS) && named.view().contains(NAMES_WORDS), "names only where wanted")?;
+    Check.isTrue(helloCommand("/r", "claude", false, true).view().contains("agents hello claude --name-sessions on || true"), "so the hook")?;
     return Check.isTrue(!isOurText("---\nname: rexcee\n---\nmine"), "not ours");
 }
 
@@ -48,5 +51,5 @@ fn sessionsComeBackByTheirNumber() -> Result<void, TestFailure> {
     for (bad in ["", "--dangerous", "abc", "abcdefgh; rm", "abcdefgh\n"]) {
         Check.isTrue(sessionWords("claude", bad).length == 0, bad)?;
     }
-    return Check.equalText("test -x '/it'\\''s/rexcee' && '/it'\\''s/rexcee' agents hello codex || true", helloCommand("/it's/rexcee", "codex", false).view());
+    return Check.equalText("test -x '/it'\\''s/rexcee' && '/it'\\''s/rexcee' agents hello codex || true", helloCommand("/it's/rexcee", "codex", false, false).view());
 }

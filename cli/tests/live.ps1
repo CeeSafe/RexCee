@@ -140,6 +140,12 @@ Until 'after a restart it stands at the prompt' { (& $bin capture -b $back --tri
 Is 'and did not run' 0 @((& $bin capture -b $back --trim) -match '^it-is-back').Count
 & $bin send-key -b $back enter | Out-Null
 Until 'Enter runs it' { (& $bin capture -b $back --trim) -match '^two words' }
+& $bin run --interactive -- cmd /c exit 2>$null | Out-Null; Is 'a program there has no shell with a setup' 1 $LASTEXITCODE
+$heard = Join-Path $env:TEMP ("rexcee-heard-" + $PID)
+$hears = Start-Process $bin -ArgumentList "events --named --json" -RedirectStandardOutput $heard -PassThru -WindowStyle Hidden; Start-Sleep 1
+& $bin api client.tell '{\"what\":\"copied\",\"text\":\"some-words\"}' | Out-Null
+Until 'who waits for it hears of what was copied' { (Get-Content $heard) -match '"some-words"' }
+$hears.Kill(); $hears.WaitForExit(3000) | Out-Null; Start-Sleep -Milliseconds 300; Remove-Item $heard
 $things = Join-Path $env:TEMP ("rexcee-things-" + $PID); mkdir "$things\deep" | Out-Null
 [IO.File]::WriteAllText("$things\a.txt", "hello there`n"); [IO.File]::WriteAllText("$things\b.csv", "n,m`nx,1`n")
 $null = & $bin new -n files; $list = & $bin run -s files -- $bin files $things

@@ -199,6 +199,8 @@ public struct Config {
     public shell: String;
     /// The key that shows the quick terminal from any program, in `keysOf`'s spelling; "" for none.
     public quickKey: String;
+    /// What the keys at the places of `allPlaces` type now, for `cmd-[KeyP]`. Empty where nobody presses keys.
+    public typed: Vector<String>;
     public hosts: Vector<Host>;
     public connectsHosts: bool;
     /// Whether several connections to a computer use one login of ssh.
@@ -336,6 +338,7 @@ impl Config {
         tray: true,
         shell: String.create(),
         quickKey: String.create(),
+        typed: Vector<String>.create(),
         hosts: Vector<Host>.create(),
         rules: Rules.None,
         managedBy: String.create(),
@@ -558,12 +561,15 @@ impl Config {
         return null;
     }
 
-    /// All keys: the user's first, then the usual ones that the user did not give something else to do.
+    /// Keys as they are pressed in the layout in use.
+    public fn pressed(borrow this, keys: StringView) -> String => typedKeys(keys, this.typed[..]);
+
+    /// All keys: the user's first, then the usual ones that the user did not give something else to do. As they are pressed.
     public fn bindings(borrow this, mac: bool) -> Vector<Binding> {
         var out = Vector<Binding>.create();
         for (i in 0..this.keys.length) {
             if (this.keys[i].command.view() == "none") { continue; }
-            out.push(Binding { keys: this.keys[i].keys.clone(), command: this.keys[i].command.clone() });
+            out.push(Binding { keys: this.pressed(this.keys[i].keys.view()), command: this.keys[i].command.clone() });
         }
         for (one in allCommands()) { this.addUsual(if (mac) one.mac else one.other, one.name, mut out); }
         for (i in 1u32..10) {
@@ -576,8 +582,8 @@ impl Config {
 
     fn addUsual(borrow this, given: StringView, command: StringView, out: borrow mut Vector<Binding>) {
         let keys = keysOf(given) ?? { return; };
-        for (i in 0..this.keys.length) { if (this.keys[i].keys.view() == keys.view()) { return; } }
-        if (this.isFirst(keys.view())) { return; }
+        for (i in 0..this.keys.length) { if (this.pressed(this.keys[i].keys.view()).view() == keys.view()) { return; } }
+        for (first in this.firstKeys()[..]) { if (this.pressed(first.view()).view() == keys.view()) { return; } }
         out.push(Binding { keys: keys, command: String.from(command) });
     }
 
@@ -587,7 +593,13 @@ impl Config {
         for (i in 0..all.length) { if (all[i].command.view() == command) { return all[i].keys.clone(); } }
         for (i in 0..this.steps.length) {
             if (this.steps[i].command.view() != command || isMode(this.steps[i].after.view())) { continue; }
-            return String.format("{} {}", this.steps[i].after.view(), this.steps[i].keys.view());
+            var words = String.create();
+            for (part in this.steps[i].after.view().split(" ")) {
+                words.append(this.pressed(part).view());
+                words.append(" ");
+            }
+            words.append(this.pressed(this.steps[i].keys.view()).view());
+            return words;
         }
         return String.create();
     }
@@ -996,6 +1008,8 @@ public fn sample() -> String {
         # key ctrl-shift-x = split-right
         # key f5 = config-reload
         # key cmd-w = none
+        # By its place on the keyboard, whatever it types there: this one is right of Tab.
+        # key ctrl-alt-[KeyQ] = window-new
         # Keys that follow one another, and a mode, whose keys count until Escape. The window shows what may follow.
         # key ctrl-alt-s r = split-right
         # key ctrl-alt-s d = split-down

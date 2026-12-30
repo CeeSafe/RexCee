@@ -11,6 +11,7 @@ import rex_wire;
 /// How long a frame may take in what came: a program that never stops must not hold the window.
 const HEAR_MS: u64 = 10;
 const NOTICE_MS: u64 = 5000;
+const LAYOUT_MS: u64 = 1000;
 
 /// A block as the window shows it.
 struct Tile {
@@ -192,6 +193,8 @@ struct App {
     notice: String;
     noticeUntil: u64;
     copied: String?;
+    /// When the keyboard's layout is looked at again.
+    layoutAt: u64;
     /// What the pointer is on in a terminal.
     aim: Aim;
     /// Why the user is asked about `opening`, or about the clipboard.
@@ -351,6 +354,7 @@ impl App {
         notice: String.create(),
         noticeUntil: 0,
         copied: null,
+        layoutAt: 0,
         aim: Aim.Nothing,
         inDoubt: Doubt.Nothing,
         lends: 0,
@@ -947,6 +951,7 @@ impl App {
         if (first || config.activity != this.config.activity) { this.activity = config.activity; }
         if (first || config.byUrgency != this.config.byUrgency) { this.byUrgency = config.byUrgency; }
         this.config = config;
+        this.config.typed = typedNow();
         this.config.chooseAgent();
         this.fileText = configText();
         this.keysChanged = true;
@@ -966,6 +971,23 @@ impl App {
         } else if (!first && this.asking != Asking.Form) {
             this.say("Configuration read");
         }
+    }
+
+    /// Binds the keys anew when the user has changed the keyboard's layout. A key that is pressed after that has its frame begin
+    /// here first, so that it is taken as it is typed now.
+    fn heedLayout(borrow mut this, ui: borrow mut Ui) {
+        let now = Timer.now();
+        if (now < this.layoutAt) { return; }
+        this.layoutAt = now + LAYOUT_MS;
+        if (!this.config.hasPlaces()) { return; }
+        let typed = typedNow();
+        var isSame = typed.length == this.config.typed.length;
+        for (i in 0..typed.length) { if (isSame && typed[i].view() != this.config.typed[i].view()) { isSame = false; } }
+        if (isSame) { return; }
+        freeKeys(mut ui, this.config);
+        this.config.typed = typed;
+        this.keysChanged = true;
+        if (!bindKeys(mut ui, this.config)) { this.say("Not all keys could be bound"); }
     }
 
     /// The colours of this frame.
@@ -1004,6 +1026,7 @@ impl WindowApp for App {
             this.rereads = false;
             this.configure(mut ui, Config.load(), false);
         }
+        this.heedLayout(mut ui);
         this.dress(mut ui);
         if (this.known) { if (this.wanted.take() is Some(place)) { this.goTo(place); } }
         if (this.visits.length > 0) {

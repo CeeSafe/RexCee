@@ -41,6 +41,7 @@ Those who show a block get `{"event": "clipboard", "block", "text"}` when its pr
 | client.open | address, client | that window, else the one used last, is told to open an address or a file's whole path. For another computer it opens addresses alone, `http`, `https` and `mailto`, and asks its user first |
 | client.ask | title, hint (what an empty field says), value (what is in it to begin with), items, several, other, for (milliseconds; 5 minutes if not given, an hour at most), block, client | once the user said something: `answer`, a text, or a list with several; `typed` when it is none of the items. Without an answer `why` is dismissed, late or closed. Items are texts, where tabs part what is answered, a title and what stands beside it, or objects with id, title, detail and marked. The window that asks is chosen as for client.do |
 | client.answer | question, answer, typed | for windows that gave `asks` to client.show. They get `{"event": "ask", "question", …}`, answer with this, and get `{"event": "unask", "question"}` when nobody waits any longer |
+| client.tell | what (`copied` or `link`), text, block | a window tells what its user did, for commands and connections that wait for it; it is not kept |
 | client.limit | | from now on this connection may only watch, for as long as it lasts |
 | script.run | text (the steps, docs/CONFIGURATION.md), name, line (of the first step, for mistakes), values, args, block | at its end: said (a list), result |
 | event.watch | | from now on `{"event": "happened", "what"}` for each thing that happens |
@@ -106,7 +107,8 @@ something that no user had before them, and `alert`, when it rang the bell or to
 
 *start*: `open` (a file or folder, in place of `command`: what opens it, the configuration of the computer that has it says), `host` (a computer of the server's configuration, or its address: the program runs there, as `block.run` of the server there with a token
 as its `work`, and the block here runs `rexcee carry HOST TOKEN`; `folder` is one there), `command` (a list of texts; else the login shell), `folder`, `label`, `keep` (whether the block stays when the program
-ended), `env` (a list of `NAME=value`), `shell` (that starts it; `none` for the program alone).
+ended), `env` (a list of `NAME=value`), `shell` (that starts it; `none` for the program alone), `interactive` (that shell reads its
+user's setup first; refused on Windows).
 
 The server writes what it did into `<socket>.log`: when it started and stopped, clients and blocks by their numbers, and why a program did
 not start. What is typed, written or run is not in it. A log of more than 1 MiB begins anew at the next start.

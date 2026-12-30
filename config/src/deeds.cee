@@ -2,6 +2,7 @@
 
 import json;
 import rex_script;
+import rex_wire;
 
 const WORDED: usize = 4;
 
@@ -97,7 +98,8 @@ impl Config {
     }
 }
 
-/// The bytes of a key by its name, with ctrl+, alt+ and shift+ before it; null for none.
+/// The bytes of a key by its name, with ctrl+, alt+ and shift+ before it; null for none. One by its place, `[KeyC]`, is what an American
+/// keyboard types there, since nobody presses it.
 public fn keyBytes(name: StringView) -> Vector<u8>? {
     var rest = name;
     var control = false;
@@ -117,6 +119,7 @@ public fn keyBytes(name: StringView) -> Vector<u8>? {
             break;
         }
     }
+    if (placeAt(rest) is Some(at)) { rest = allPlaces()[at].usual; }
     var out = Vector<u8>.create();
     let letter: StringView = match (rest) {
         "up" => "A",

@@ -319,7 +319,7 @@ impl Server {
         let begun = this.begin(
             block,
             shell.view(),
-            shellArguments(shell.view(), [][..])[..],
+            shellArguments(shell.view(), [][..], false)[..],
             environmentFor(block, this.socket.view(), folder.view(), this.rules)[..],
             folder.view(),
             truncate<usize>(columns),

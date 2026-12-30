@@ -66,8 +66,9 @@ fn isShellHere(program: StringView) -> bool {
     return false;
 }
 
-/// The shell's arguments: it alone, or to run a command in its place, with what a login sets.
-fn shellArguments(shell: StringView, command: Slice<String>) -> Vector<String> {
+/// The shell's arguments: it alone, or to run a command in its place, with what a login sets, and what the user's own setup does if
+/// it `reads` that.
+fn shellArguments(shell: StringView, command: Slice<String>, reads: bool) -> Vector<String> {
     let name = nameOf(shell);
     var out = Vector<String>.create();
     if (onWindows()) {
@@ -83,6 +84,7 @@ fn shellArguments(shell: StringView, command: Slice<String>) -> Vector<String> {
     }
     out.push(String.from(name));
     out.push(String.from("-l"));
+    if (reads) { out.push(String.from("-i")); }
     out.push(String.from("-c"));
     var line = String.from("exec");
     for (i in 0..command.length) {

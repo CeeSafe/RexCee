@@ -66,6 +66,16 @@ beside=$("$bin" split -b "$apart" --no-focus -- cat)
 has "variables are handed on" "[a b1]" "$("$bin" capture -w vars --trim)"
 "$bin" run -s daily --env REXCEE_BLOCK=9 -- true >/dev/null 2>&1; is "but not who a block is" 1 $?
 "$bin" run -s daily -n bare --no-focus --keep-open --shell none --wait -- sh -c 'exit 5' >/dev/null; is "a program needs no shell" 5 $?
+# Shells with a setup of their own, in a home folder of the test's.
+mkdir "$dir/own"; echo 'export MINE=rc' > "$dir/own/.zshrc"; echo 'export MINE=rc' > "$dir/own/.bashrc"; echo 'case $- in *i*) . "$HOME/.bashrc";; esac' > "$dir/own/.bash_profile"
+for one in zsh bash; do
+    [ -x "/bin/$one" ] || continue
+    told() { "$bin" run -s daily --no-focus --keep-open --shell "/bin/$one" --env "HOME=$dir/own" "$@" -- sh -c 'echo "has=$MINE."; read x'; }
+    b=$(told); "$bin" wait -b "$b" --text "has=." --for 5s; is "$one leaves its setup" 0 $?; "$bin" close "$b"
+    b=$(told --interactive); "$bin" wait -b "$b" --text "has=rc." --for 5s; is "or reads it when asked" 0 $?
+    "$bin" send -b "$b" --enter x; "$bin" wait "$b" --for 5s; is "and the program has the terminal" 0 $?; "$bin" close "$b"
+done
+"$bin" run -s daily --shell none --interactive -- true >/dev/null 2>&1; is "without a shell there is no setup" 1 $?
 "$bin" run -s daily --shell none -- no-such-program >/dev/null 2>&1; is "one that is not there is an error" 1 $?
 "$bin" run -s daily -n red --no-focus --keep-open --wait -- printf '\033[31mred\033[0m <plain>' >/dev/null
 has "a capture has colours" "$(printf '\033')[0;38;5;1mred" "$("$bin" capture -w red --format ansi)"

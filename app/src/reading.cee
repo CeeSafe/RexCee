@@ -408,6 +408,7 @@ impl App {
             reader.square = false;
         }
         let text = reader.text();
+        tellOf(mut this.line, this.onlyWatches, "copied", text.view(), this.focusedBlock());
         this.copied = Some(text);
         this.closeField();
     }

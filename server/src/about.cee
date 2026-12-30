@@ -20,7 +20,7 @@ fn method<region r>(
 ) -> Method<r> =>
     Method { name: name, takes: takes, gives: gives, about: about };
 
-public const METHODS: usize = 76;
+public const METHODS: usize = 77;
 
 public fn allMethods() -> [Method<static>; METHODS] => [
     method(
@@ -97,10 +97,16 @@ public fn allMethods() -> [Method<static>; METHODS] => [
         "",
         "Has a window show what a rexcee:// address names, or a new shell in a folder",
     ),
+    method(
+        "client.tell",
+        "what:copied|link text:text block:number?",
+        "",
+        "A window tells that its user copied a text from a block or clicked a link in it, for commands that wait for that",
+    ),
     method("client.limit", "", "", "From now on this connection may only watch"),
     method(
         "session.create",
-        "name:text? window:text? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
+        "name:text? window:text? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? interactive:yes? host:text?",
         "session:number window:number block:number",
         "A new session with one window",
     ),
@@ -111,13 +117,13 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     method("session.close", "session:number undo:yes?", "", "Closes a session; with undo it can come back for a while"),
     method(
         "window.create",
-        "session:number name:text? focus:yes? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
+        "session:number name:text? focus:yes? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? interactive:yes? host:text?",
         "session:number window:number block:number",
         "A new window in a session",
     ),
     method(
         "window.float",
-        "window:number focus:yes? x:part? y:part? w:part? h:part? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
+        "window:number focus:yes? x:part? y:part? w:part? h:part? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? interactive:yes? host:text?",
         "session:number window:number block:number",
         "A new block that floats over a window",
     ),
@@ -138,13 +144,13 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     method("window.close", "window:number undo:yes? others:yes?", "", "Closes a window, or the session's others"),
     method(
         "block.run",
-        "command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
+        "command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? interactive:yes? host:text?",
         "block:number",
         "Runs something in the background, in no window",
     ),
     method(
         "block.split",
-        "block:number way:way? ratio:part? focus:yes? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
+        "block:number way:way? ratio:part? focus:yes? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? interactive:yes? host:text?",
         "session:number window:number block:number",
         "A new block beside one",
     ),

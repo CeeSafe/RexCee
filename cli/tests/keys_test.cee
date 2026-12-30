@@ -15,6 +15,8 @@ fn keysHaveTheirBytes() -> Result<void, TestFailure> {
     Check.equalText("\u{1B}[1;5A", key("ctrl+up").view())?;
     Check.equalText("G", key("shift+g").view())?;
     Check.equalText("\u{1B}OP", key("f1").view())?;
+    Check.equalText("\u{03}", key("ctrl+[KeyC]").view())?;
+    Check.equalText("/", key("[slash]").view())?;
     return Check.isTrue(keyBytes("nonsense").isNull(), "no such key");
 }
 

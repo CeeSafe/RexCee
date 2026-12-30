@@ -32,8 +32,18 @@ at() { rm -f "$dir/at"; ( sleep 5; shown > "$dir/at" ) & play 6 "$@"; cat "$dir/
 "$bin" new -n other -- /bin/sh -c 'exec sleep 600' >/dev/null
 sleep 1
 number() { "$bin" ls | grep "  $1\$" | grep -o '^s[0-9]*' | tr -d s; }
+"$bin" events --named --json > "$dir/heard" & hears=$!; sleep 0.4
 is "a click alone opens no link" "$(number here)" "$(at 120:move:300,400 150:click:300,400)"
+printf 'copy-on-select = on\n' >> "$dir/config"; "$bin" config reload >/dev/null 2>&1
+play 5 120:move:20,400 125:down:0,20,400 135:move:160,400 145:up:0,160,400
 is "one with the key does" "$(number other)" "$(at 120:move:300,400 "150:click:300,400,$held")"
+sleep 0.3; kill $hears; wait $hears 2>/dev/null
+is "scripts hear of the link once, with its block" "1 1" "$(grep '"link"' "$dir/heard" | grep -c '"rexcee://session/other"') $(grep '"link"' "$dir/heard" | grep -c '"block": *[1-9]')"
+is "and of the text that was copied" 1 "$(grep '"copied"' "$dir/heard" | grep -c '"text":"[a-z:/]*session/o')"
+# A key by its place, after another: scripts have no modifiers. This keyboard has to have its s where an American one has it.
+printf 'key f5 [KeyS] = window-new\n' >> "$dir/config"; "$bin" config reload >/dev/null; had=$(blocks)
+play 4 120:key:f5 150:key:s
+is "a key by its place does what it is for" $((had + 1)) "$(blocks)"
 
 # A link whose words are another address than the one it leads to. It is written again and again, since a window that comes later gets
 # the words without where they lead (CEESAFE_FINDINGS.md, 40).

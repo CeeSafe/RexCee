@@ -11,20 +11,20 @@ fn stepName(step: borrow Step) -> String => String.format("step {} {}", step.aft
 fn bindSteps(ui: borrow mut Ui, config: borrow Config) -> bool {
     var well = true;
     for (keys in config.firstKeys()[..]) {
-        well = ui.bind(keys.view(), String.format($"{AFTER}{keys}").view(), "") && well;
-        let _ = ui.unbind(keys.view(), "terminal");
+        well = ui.bind(config.pressed(keys.view()).view(), String.format($"{AFTER}{keys}").view(), "") && well;
+        let _ = ui.unbind(config.pressed(keys.view()).view(), "terminal");
     }
     for (i in 0..config.steps.length) {
         let step = borrow config.steps[i];
-        well = ui.bind(step.keys.view(), stepName(step).view(), step.after.view()) && well;
+        well = ui.bind(config.pressed(step.keys.view()).view(), stepName(step).view(), step.after.view()) && well;
     }
     return well;
 }
 
 fn freeSteps(ui: borrow mut Ui, config: borrow Config) {
-    for (keys in config.firstKeys()[..]) { let _ = ui.unbind(keys.view(), ""); }
+    for (keys in config.firstKeys()[..]) { let _ = ui.unbind(config.pressed(keys.view()).view(), ""); }
     for (i in 0..config.steps.length) {
-        let _ = ui.unbind(config.steps[i].keys.view(), config.steps[i].after.view());
+        let _ = ui.unbind(config.pressed(config.steps[i].keys.view()).view(), config.steps[i].after.view());
     }
 }
 
@@ -86,7 +86,7 @@ impl App {
                 c,
                 name.view(),
                 title.view(),
-                step.keys.view(),
+                this.config.pressed(step.keys.view()).view(),
                 false,
             )) { taken = Some(step.command.clone()); }
         }

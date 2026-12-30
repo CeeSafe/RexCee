@@ -429,3 +429,53 @@ fn pictureOn(board: usize) -> Vector<u8>? {
     }
     return Some(out);
 }
+
+/// What the keys with these numbers type without Shift in the layout in use, as the window asks for it; 0 for nothing, and an empty
+/// list when that is not to be known. To be called on the main thread.
+/// Safety: the types are those of Carbon's functions, whose names are looked up. The layout belongs to the source, which is let go
+/// of after its last use; the arrays live for their calls.
+public fn typedOnMac(keys: Slice<u32>) -> Vector<u32> {
+    var out = Vector<u32>.create();
+    let source = functionOf("TISCopyCurrentKeyboardLayoutInputSource\0");
+    let property = functionOf("TISGetInputSourceProperty\0");
+    let kind = functionOf("kTISPropertyUnicodeKeyLayoutData\0");
+    let bytesOf = functionOf("CFDataGetBytePtr\0");
+    let translate = functionOf("UCKeyTranslate\0");
+    let keyboard = functionOf("LMGetKbdType\0");
+    let shape = functionOf("KBGetLayoutType\0");
+    if (source == 0 || property == 0 || kind == 0 || bytesOf == 0 || translate == 0 || keyboard == 0 || shape == 0) {
+        return out;
+    }
+    unsafe {
+        let copies = source as extern "C" fn() -> usize;
+        let asks = property as extern "C" fn(usize, usize) -> usize;
+        let gives = bytesOf as extern "C" fn(usize) -> usize;
+        let types = keyboard as extern "C" fn() -> u8;
+        let shapes = shape as extern "C" fn(i16) -> u32;
+        let turns =
+            translate as extern "C" fn(usize, u16, u16, u32, u32, u32, *mut u32, usize, *mut usize, *mut u16,) -> i32;
+        let own = copies();
+        if (own == 0) { return out; }
+        let data = asks(own, (kind as *usize).read());
+        let layout = if (data == 0) 0 else gives(data);
+        let sort = types();
+        // 'ISO ': there the two keys that others lack one of have each other's number.
+        let isIso = shapes(sort as i16) == 0x49534F20;
+        if (layout != 0) {
+            for (k in keys) {
+                let number = if (isIso && k == 50) 10u32 else if (isIso && k == 10) 50 else k;
+                var dead: u32 = 0;
+                var length: usize = 0;
+                var units = [0u16; 4];
+                // Pressed, without modifiers, and a dead key gives its sign.
+                let result = turns(
+                    layout, truncate<u16>(number), 0, 0, sort as u32, 1, borrow mut dead as *mut u32, 4,
+                    borrow mut length as *mut usize, borrow mut units[0] as *mut u16,
+                );
+                out.push(if (result == 0 && length == 1) units[0] as u32 else 0);
+            }
+        }
+        letGo(own);
+    }
+    return out;
+}

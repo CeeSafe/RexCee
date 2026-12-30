@@ -21,6 +21,9 @@ fn isForWatchers(method: StringView) -> bool {
 }
 
 /// What a window tells of itself as it goes along. From one that only watches it is passed over without a word.
+/// The longest text that an event has.
+const MOST_TOLD: usize = 65536;
+
 fn isPassedOver(method: StringView) -> bool => method == "client.show" || method == "block.size";
 
 fn programTold(one: borrow Program) -> JsonValue {
@@ -312,6 +315,25 @@ impl Server {
                 let folder = textAt(params, "folder");
                 if (folder.length > 0) { return this.haveOpened("folder", folder, numberAt(params, "client")); }
                 return this.haveOpened("visit", textAt(params, "address"), numberAt(params, "client"));
+            }
+            "client.tell" => {
+                let what = textAt(params, "what");
+                if (what != "copied" && what != "link") { return refused("what is copied or link"); }
+                if (!this.isHeard()) { return done(); }
+                let text = textAt(params, "text");
+                var one = happeningOf(what, this.clients[client]);
+                one.block = numberAt(params, "block") ?? 0;
+                if (what == "copied") { one.about.insert("length", JsonValue.fromU64(text.length as u64)); }
+                // One that is longer is no word for a program, and is not there.
+                if (text.length <= MOST_TOLD) {
+                    one.about.insert(if (what == "link") "address" else "text", JsonValue.string(text));
+                }
+                if (this.state.blockAt(one.block) is Some(at)) {
+                    let host = this.state.blocks[at].host.view();
+                    if (host.length > 0) { one.about.insert("host", JsonValue.string(host)); }
+                }
+                this.happened.push(one);
+                return done();
             }
             "window.wait" => {
                 let window = numberAt(params, "window") ?? 0;

@@ -830,6 +830,11 @@ impl Server {
         let opened = textAt(params, "open");
         if (opened.length > 0 && command.length > 0) { return Err(String.from("open a file, or run a program")); }
         if (host.length > 0) { return this.startAway(params, host, command[..], from); }
+        let reads = flagAt(params, "interactive");
+        if (reads && onWindows()) { return Err(String.from("a program on Windows is started without a shell")); }
+        if (reads && textAt(params, "shell") == "none") {
+            return Err(String.from("without a shell there is none that could read its setup"));
+        }
         // The folder that is asked for, or that of the block it comes from.
         var folder = String.from(textAt(params, "folder"));
         var asked = String.from(textAt(params, "shell"));
@@ -867,7 +872,7 @@ impl Server {
         }
         let block = this.state.newBlock(textAt(params, "label"), folder.view());
         var shell = userShell(this.shell.view());
-        var arguments = shellArguments(shell.view(), command[..]);
+        var arguments = shellArguments(shell.view(), command[..], reads);
         if (asked.length > 0) {
             if (asked.view() == "none" && command.length == 0) {
                 return this.notStarted(block, "without a shell a program is needed");
@@ -880,7 +885,7 @@ impl Server {
                 arguments.clear();
                 for (i in 0..command.length) { arguments.push(command[i].clone()); }
             } else {
-                arguments = shellArguments(shell.view(), command[..]);
+                arguments = shellArguments(shell.view(), command[..], reads);
             }
         }
         var environment = environmentFor(block, this.socket.view(), folder.view(), this.rules);

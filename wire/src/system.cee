@@ -30,6 +30,11 @@ const SIGHUP: i32 = 1;
 const SIGKILL: i32 = 9;
 const SIGPIPE: i32 = 13;
 
+public fn onLinux() -> bool {
+    if (cfg("target.linux")) { return true; }
+    return false;
+}
+
 /// A number that Linux has another one for than macOS.
 fn system(linux: i32, mac: i32) -> i32 {
     if (cfg("target.linux")) { return linux; }
@@ -951,3 +956,45 @@ fn watchSize() { if (cfg("!target.windows")) { unsafe { signal(28, noteSize); } 
 
 /// Whether there was one since this was asked last.
 fn isSizeNew() -> bool => RESIZED.swap(false);
+
+@cfg("target.linux")
+@header("dlfcn.h")
+extern "C" {
+    fn dlopen(name: *CChar, how: i32) -> *mut void;
+    @cname("dlsym")
+    fn symbolIn(library: *mut void, name: *CChar) -> *mut void;
+}
+
+/// What the keys with these numbers of Linux type without Shift, in X11's first layout, as the window asks for it; 0 for nothing, and
+/// an empty list without X11.
+/// Safety: the types are those of Xlib's functions. The display is this function's own, and is closed after its last use.
+public fn typedOnX(keys: Slice<u32>) -> Vector<u32> {
+    var out = Vector<u32>.create();
+    if (cfg("target.linux")) {
+        unsafe {
+            // RTLD_NOW
+            let library = dlopen("libX11.so.6\0".ptr as *CChar, 2);
+            if (library as usize == 0) { return out; }
+            let open = symbolIn(library, "XOpenDisplay\0".ptr as *CChar) as usize;
+            let symbols = symbolIn(library, "XkbKeycodeToKeysym\0".ptr as *CChar) as usize;
+            let shut = symbolIn(library, "XCloseDisplay\0".ptr as *CChar) as usize;
+            if (open == 0 || symbols == 0 || shut == 0) { return out; }
+            let opens = open as extern "C" fn(usize) -> usize;
+            let gives = symbols as extern "C" fn(usize, u8, u32, u32) -> usize;
+            let shuts = shut as extern "C" fn(usize) -> i32;
+            let display = opens(0);
+            if (display == 0) { return out; }
+            for (k in keys) {
+                let symbol = gives(display, truncate<u8>(k + 8), 0, 0);
+                // Those of Latin 1 are its characters, and those of Unicode have a mark.
+                out.push(
+                    if (symbol > 0x20 && symbol < 0x100) truncate<u32>(symbol)
+                        else if (symbol >= 0x01000100 && symbol <= 0x0110FFFF) truncate<u32>(symbol - 0x01000000)
+                        else 0,
+                );
+            }
+            shuts(display);
+        }
+    }
+    return out;
+}

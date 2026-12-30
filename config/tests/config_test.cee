@@ -24,6 +24,36 @@ fn whatIsWrongIsToldAndPassedOver() -> Result<void, TestFailure> {
     return Check.isTrue(!c.sidebar && c.look == Look.System && c.fontSize == USUAL_FONT, "the rest counts");
 }
 
+/// Keyboards as those of France, where the two places have changed.
+fn french() -> Vector<String> {
+    var out = Vector<String>.create();
+    for (one in allPlaces()) {
+        out.push(String.from(if (one.name == "KeyQ") "a" else if (one.name == "KeyA") "q" else if (one.name == "Digit2") "é" else one.usual));
+    }
+    return out;
+}
+
+@test
+fn keysHavePlaces() -> Result<void, TestFailure> {
+    var c = Config.read("key cmd-[keyq] = find\nkey Ctrl-[Digit2] = split-right\nkey cmd-e [KeyA] = split-down\nkey cmd-[Nowhere] = find\nquick-key = ctrl-alt-[KeyQ]\nkey cmd-shift-d = none");
+    Check.isTrue(c.problems.length == 1 && c.problems[0].line == 4, "there is no such place")?;
+    Check.equalText("find", commandOn(c, "cmd-[KeyQ]", true).view())?;
+    Check.isTrue(c.hasPlaces() && !Config.usual().hasPlaces(), "whether there are some")?;
+    c.typed = french();
+    Check.equalText("find", commandOn(c, "cmd-a", true).view())?;
+    Check.equalText("split-right", commandOn(c, "ctrl-é", true).view())?;
+    Check.equalText("cmd-e q", c.keyFor("split-down", true).view())?;
+    c = Config.read("key cmd-[KeyD] = find");
+    c.typed = french();
+    let all = c.bindings(true);
+    var count = 0;
+    for (i in 0..all.length) { if (all[i].keys.view() == "cmd-d") { count += 1; } }
+    Check.isTrue(count == 1 && commandOn(c, "cmd-d", true).view() == "find", "the usual one gives way")?;
+    Check.isTrue(typedNow().length == PLACES, "each types something")?;
+    let hot = hotkeyOf("cmd-[KeyQ]") ?? { return Check.isTrue(false, "a hotkey"); };
+    return Check.isTrue(hot.code == 12 && hot.modifiers == 0x100, "by its number");
+}
+
 @test
 fn keysAreTheUsers() -> Result<void, TestFailure> {
     let usual = Config.usual();

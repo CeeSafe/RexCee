@@ -285,6 +285,16 @@ fn answersTo(doubt: borrow Doubt) -> Vector<StringView<static>> {
     return out;
 }
 
+/// Tells the server that the user copied a text or clicked a link, for commands that wait for it.
+fn tellOf(line: borrow mut Line, onlyWatches: bool, what: StringView, text: StringView, block: u64) {
+    if (onlyWatches) { return; }
+    var params = JsonValue.object();
+    params.insert("what", JsonValue.string(what));
+    params.insert("text", JsonValue.string(text));
+    params.insert("block", JsonValue.fromU64(block));
+    line.ask("client.tell", params);
+}
+
 impl App {
     /// Tells a terminal whether the pointer is on a link, and opens one that was clicked.
     fn seekLinks(borrow mut this, ui: borrow mut Ui, i: usize) {
@@ -306,6 +316,13 @@ impl App {
         if (!this.tiles[i].view.pressedLink()) { return; }
         let aim = replace(mut this.aim, Aim.Nothing);
         let from = this.tiles[i].block;
+        match (borrow aim) {
+            Aim.Address(it) => { tellOf(mut this.line, this.onlyWatches, "link", it.view(), from); }
+            Aim.Posing(it) => { tellOf(mut this.line, this.onlyWatches, "link", it.view(), from); }
+            Aim.Path(it) => { tellOf(mut this.line, this.onlyWatches, "link", it.view(), from); }
+            Aim.Far(_, it) => { tellOf(mut this.line, this.onlyWatches, "link", it.view(), from); }
+            Aim.Nothing => {}
+        }
         this.openAim(aim, from);
         this.aim = aim;
     }

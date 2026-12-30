@@ -76,7 +76,7 @@ Is "without a fault" 0 $script:app.ExitCode
 Open @("60:key:f5", "75:click:190,166", "95:click:958,202")
 Until "a setting is changed by its button" "font-size = 14" { (Get-Content "$d\config" | Where-Object { $_ -match "^font-size" }) }
 Picture "form"; Shut
-"font-size = 13`nwindow-icons = on`ntab-bar = hover`nblock-headers = always`nactive-edge = on`nactive-edge-width = 4`nkey f6 = folder-recent`nkey f7 = block-aside`nkey f8 = split-right" | Set-Content -Encoding ascii "$d\config"
+"font-size = 13`nwindow-icons = on`ntab-bar = hover`nblock-headers = always`nactive-edge = on`nactive-edge-width = 4`nkey f6 = folder-recent`nkey f7 = block-aside`nkey f8 = split-right`nkey f9 [KeyS] = window-new" | Set-Content -Encoding ascii "$d\config"
 & $bin config reload | Out-Null
 
 "-- folders used lately"
@@ -84,6 +84,12 @@ Until "they are noted" True { @((& $bin api folder.recent | ConvertFrom-Json).fo
 $was = @((State).blocks | Where-Object folder -eq "$d\one").Count
 Open @("60:key:f6", "110:type:one", "140:key:enter")
 Until "a window opens in one of them" ($was + 1) { @((State).blocks | Where-Object folder -eq "$d\one").Count }
+Shut
+
+"-- a key by its place, where the keyboard's s is that of an American one"
+$had = @((State).blocks).Count; Open @("60:key:f9", "110:key:s")
+foreach ($i in 1..60) { if (@((State).blocks).Count -gt $had) { break }; Start-Sleep -Milliseconds 500 }
+Until "it does what it is for" ($had + 1) { @((State).blocks).Count }
 Shut
 
 "-- links in a terminal"

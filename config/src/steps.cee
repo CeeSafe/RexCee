@@ -1,6 +1,8 @@
 // Keys that follow one another, `key cmd-e s = split-right`, and modes, `mode size left = widen-left`, whose keys count until
 // the user leaves them.
 
+import rex_wire;
+
 /// A key that counts only after others, or in a mode.
 public struct Step {
     /// The keys before it, "cmd-e", or the mode, "mode size".
@@ -20,6 +22,9 @@ fn isModeName(name: StringView) -> bool {
 }
 
 fn begins(keys: StringView) -> String => String.format($"{keys} begins other keys, and so does nothing by itself");
+
+fn isPlaced(keys: StringView) -> bool =>
+    match (keys.indexOf("[")) { Some(at) => placeAt(keys[at..]).isSome(), null => false };
 
 impl Config {
     /// Takes `cmd-e s` or `cmd-e w c`. What is wrong with it.
@@ -95,6 +100,16 @@ impl Config {
             if (!known) { out.push(String.from(after)); }
         }
         return out;
+    }
+
+    /// Whether a key is named by its place.
+    public fn hasPlaces(borrow this) -> bool {
+        for (i in 0..this.keys.length) { if (isPlaced(this.keys[i].keys.view())) { return true; } }
+        for (i in 0..this.steps.length) {
+            if (isPlaced(this.steps[i].keys.view())) { return true; }
+            for (part in this.steps[i].after.view().split(" ")) { if (isPlaced(part)) { return true; } }
+        }
+        return false;
     }
 
     /// The modes that a key leads to and that have no keys.

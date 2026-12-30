@@ -1,4 +1,7 @@
-// Keys as the file names them: `cmd-shift-p`, `ctrl-alt-left`, `f5`. The app's library reads the same names.
+// Keys as the file names them: `cmd-shift-p`, `ctrl-alt-left`, `f5`. The app's library reads the same names. `cmd-[KeyP]` is the key at a
+// place of the keyboard, for which the library gets what that types in the layout in use.
+
+import rex_wire;
 
 /// A keystroke in one spelling: small letters, and the modifiers in one order. Null when it is none.
 public fn keysOf(text: StringView) -> String? => spelled(text, false);
@@ -29,8 +32,13 @@ fn spelled(text: StringView, plain: bool) -> String? {
         }
         rest = rest[at + 1..];
     }
-    let key = lowered(rest);
-    if (!isKey(key.view())) { return null; }
+    var key = lowered(rest);
+    if (placeAt(rest) is Some(at)) {
+        let name = allPlaces()[at].name;
+        key = String.format($"[{name}]");
+    } else if (!isKey(key.view())) {
+        return null;
+    }
     // Without one of these, a key is what programs are typed with; the function keys are not.
     let held = command || control || alt;
     if (!plain && !held && !isFunctionKey(key.view())) { return null; }
@@ -41,6 +49,14 @@ fn spelled(text: StringView, plain: bool) -> String? {
     if (shift) { out.append("shift-"); }
     out.append(key.view());
     return Some(out);
+}
+
+/// Keys with what their place types, of which `typed` has the text for each of `allPlaces`. Others stay as they are.
+public fn typedKeys(keys: StringView, typed: Slice<String>) -> String {
+    let from = keys.indexOf("[") ?? { return String.from(keys); };
+    let at = placeAt(keys[from..]) ?? { return String.from(keys); };
+    if (at >= typed.length) { return String.from(keys); }
+    return String.format("{}{}", keys[..from], typed[at]);
 }
 
 fn isFunctionKey(key: StringView) -> bool {
@@ -103,6 +119,7 @@ public fn hotkeyOf(keys: StringView) -> Hotkey? {
             modifiers |= bits[i];
         }
     }
+    if (placeAt(rest) is Some(at)) { return Some(Hotkey { code: allPlaces()[at].mac, modifiers: modifiers }); }
     let code: u32 = match (rest) {
         "a" => 0,
         "s" => 1,

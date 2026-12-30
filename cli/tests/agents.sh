@@ -29,13 +29,22 @@ is "once more changes nothing" "$sum" "$(cat "$set" "$own" "$shared" "$HOME/.cod
 is "all is current" 4 "$(agents status --agent claude --agent codex --json | tr '}' '\n' | grep -c '"current"')"
 echo more >> "$own"; has "an edited one is told" "outdated" "$(agents status --agent claude)"
 agents install >/dev/null; has "and made anew" "guide current" "$(agents status --agent claude)"
+is "none names its session unless asked" 0 "$(agents status | grep -c names)"
+agents install --agent claude --name-sessions on >/dev/null; has "one that is to" "claude --name-sessions on || true" "$(cat "$set")"
+is "the others do not" 1 "$(agents status | grep -c names)"
+agents install >/dev/null; is "once more each keeps its choice" "1 0" "$(agents status | grep -c names) $(grep -c name-sessions "$HOME/.codex/hooks.json")"
+is "which is current" 4 "$(agents status --agent claude --agent codex --json | tr '}' '\n' | grep -c '"current"')"
+agents remove --agent codex >/dev/null; agents install >/dev/null; is "a new one does as the others" 1 "$(grep -c name-sessions "$HOME/.codex/hooks.json")"
+agents install --agent opencode --name-sessions off >/dev/null; agents install >/dev/null
+is "those that share a file agree on it" 4 "$(agents status --agent claude --agent codex --json | tr '}' '\n' | grep -c '"current"')"
+is "it is for install" 1 "$(agents status --name-sessions on >/dev/null; echo $?)"
 
 # Programs that play the agents: each runs its hook as the real one does, with what that is given.
 mkdir "$dir/bin"
 cat > "$dir/bin/claude" <<END2
 #!/bin/sh
 [ "\$1" = --resume ] && { echo "back with \$2"; sleep 60; exit; }
-line=\$(sed -n 's/.*"command": "\(test.*claude || true\)".*/\1/p' "$set")
+line=\$(sed -n 's/.*"command": "\(test.*claude.*|| true\)".*/\1/p' "$set")
 printf '{"session_id":"00893aaf-19fa-41d2-8238-13269b9b3ca0","source":"startup"}' | sh -c "\$line"
 echo "status \$?"; sleep \${1:-60}
 END2
@@ -43,8 +52,13 @@ printf '#!/bin/sh\nclaude 1\necho script; sleep 60\n' > "$dir/bin/script"
 chmod +x "$dir/bin/claude" "$dir/bin/script"
 # A login shell makes its PATH anew. The real ones must not be started here.
 printf 'PATH=%s:$PATH\n' "$dir/bin" > "$HOME/.profile"
+b=$("$bin" new); "$bin" send -b "$b" --enter claude; "$bin" wait -b "$b" --text "status 0" --for 8s
+said=$("$bin" capture -b "$b" | tr -d '\n'); has "it is asked to name the session" "after your task" "$said"
+line=$(echo "$said" | sed "s/.*\(rename s[0-9]*\) .*/\1/"); "$bin" $line "my task" >/dev/null; has "with words that do it" "my task" "$("$bin" ls)"
+"$bin" close "$b" >/dev/null
 "$bin" new -n one >/dev/null; "$bin" send -s one --enter claude; "$bin" wait -s one --text "status 0" --for 8s; sleep 0.5
-has "a session is told of its block" "runs in RexCee, in block 1" "$("$bin" capture -s one | tr -d '\n')"
+is "one with a name is left" 0 "$("$bin" capture -s one | grep -c "after your task")"
+has "a session is told of its block" "runs in RexCee, in block " "$("$bin" capture -s one | tr -d '\n')"
 is "and can come back" "claude --resume 00893aaf-19fa-41d2-8238-13269b9b3ca0" "$("$bin" resume -s one)"
 "$bin" new -n two >/dev/null; "$bin" resume -s two --stay -- echo mine; "$bin" send -s two --enter claude; "$bin" wait -s two --text "status 0" --for 8s
 is "what the user gave stays" "echo mine" "$("$bin" resume -s two)"

@@ -16,6 +16,9 @@ const MADE_BY: StringView<static> = "rexcee agents install";
 const OURS_WHOLE: StringView<static> = "\n# RexCee for agents\n";
 /// What tells that a hook is ours.
 const HELLO: StringView<static> = " agents hello ";
+/// What a hook has where the agent is to name its session, and what its skill has.
+const NAMES: StringView<static> = " --name-sessions on";
+const NAMES_WORDS: StringView<static> = "name RexCee's session after your task";
 
 /// How something stands that is to be there.
 @derive(Equal)
@@ -112,15 +115,18 @@ fn allAgents(project: StringView?) -> Result<Vector<Agent>, String> {
 }
 
 /// The text for an agent's skills. `program` is this one's place, or empty in a project, which others have elsewhere.
-fn skillText(program: StringView) -> String {
+fn skillText(program: StringView, names: bool) -> String {
     let start = GUIDE.trim();
     // Its head is that of the guide.
     let head = start[..(start[3..].indexOf("\n---") ?? 0) + 7];
     let other = if (program.length > 0) String.format(
         $" If the shell does not know it, it is `{program}`.",
     ) else String.create();
+    let naming = if (names) String.format(
+        $"\n\nIf REXCEE_BLOCK is set, {NAMES_WORDS} once you know it, in two to four words: `rexcee ls` shows the session that your block is in, and `rexcee rename SESSION 'the name'` names it. One that is called other than `session-` and a number has its name already.",
+    ) else String.create();
     return String.format(
-        $"{head}\n\n# RexCee\n\nRun `rexcee guide` and work by what it prints: it belongs to the version that is installed here.{other}\n\nWithout that command there is no RexCee on this computer; say so, and go on without it.\n\n<!-- Written by `{MADE_BY}`; `rexcee agents remove` takes it away. -->\n",
+        $"{head}\n\n# RexCee\n\nRun `rexcee guide` and work by what it prints: it belongs to the version that is installed here.{other}{naming}\n\nWithout that command there is no RexCee on this computer; say so, and go on without it.\n\n<!-- Written by `{MADE_BY}`; `rexcee agents remove` takes it away. -->\n",
     );
 }
 
@@ -136,11 +142,12 @@ fn isOurText(text: StringView) -> bool =>
     text.contains(MADE_BY) || (text.contains(OURS_WHOLE) && text.contains("name: rexcee\n"));
 
 /// The command for the start of a session. It is quiet when RexCee is gone.
-fn helloCommand(program: StringView, agent: StringView, windows: bool) -> String {
+fn helloCommand(program: StringView, agent: StringView, windows: bool, names: bool) -> String {
+    let more = if (names) NAMES else "";
     // Which shell runs it there is the agent's choice, so nothing is in it that they read in different ways.
-    if (windows) { return String.format($"rexcee{HELLO}{agent}"); }
+    if (windows) { return String.format($"rexcee{HELLO}{agent}{more}"); }
     let place = shellWord(program);
-    return String.format($"test -x {place} && {place}{HELLO}{agent} || true");
+    return String.format($"test -x {place} && {place}{HELLO}{agent}{more} || true");
 }
 
 /// A word as a shell on Unix takes it.
@@ -303,12 +310,44 @@ struct Wish {
     only: Vector<String>;
     dry: bool;
     force: bool;
+    /// Whether agents are to name their sessions; null keeps what each has.
+    names: bool?;
 }
 
-fn doSkill(wish: borrow Wish, agent: borrow Agent, program: StringView) -> Result<Deed, String> {
+/// Whether an agent was told to name its sessions; null when nothing of ours is there.
+fn namesNow(agent: borrow Agent) -> bool? {
+    if (agent.hooks.length > 0) {
+        if (settingsAt(agent.hooks.view()) is Some(whole)) {
+            let there = helloIn(whole);
+            if (there.length > 0) { return Some(there[0].view().contains(NAMES)); }
+        }
+    }
+    return skillNames(String.format("{}/rexcee/SKILL.md", agent.skills).view());
+}
+
+/// The same of a skill's file alone, which several agents may share.
+fn skillNames(path: StringView) -> bool? {
+    let text = textOfFile(path) ?? { return null; };
+    return if (isOurText(text.view())) Some(text.view().contains(NAMES_WORDS)) else null;
+}
+
+/// What an agent is to do about names: what is wished, or as it has it, or as those have it that have something, if they agree.
+fn namesFor(wish: borrow Wish, agent: borrow Agent, all: Slice<Agent>) -> bool {
+    if (wish.names is Some(wanted)) { return wanted; }
+    if (namesNow(agent) is Some(has)) { return has; }
+    var out: bool? = null;
+    for (one in all) {
+        let has = namesNow(one) ?? { continue; };
+        if (out is Some(before)) { if (before != has) { return false; } }
+        out = Some(has);
+    }
+    return out ?? false;
+}
+
+fn doSkill(wish: borrow Wish, agent: borrow Agent, program: StringView, names: bool) -> Result<Deed, String> {
     let folder = String.format("{}/rexcee", agent.skills);
     let path = String.format($"{folder}/SKILL.md");
-    let wanted = skillText(program);
+    let wanted = skillText(program, wish.names ?? skillNames(path.view()) ?? names);
     let now = standingOf(path.view(), wanted.view());
     var said = nameOf(now);
     var failed = false;
@@ -344,9 +383,9 @@ fn doSkill(wish: borrow Wish, agent: borrow Agent, program: StringView) -> Resul
     );
 }
 
-fn doHook(wish: borrow Wish, agent: borrow Agent, program: StringView) -> Result<Deed, String> {
+fn doHook(wish: borrow Wish, agent: borrow Agent, program: StringView, names: bool) -> Result<Deed, String> {
     let path = agent.hooks.view();
-    let command = helloCommand(program, agent.name.view(), onWindows());
+    let command = helloCommand(program, agent.name.view(), onWindows(), names);
     let now = hookStanding(path, command.view());
     var said = nameOf(now);
     var failed = false;
@@ -403,25 +442,31 @@ fn tellAgents(wish: Wish, inProject: bool, asJson: bool) -> Result<i32, String> 
     let shows = wish.what.view() == "status";
     var deeds = Vector<Deed>.create();
     var some = false;
-    for (one in agents[..]) {
+    // Before anything is written, since several share a file.
+    var naming = Vector<bool>.create();
+    for (one in agents[..]) { naming.push(namesFor(wish, one, agents[..])); }
+    for (a in 0..agents.length) {
+        let one = borrow agents[a];
         var isMeant = wish.only.length == 0 && (one.found || inProject || wish.what.view() != "install");
         for (name in wish.only[..]) { if (name.view() == one.name.view()) { isMeant = true; } }
         if (!isMeant) { continue; }
         some = true;
         let path = String.format("{}/rexcee/SKILL.md", one.skills);
-        if (shows || !hasPath(deeds[..], path.view())) { deeds.push(doSkill(wish, one, program)?); }
-        if (one.hooks.length > 0) { deeds.push(doHook(wish, one, program)?); }
+        if (shows || !hasPath(deeds[..], path.view())) { deeds.push(doSkill(wish, one, program, naming[a])?); }
+        if (one.hooks.length > 0) { deeds.push(doHook(wish, one, program, naming[a])?); }
     }
     // Most agents look in the shared folder, those that come later too.
-    if (!some) { deeds.push(doSkill(wish, agents[1], program)?); }
+    if (!some) { deeds.push(doSkill(wish, agents[1], program, naming[1])?); }
     var status = 0;
     var list = JsonValue.array();
     for (deed in deeds[..]) {
         if (deed.failed) { status = 1; }
         var title = String.create();
         var found = false;
+        var names = false;
         for (one in agents[..]) {
             if (one.name.view() == deed.agent.view()) {
+                names = namesNow(one) ?? false;
                 title = one.title.clone();
                 found = one.found;
             }
@@ -432,12 +477,14 @@ fn tellAgents(wish: Wish, inProject: bool, asJson: bool) -> Result<i32, String> 
             item.insert("found", JsonValue.fromBool(found));
             item.insert("what", JsonValue.string(deed.what.view()));
             item.insert("state", JsonValue.string(deed.said.view()));
+            item.insert("names", JsonValue.fromBool(names));
             item.insert("path", JsonValue.string(deed.path.view()));
             list.push(item);
             continue;
         }
         let there = if (found || !shows) "" else ", not on this computer";
-        Console.writeLine($"{title}: {deed.what} {deed.said}{there}  {deed.path}");
+        let told = if (names && deed.what.view() == "guide") ", names its sessions" else "";
+        Console.writeLine($"{title}: {deed.what} {deed.said}{told}{there}  {deed.path}");
         if (deed.failed) {
             Console.writeLine(
                 if (deed.said.view() == "foreign") "  This is not RexCee's, so it stays; --force replaces it"
@@ -469,8 +516,20 @@ fn sessionWords(agent: StringView, session: StringView) -> Vector<String> {
     return out;
 }
 
+/// Asks the agent to name the session that its block is in, unless it has a name, which may be the user's.
+fn askForName(server: borrow mut Caller, program: StringView, block: u64) {
+    let Ok(sent) = server.call("state.get", JsonValue.object()) else { return; };
+    let state = State.fromJson(sent) ?? { return; };
+    let s = (state.spotOf(block) ?? { return; }).session;
+    let id = state.sessions[s].id;
+    if (state.sessions[s].label.view() != String.format($"session-{id}").view()) { return; }
+    Console.writeLine(
+        $"Once you know your task, {NAMES_WORDS}, in two to four words: `{program} rename s{id} 'the name'`. Do so once; if the user names it, leave that.",
+    );
+}
+
 /// A session of an agent begins: what it is told, on the output. Nothing here may stop the agent, so there are no errors.
-fn helloAgent(agent: StringView) {
+fn helloAgent(agent: StringView, names: bool) {
     let own = (Environment.variable("REXCEE_BLOCK") ?? "").parseInt<u64>() ?? { return; };
     var given = Vector<u8>.create();
     var room = [0u8; 4096];
@@ -485,6 +544,7 @@ fn helloAgent(agent: StringView) {
     Console.writeLine(
         $"This session runs in RexCee, in block {own}, a terminal that the user sees. For programs that are to go on by themselves or be watched, use blocks: `{program} guide` tells how.",
     );
+    if (names) { askForName(mut server, program.view(), own); }
     let Ok(said) = Json.parse(given[..]) else { return; };
     let words = sessionWords(agent, textAt(said, "session_id"));
     if (words.length == 0) { return; }
