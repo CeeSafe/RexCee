@@ -21,12 +21,14 @@ struct Parked {
     lost: String;
     again: Again;
     trail: Trail;
+    /// When it was last connected to.
+    tried: u64;
 }
 
 impl Parked {
     fn of(host: StringView) -> Parked => Parked {
         host: String.from(host), line: Line.none(), state: State.create(), known: false, session: 0, onlyWatches: false,
-        lost: String.create(), again: Again.none(), trail: Trail.none(),
+        lost: String.create(), again: Again.none(), trail: Trail.none(), tried: 0,
     };
 }
 
@@ -85,6 +87,8 @@ impl App {
         this.tiles.clear();
         this.upload = null;
         this.waiting.clear();
+        this.sought = null;
+        this.carried.clear();
         this.deeds.clear();
         this.deedsFor = 0;
         // Its user has nothing of it before them.
@@ -133,6 +137,7 @@ impl App {
         let waker = this.waker ?? { return; };
         this.parked[p].lost = String.create();
         this.parked[p].onlyWatches = false;
+        this.parked[p].tried = Timer.now();
         if (this.parked[p].host.length == 0) {
             // `rexcee do` here is for this window, whatever it shows.
             if (this.parked[p].line.open(waker, null, false)) {
@@ -235,7 +240,10 @@ impl App {
             "visit" => { if (isHome) { this.visits = String.from(textAt(message, "address")); } }
             "folder" => { if (isHome) { this.wantedFolders.push(String.from(textAt(message, "address"))); } }
             "do" => { if (isHome && this.config.outsideCommands) { asked.push(String.from(textAt(message, "name"))); } }
-            _ => {}
+            _ => {
+                let host = this.parked[p].host.clone();
+                if (!isHome && !this.takeName(host.view(), message)) { let _ = this.takeUpload(host.view(), message); }
+            }
         }
     }
 
@@ -247,6 +255,7 @@ impl App {
         this.parked[p].state = State.create();
         let host = this.parked[p].host.clone();
         this.dropQuestionsOf(host.view());
+        this.dropUploadTo(host.view());
         if (this.parked[p].host.length == 0) {
             this.parked[p].again.due = now + LOOK_MS;
             return;

@@ -1,0 +1,23 @@
+// Files that a name in a terminal stands for.
+
+import rex_wire;
+
+/// The whole path of something of this computer that a name in a folder stands for; null when nothing is there. Never one of
+/// the network's: to look for it would sign in there.
+public fn pathOf(name: StringView, folder: StringView) -> String? {
+    if (name.length == 0 || name.startsWith("//") || name.startsWith("\\\\") || name.startsWith("-")) { return null; }
+    let bytes = name.bytes();
+    let whole = bytes[0] == '/' || name == "~" || name.startsWith("~/") ||
+        (onWindows() && bytes.length > 2 && bytes[1] == ':');
+    if (whole) { return present(wholePath(name)); }
+    if (folder.length == 0 || folder.startsWith("//") || folder.startsWith("\\\\")) { return null; }
+    let mark: StringView = if (folder.endsWith("/") || folder.endsWith("\\")) "" else if (onWindows()) "\\" else "/";
+    if (present(String.format($"{folder}{mark}{name}")) is Some(path)) { return Some(path); }
+    // git puts these before the names of a diff.
+    if (!name.startsWith("a/") && !name.startsWith("b/")) { return null; }
+    let rest = name[2..];
+    return present(String.format($"{folder}{mark}{rest}"));
+}
+
+fn present(path: String) -> String? =>
+    if ((File.kind(path.view()).ok() ?? null).isSome()) Some(path) else null;

@@ -1,0 +1,287 @@
+// Files of blocks whose programs are on another computer: what is dropped on such a block is sent there, and a click on a file's name
+// asks the server that has the file. That server is this window's own when it shows another computer; for a block of another computer
+// between those of this one it is reached with ssh, as every computer that does not show.
+
+import ceeui;
+import code_terminal;
+import json;
+import rex_model;
+import rex_wire;
+
+/// How long there is for getting there, in milliseconds, and how often is looked, in seconds.
+const WAY_MS: u64 = 30000;
+const WAY_LOOK: f64 = 0.1;
+
+/// Where a block's program really runs. Asked of the server once.
+struct Afar {
+    block: u64;
+    asked: u64;
+    host: String;
+    /// What its block there has as its work.
+    work: String;
+    /// Since when it is wanted.
+    since: u64;
+}
+
+/// How far the way to a block's server is.
+enum Reach {
+    /// The window's own connection, and the block's number there.
+    Here(u64),
+    /// That of a computer which does not show, by its place.
+    There(usize, u64),
+    /// Not there yet.
+    Wait,
+    /// Never, and why.
+    No(String),
+}
+
+/// A name in a terminal that a server is asked about, and the bytes of the line that it is.
+struct Sought {
+    block: u64;
+    names: Vector<String>;
+    from: usize;
+    to: usize;
+    faint: bool;
+    /// The computer that was asked, "" for the one that shows, and the request; 0 before that.
+    host: String;
+    asked: u64;
+    /// The user wants to know, though that computer is not connected.
+    begun: bool;
+}
+
+impl Sought {
+    fn isSame(borrow this, block: u64, names: Slice<String>, from: usize, to: usize) -> bool {
+        if (this.block != block || this.from != from || this.to != to || this.names.length != names.length) {
+            return false;
+        }
+        for (i in 0..names.length) { if (this.names[i].view() != names[i].view()) { return false; } }
+        return true;
+    }
+}
+
+impl App {
+    /// The server that has a block's files.
+    fn wayTo(borrow mut this, block: u64) -> Reach {
+        if (!this.isAway(block)) { return Reach.Here(block); }
+        if (this.host.length > 0) { return Reach.No(String.from("Show the sessions of this computer first")); }
+        let now = Timer.now();
+        var at: usize? = null;
+        for (i in 0..this.carried.length) { if (this.carried[i].block == block) { at = Some(i); } }
+        let c = at ?? {
+            let asked = this.line.ask("block.carried", blockParams(block));
+            this.carried.push(Afar {
+                block: block, asked: asked, host: String.create(), work: String.create(), since: now,
+            });
+            return Reach.Wait;
+        };
+        if (this.carried[c].since == 0) { this.carried[c].since = now; }
+        let late = now > this.carried[c].since + WAY_MS;
+        if (this.carried[c].work.length == 0) {
+            if (!late) { return Reach.Wait; }
+            let _ = this.carried.remove(c);
+            return Reach.No(String.from("The server does not say where that block is"));
+        }
+        let host = this.carried[c].host.clone();
+        let p = this.parkedAt(host.view()) ?? {
+            if (this.hostFor(host.view()).isNull()) {
+                return Reach.No(String.format($"{host} is not among the computers of the configuration"));
+            }
+            this.parked.push(Parked.of(host.view()));
+            this.openParked(this.parked.length - 1);
+            return Reach.Wait;
+        };
+        if (!this.parked[p].line.isOpen()) {
+            if (this.parked[p].lost.length > 0 && this.parked[p].tried >= this.carried[c].since) {
+                let why = this.parked[p].lost.clone();
+                this.carried[c].since = 0;
+                return Reach.No(String.format($"{host}: {why}"));
+            }
+            this.openParked(p);
+            return Reach.Wait;
+        }
+        if (!this.parked[p].known) {
+            if (!late) { return Reach.Wait; }
+            this.carried[c].since = 0;
+            return Reach.No(String.format($"{host} does not answer"));
+        }
+        this.carried[c].since = 0;
+        if (this.parked[p].onlyWatches) { return Reach.No(String.from("You may only watch there")); }
+        for (b in 0..this.parked[p].state.blocks.length) {
+            if (this.parked[p].state.blocks[b].work.view() == this.carried[c].work.view()) {
+                return Reach.There(p, this.parked[p].state.blocks[b].id);
+            }
+        }
+        return Reach.No(String.format($"Its program on {host} has ended"));
+    }
+
+    /// The answer about where a block's program is. False when it is something else.
+    fn takeWay(borrow mut this, message: borrow JsonValue) -> bool {
+        let id = numberAt(message, "id") ?? { return false; };
+        for (c in 0..this.carried.length) {
+            if (this.carried[c].asked != id || id == 0) { continue; }
+            this.carried[c].asked = 0;
+            let made = message.get("result") ?? {
+                // One of before it was asked for this.
+                this.carried[c].since = 1;
+                return true;
+            };
+            this.carried[c].host = String.from(textAt(made, "host"));
+            this.carried[c].work = String.from(textAt(made, "work"));
+            return true;
+        }
+        return false;
+    }
+
+    /// Blocks that are gone need no way.
+    fn dropCarried(borrow mut this) {
+        var c: usize = 0;
+        while (c < this.carried.length) {
+            if (this.state.blockAt(this.carried[c].block).isNull()) { let _ = this.carried.remove(c); } else { c += 1; }
+        }
+    }
+
+    // ---- names of files --------------------------------------------------------------------------------------------
+
+    /// The pointer came to something in a block whose files are not this computer's. Whether it may be a file's name: then the terminal
+    /// is told later what it is.
+    fn seekFar(borrow mut this, block: u64, spot: borrow TerminalSpot) -> bool {
+        if (this.onlyWatches) { return false; }
+        var names = Vector<String>.create();
+        var from = spot.from;
+        var to = spot.to;
+        var faint = false;
+        if (spot.address.length > 0) {
+            names.push(farPath(spot.address.view()) ?? { return false; });
+        } else {
+            let line = spot.text.view();
+            let (first, past) = addressAt(line, spot.at);
+            if (past > first) {
+                names.push(farPath(line[first..past]) ?? { return false; });
+                from = first;
+                to = past;
+            } else {
+                let (start, end) = nameAt(line, spot.at) ?? { return false; };
+                let name = line[start..end];
+                names.push(String.from(name));
+                let short = name[..withoutPlace(name)];
+                if (short.length < name.length) { names.push(String.from(short)); }
+                from = start;
+                to = end;
+                faint = isFaint(name);
+            }
+        }
+        if (borrow this.sought is Some(one)) { if (one.isSame(block, names[..], from, to)) { return true; } }
+        this.sought = Some(Sought {
+            block: block, names: names, from: from, to: to, faint: faint, host: String.create(), asked: 0, begun: false,
+        });
+        return true;
+    }
+
+    /// Asks about the name that the pointer is on. To a computer that is not connected only once the key for links is held.
+    fn askFar(borrow mut this, ui: borrow mut Ui, i: usize) {
+        let block = this.tiles[i].block;
+        let begins = !this.isAway(block) || this.hasWay(block) || ui.secondaryModifierDown();
+        match (borrow mut this.sought) {
+            Some(one) => {
+                if (one.block != block) { return; }
+                // A click meanwhile waits for the answer.
+                this.tiles[i].view.askAgain();
+                one.begun = one.begun || begins;
+                if (!one.begun) { return; }
+                if (one.asked != 0) { return; }
+            }
+            null => { return; }
+        }
+        match (this.wayTo(block)) {
+            Reach.Wait => { ui.requestFrameAfter(WAY_LOOK); }
+            Reach.No(why) => {
+                this.sought = null;
+                this.tellName(i, 0, 0, false);
+                this.say(why.view());
+            }
+            Reach.Here(there) => { this.askName(null, there); }
+            Reach.There(p, there) => { this.askName(Some(p), there); }
+        }
+    }
+
+    /// Tells a terminal what the pointer is on, which it need not ask about any more.
+    fn tellName(borrow mut this, i: usize, from: usize, to: usize, faint: bool) {
+        let _ = this.tiles[i].view.wantsLink();
+        this.tiles[i].view.tellDeed(from, to, "", faint);
+    }
+
+    /// Whether the computer of a block is connected already.
+    fn hasWay(borrow this, block: u64) -> bool {
+        let b = this.state.blockAt(block) ?? { return false; };
+        let p = this.parkedAt(this.state.blocks[b].host.view()) ?? { return false; };
+        return this.parked[p].known;
+    }
+
+    fn askName(borrow mut this, p: usize?, block: u64) {
+        var names = JsonValue.array();
+        if (borrow this.sought is Some(one)) {
+            for (name in one.names[..]) { names.push(JsonValue.string(name.view())); }
+        }
+        var params = blockParams(block);
+        params.insert("names", names);
+        let host = if (p is Some(at)) this.parked[at].host.clone() else String.create();
+        let asked = if (p is Some(at)) this.parked[at].line.ask(
+            "file.find",
+            params,
+        ) else this.line.ask("file.find", params);
+        if (borrow mut this.sought is Some(one)) {
+            one.asked = asked;
+            one.host = host;
+        }
+    }
+
+    /// The answer about a name. False when it is about something else.
+    fn takeName(borrow mut this, host: StringView, message: borrow JsonValue) -> bool {
+        let id = numberAt(message, "id") ?? { return false; };
+        match (borrow this.sought) {
+            Some(one) => { if (one.asked != id || id == 0 || one.host.view() != host) { return false; } }
+            null => { return false; }
+        }
+        let one = this.sought.take() ?? { return true; };
+        let i = this.tileOf(one.block) ?? { return true; };
+        let path = match (message.get("result")) {
+            Some(made) => String.from(textAt(made, "path")),
+            null => String.create(),
+        };
+        if (path.length == 0 || hasControls(path.view())) {
+            this.aim = Aim.Nothing;
+            this.tellName(i, 0, 0, false);
+            return true;
+        }
+        this.aim = Aim.Far(one.block, path);
+        this.tellName(i, one.from, one.to, one.faint);
+        return true;
+    }
+
+    /// Shows a file in a block beside another, on the computer that the other is on.
+    fn openBeside(borrow mut this, block: u64, path: StringView) {
+        var params = blockParams(block);
+        var way: StringView = "right";
+        // A cell is about twice as high as it is wide.
+        if (this.tileOf(block) is Some(i)) { if (this.tiles[i].columns < this.tiles[i].rows * 2) { way = "down"; } }
+        params.insert("way", JsonValue.string(way));
+        params.insert("open", JsonValue.string(path));
+        if (this.state.blockAt(block) is Some(b)) {
+            if (this.state.blocks[b].host.length > 0) {
+                params.insert("host", JsonValue.string(this.state.blocks[b].host.view()));
+            }
+        }
+        this.line.ask("block.split", params);
+    }
+}
+
+/// The path in an address of a file, as its own computer has it.
+fn farPath(address: StringView) -> String? {
+    if (!address.startsWith("file://")) { return null; }
+    let rest = address["file://".length..];
+    let from = rest.indexOf("/") ?? { return null; };
+    let path = plain(rest[from..]) ?? { return null; };
+    let bytes = path.view().bytes();
+    // `/C:/folder` of Windows.
+    return Some(if (bytes.length > 3 && bytes[2] == ':' && isLetter(bytes[1])) String.from(path.view()[1..]) else path);
+}

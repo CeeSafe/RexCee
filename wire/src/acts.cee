@@ -1,0 +1,129 @@
+// What `rexcee files` and `rexcee view` do by name: with keys, which the user may choose, and through the server. Here, since the
+// configuration, the server and both of them need it.
+
+/// Something that one of them does.
+public struct Act<region r> {
+    public name: StringView<r>;
+    /// The keys that it has without the user's lines, with a space between them.
+    public keys: StringView<r>;
+    public says: StringView<r>;
+}
+
+/// How many each of them has.
+public const ACTS: usize = 20;
+
+/// Those of the viewer, or else of the list of files.
+public fn actsOf(views: bool) -> [Act<static>; ACTS] => if (views) viewActs() else filesActs();
+
+/// Those of the list of files.
+fn filesActs() -> [Act<static>; ACTS] => [
+    Act { name: "up", keys: "up k", says: "the line above" },
+    Act { name: "down", keys: "down j", says: "the line below" },
+    Act { name: "page-up", keys: "page-up", says: "further up" },
+    Act { name: "page-down", keys: "page-down", says: "further down" },
+    Act { name: "first", keys: "home", says: "the first line" },
+    Act { name: "last", keys: "end", says: "the last line" },
+    Act { name: "open", keys: "enter right l", says: "open the folder, or show the file" },
+    Act { name: "above", keys: "left backspace h", says: "the folder above" },
+    Act { name: "own-folder", keys: "~", says: "your own folder" },
+    Act { name: "go-to", keys: "g", says: "go to a folder by its path" },
+    Act { name: "filter", keys: "/ ctrl-f", says: "only names with a text" },
+    Act { name: "no-filter", keys: "escape", says: "all names again" },
+    Act { name: "dots", keys: ".", says: "names that begin with a dot, too" },
+    Act { name: "sort", keys: "s", says: "by name, by size, by time" },
+    Act { name: "rename", keys: "r", says: "rename" },
+    Act { name: "copy-path", keys: "y", says: "copy the path" },
+    Act { name: "outside", keys: "o", says: "open with the system's own program" },
+    Act { name: "choose", keys: "", says: "the line of a name" },
+    Act { name: "help", keys: "?", says: "this list" },
+    Act { name: "quit", keys: "q", says: "end" },
+];
+
+/// Those of the viewer.
+fn viewActs() -> [Act<static>; ACTS] => [
+    Act { name: "up", keys: "up k", says: "the line above" },
+    Act { name: "down", keys: "down enter j", says: "the line below" },
+    Act { name: "page-up", keys: "page-up b", says: "further up" },
+    Act { name: "page-down", keys: "page-down space", says: "further down" },
+    Act { name: "first", keys: "home", says: "the beginning" },
+    Act { name: "last", keys: "end", says: "the end" },
+    Act { name: "left", keys: "left", says: "to the left" },
+    Act { name: "right", keys: "right", says: "to the right" },
+    Act { name: "find", keys: "/ ctrl-f", says: "look for a text" },
+    Act { name: "next", keys: "n", says: "the next place with it" },
+    Act { name: "previous", keys: "N", says: "the place before" },
+    Act { name: "look", keys: "tab v", says: "text, table, JSON, picture or bytes" },
+    Act { name: "wrap", keys: "w", says: "break long lines, or not" },
+    Act { name: "numbers", keys: "#", says: "the numbers of the lines" },
+    Act { name: "next-file", keys: "]", says: "the next file of the folder" },
+    Act { name: "previous-file", keys: "[", says: "the file before" },
+    Act { name: "copy-path", keys: "y", says: "copy the path" },
+    Act { name: "outside", keys: "o", says: "open with the system's own program" },
+    Act { name: "help", keys: "?", says: "this list" },
+    Act { name: "quit", keys: "q", says: "end" },
+];
+
+/// A key of the user's own for one of them; the act is "none" for a key that is to do nothing.
+public struct ActKey {
+    public key: String;
+    public act: String;
+}
+
+/// Whether one of them does this.
+public fn isAct(views: bool, name: StringView) -> bool {
+    for (one in actsOf(views)) { if (one.name == name) { return true; } }
+    return false;
+}
+
+/// How a key of theirs is written: a character as it is, `ctrl-x`, or a name; null for none.
+public fn actKeyOf(text: StringView) -> String? {
+    var count: usize = 0;
+    for (c in text.chars()) {
+        if (c.value <= 0x20 || (c.value >= 0x7F && c.value < 0xA0)) { return null; }
+        count += 1;
+    }
+    if (count == 1) { return Some(String.from(text)); }
+    for (one in [
+        "enter", "escape", "tab", "space", "backspace", "up", "down", "left", "right", "page-up", "page-down", "home", "end",
+    ]) { if (one == text) { return Some(String.from(text)); } }
+    let bytes = text.bytes();
+    if (text.startsWith("ctrl-") && bytes.length == 6 && bytes[5] >= 'a' && bytes[5] <= 'z') {
+        // The terminal has the same byte for these as for tab and enter.
+        return if (bytes[5] == 'i' || bytes[5] == 'm') null else Some(String.from(text));
+    }
+    return null;
+}
+
+/// What a key does: the user's line for it counts before the usual ones. "" for nothing.
+public fn actOf(views: bool, own: Slice<ActKey>, key: StringView) -> String {
+    // Whatever else is changed, there is a way out.
+    if (key == "ctrl-c") { return String.from("quit"); }
+    for (one in own) {
+        if (one.key.view() == key) { return if (one.act.view() == "none") String.create() else one.act.clone(); }
+    }
+    for (one in actsOf(views)) {
+        for (k in one.keys.split(" ")) { if (k.length > 0 && k == key) { return String.from(one.name); } }
+    }
+    return String.create();
+}
+
+/// The keys of an act as they are now, with a space between them.
+public fn keysOfAct(views: bool, own: Slice<ActKey>, name: StringView) -> String {
+    var out = String.create();
+    for (one in own) {
+        if (one.act.view() != name) { continue; }
+        if (out.length > 0) { out.append(" "); }
+        out.append(one.key.view());
+    }
+    for (one in actsOf(views)) {
+        if (one.name != name) { continue; }
+        for (k in one.keys.split(" ")) {
+            var taken = k.length == 0;
+            for (o in own) { if (o.key.view() == k) { taken = true; } }
+            if (taken) { continue; }
+            if (out.length > 0) { out.append(" "); }
+            out.append(k);
+        }
+    }
+    return out;
+}

@@ -25,6 +25,32 @@ public enum Press {
     Pasted(String),
 }
 
+/// How the user's configuration calls a key; "" for what is none.
+fn keyName(one: borrow Press) -> String {
+    var out = String.create();
+    match (one) {
+        Press.Letter(c) => { if (c == 0x20) { out.append("space"); } else { out.appendChar(c); } }
+        Press.Control(k) => {
+            out.append("ctrl-");
+            out.appendChar(k as u32);
+        }
+        Press.Enter => { out.append("enter"); }
+        Press.Escape => { out.append("escape"); }
+        Press.Tab => { out.append("tab"); }
+        Press.Backspace => { out.append("backspace"); }
+        Press.Up => { out.append("up"); }
+        Press.Down => { out.append("down"); }
+        Press.Left => { out.append("left"); }
+        Press.Right => { out.append("right"); }
+        Press.PageUp => { out.append("page-up"); }
+        Press.PageDown => { out.append("page-down"); }
+        Press.Home => { out.append("home"); }
+        Press.End => { out.append("end"); }
+        _ => {}
+    }
+    return out;
+}
+
 const PASTE: StringView<static> = "\u{1B}[200~";
 const PASTE_END: StringView<static> = "\u{1B}[201~";
 /// More is no paste for a program that wants a path.

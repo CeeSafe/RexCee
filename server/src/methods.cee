@@ -164,28 +164,9 @@ impl Server {
                 out.insert("files", files);
                 return Answer.Now(out);
             }
-            "file.begin" => {
-                let path = this.newFile(textAt(params, "name")) ?? { return refused("the file cannot be made there"); };
-                this.clients[client].file = path.clone();
-                this.clients[client].sent = 0;
-                var out = JsonValue.object();
-                out.insert("path", JsonValue.string(path.view()));
-                out.insert("windows", JsonValue.fromBool(onWindows()));
-                return Answer.Now(out);
-            }
-            "file.add" => {
-                if (this.clients[client].file.length == 0) { return refused("no file was begun"); }
-                let bytes = fromBase64(textAt(params, "data")) ?? { return refused("data is base64"); };
-                this.clients[client].sent += bytes.length;
-                let path = this.clients[client].file.clone();
-                let well = this.clients[client].sent <= MOST_SENT && addTo(path.view(), bytes[..]);
-                if (!well) {
-                    let _ = File.remove(path.view());
-                    this.clients[client].file.clear();
-                    return refused("the file cannot be written there");
-                }
-                return done();
-            }
+            "file.begin" => { return this.beginFile(client, params, block); }
+            "file.add" => { return this.addToFile(client, params); }
+            "file.find" => { return this.findFile(params, block); }
             "state.watch" => {
                 if (this.clients[client].onlyWatches) {
                     var limit = JsonValue.object();
@@ -648,6 +629,20 @@ impl Server {
             "block.notify" => {
                 this.tellNotice(i, textAt(params, "title"), textAt(params, "text"));
                 return done();
+            }
+            "block.acts" => {
+                let words = (params.get("acts") ?? { return refused("acts is a list of texts"); }).asArray() ?? {
+                    return refused("acts is a list of texts");
+                };
+                return this.takeActing(i, words[..], textAt(params, "token"), textAt(params, "place"));
+            }
+            "block.act" => { return this.act(i, textAt(params, "act"), textAt(params, "text")); }
+            "block.carried" => {
+                var out = JsonValue.object();
+                let away = borrow this.runners[i].away ?? { return refused("its program is on this computer"); };
+                out.insert("host", JsonValue.string(away.host.view()));
+                out.insert("work", JsonValue.string(away.token.view()));
+                return Answer.Now(out);
             }
             "block.write" => {
                 return if (this.typeInto(

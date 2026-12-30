@@ -1,5 +1,6 @@
 // Links in terminals: addresses and names of files that the pointer is on, and what a click with the key for links does.
 
+import ceeui;
 import code_terminal;
 import json;
 import rex_config;
@@ -15,6 +16,8 @@ enum Aim {
     Posing(String),
     /// A file or folder of this computer, by its whole path.
     Path(String),
+    /// One of another computer, on which this block's program is.
+    Far(u64, String),
 }
 
 /// Something to open that the user has yet to agree to.
@@ -140,26 +143,6 @@ fn withoutPlace(name: StringView) -> usize {
     return end;
 }
 
-/// The whole path of something of this computer that a name in a folder stands for; null when nothing is there. Never one of
-/// the network's: to look for it would sign in there.
-fn pathOf(name: StringView, folder: StringView) -> String? {
-    if (name.length == 0 || name.startsWith("//") || name.startsWith("\\\\") || name.startsWith("-")) { return null; }
-    let bytes = name.bytes();
-    let whole = bytes[0] == '/' || name == "~" || name.startsWith("~/") ||
-        (onWindows() && bytes.length > 2 && bytes[1] == ':');
-    if (whole) { return present(wholePath(name)); }
-    if (folder.length == 0 || folder.startsWith("//") || folder.startsWith("\\\\")) { return null; }
-    let mark: StringView = if (folder.endsWith("/") || folder.endsWith("\\")) "" else if (onWindows()) "\\" else "/";
-    if (present(String.format($"{folder}{mark}{name}")) is Some(path)) { return Some(path); }
-    // git puts these before the names of a diff.
-    if (!name.startsWith("a/") && !name.startsWith("b/")) { return null; }
-    let rest = name[2..];
-    return present(String.format($"{folder}{mark}{rest}"));
-}
-
-fn present(path: String) -> String? =>
-    if ((File.kind(path.view()).ok() ?? null).isSome()) Some(path) else null;
-
 /// The path in an address of a file, which names this computer, another one or none.
 fn pathOfAddress(address: StringView) -> String? {
     if (!address.startsWith("file://")) { return null; }
@@ -169,6 +152,19 @@ fn pathOfAddress(address: StringView) -> String? {
     if (onWindows() && path.length > 3 && path.view().bytes()[2] == ':') { return pathOf(path.view()[1..], ""); }
     return pathOf(path.view(), "");
 }
+
+/// The bytes of a word that may be a file's name, without the signs around it.
+fn nameAt(line: StringView, at: usize) -> (usize, usize)? {
+    let (from, to) = wordAt(line, at);
+    var start = from;
+    let bytes = line.bytes();
+    while (start < to && (bytes[start] == '(' || bytes[start] == '[' || bytes[start] == '{')) { start += 1; }
+    let end = start + endOf(bytes[start..to]);
+    return if (at < start || at >= end) null else Some((start, end));
+}
+
+/// A word is a file's name by chance more often than one with a folder.
+fn isFaint(name: StringView) -> bool => name.indexOf("/").isNull() && name.indexOf("\\").isNull();
 
 /// What the pointer is on, the bytes that are it, and whether it only shows with the key held. Files are `here` when the block is
 /// one of this computer, in its folder.
@@ -197,15 +193,9 @@ fn aimAt(spot: borrow TerminalSpot, folder: StringView, here: bool) -> (Aim, usi
         return (Aim.Nothing, 0, 0, false);
     }
     if (!here) { return (Aim.Nothing, 0, 0, false); }
-    let (from, to) = wordAt(line, spot.at);
-    var start = from;
-    let bytes = line.bytes();
-    while (start < to && (bytes[start] == '(' || bytes[start] == '[' || bytes[start] == '{')) { start += 1; }
-    let end = start + endOf(bytes[start..to]);
-    if (spot.at < start || spot.at >= end) { return (Aim.Nothing, 0, 0, false); }
+    let (start, end) = nameAt(line, spot.at) ?? { return (Aim.Nothing, 0, 0, false); };
     let name = line[start..end];
-    // A word is a file's name by chance more often than one with a folder.
-    let faint = name.indexOf("/").isNull() && name.indexOf("\\").isNull();
+    let faint = isFaint(name);
     let short = name[..withoutPlace(name)];
     for (one in [name, short]) {
         if (pathOf(one, folder) is Some(path)) { return (Aim.Path(path), start, end, faint); }
@@ -297,7 +287,7 @@ fn answersTo(doubt: borrow Doubt) -> Vector<StringView<static>> {
 
 impl App {
     /// Tells a terminal whether the pointer is on a link, and opens one that was clicked.
-    fn seekLinks(borrow mut this, i: usize) {
+    fn seekLinks(borrow mut this, ui: borrow mut Ui, i: usize) {
         if (this.tiles[i].view.wantsLink() is Some(spot)) {
             let folder = match (this.state.blockAt(this.tiles[i].block)) {
                 Some(b) => this.state.blocks[b].folder.clone(),
@@ -306,21 +296,33 @@ impl App {
             let isHere = this.host.length == 0 && !this.isAway(this.tiles[i].block);
             let (aim, from, to, faint) = aimAt(spot, folder.view(), isHere);
             this.aim = aim;
-            this.tiles[i].view.tellDeed(from, to, "", faint);
+            let block = this.tiles[i].block;
+            if (isHere || this.aim != Aim.Nothing || !this.seekFar(block, spot)) {
+                this.sought = null;
+                this.tiles[i].view.tellDeed(from, to, "", faint);
+            }
         }
+        this.askFar(mut ui, i);
         if (!this.tiles[i].view.pressedLink()) { return; }
         let aim = replace(mut this.aim, Aim.Nothing);
-        this.openAim(aim);
+        let from = this.tiles[i].block;
+        this.openAim(aim, from);
         this.aim = aim;
     }
 
-    /// Opens what a place in a terminal leads to, as the user wants it.
-    fn openAim(borrow mut this, aim: borrow Aim) {
+    /// Opens what a place in a block's terminal leads to, as the user wants it.
+    fn openAim(borrow mut this, aim: borrow Aim, block: u64) {
         match (aim) {
             Aim.Address(address) => { this.openLink(address.view()); }
             Aim.Posing(address) => { this.doubt(address.view(), Doubt.Poses); }
+            Aim.Far(there, path) => { this.openBeside(there, path.view()); }
             Aim.Path(path) => {
-                if (mayRun(path.view()) && File.kind(path.view()).ok() != Some(Some(PathKind.Directory))) {
+                let isFolder = File.kind(path.view()).ok() == Some(Some(PathKind.Directory));
+                let words = this.config.openerFor(path.view(), isFolder);
+                let beside = if (words.length > 0) words[0].view() != "system" else this.config.clicksBeside;
+                if (beside) {
+                    this.openBeside(block, path.view());
+                } else if (mayRun(path.view()) && !isFolder) {
                     this.doubt(path.view(), Doubt.Runs);
                 } else if (!openOutside(path.view())) {
                     this.say("It cannot be opened");

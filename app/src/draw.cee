@@ -784,7 +784,7 @@ impl App {
             this.font = (this.font + (if (turned > 0.0) 1.0 else -1.0)).max(LEAST_FONT).min(MOST_FONT);
         }
         if (middled && focused && this.config.middlePastes) { this.pastes = true; }
-        this.seekLinks(i);
+        this.seekLinks(ui, i);
         if (menued || onHead) { this.openBlockMenu(mut ui, block, menued); }
         if (types && this.onlyWatches) { this.say("You may only watch here"); }
     }

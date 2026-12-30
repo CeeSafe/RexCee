@@ -3,6 +3,7 @@
 import args;
 import json;
 import rex_config;
+import rex_files;
 import rex_model;
 import rex_server;
 import rex_wire;
@@ -72,6 +73,7 @@ fn starting(command: borrow mut Command) -> Result<void, ArgError> {
         named("env", "NAME", "Set NAME=VALUE for it, or hand on this shell's NAME; may be given often").many(),
     )?;
     command.option(named("shell", "SHELL", "The shell that starts it; none for the program alone"))?;
+    command.option(named("open", "FILE", "Open a file or folder, as the configuration has it for its kind"))?;
     command.option(flagOf("no-focus", "Leave the focus where it is"))?;
     command.option(named("on", "HOST", "Run it on another computer of the server's configuration, and show it here"))?;
     command.option(jsonOption())?;
@@ -433,6 +435,16 @@ fn commandLine() -> Result<Command, ArgError> {
     view.argument(Arg.named("file").required().help("A file or a folder"))?;
     all.subcommand(view)?;
 
+    var acting = Command.create("act", "Have `rexcee files` or `rexcee view` in a block do something by name")?;
+    acting.option(target())?;
+    acting.option(flagOf("list", "All that they can do, with their keys"))?;
+    acting.option(jsonOption())?;
+    acting.argument(Arg.named("act").help("What; if left out, what the block's program can do, and where it is"))?;
+    acting.argument(
+        Arg.named("text").help("Its text: a path for go-to and show, a name for choose and rename, what to look for"),
+    )?;
+    all.subcommand(acting)?;
+
     var desktop = Command.create(
         "desktop",
         "On Linux: RexCee in the desktop's list of programs, and for rexcee:// addresses",
@@ -762,11 +774,18 @@ fn startOf(m: borrow Matches, isAway: bool) -> Result<JsonValue, String> {
     let Ok(words) = m.values("command") else { return Err(text("not enough memory")); };
     checkProgram(words[..])?;
     for (w in words[..]) { command.push(JsonValue.string(w)); }
+    let opened = m.value("open") ?? "";
+    if (opened.length > 0 && words.length > 0) { return Err(text("--open is instead of a program")); }
     out.insert("command", command);
     // The server's own folder is another.
     let here = match (Directory.current()) { Ok(d) => d, Err(_) => text("/") };
     let folder = m.value("folder") ?? here.view();
     let on = m.value("on") ?? "";
+    if (opened.length > 0) {
+        // On another computer only a whole path means something.
+        let path = if (isAway || on.length > 0) String.from(opened) else fullPath(opened, here.view());
+        out.insert("open", JsonValue.string(path.view()));
+    }
     if (on.length > 0) { out.insert("host", JsonValue.string(on)); }
     let bytes = folder.bytes();
     // On Windows also `\\server`, `\folder` and `C:`.
@@ -775,6 +794,9 @@ fn startOf(m: borrow Matches, isAway: bool) -> Result<JsonValue, String> {
     if (isAway || on.length > 0) {
         // This computer's folder is none there.
         out.insert("folder", JsonValue.string(m.value("folder") ?? ""));
+    } else if (opened.length > 0 && m.value("folder").isNull()) {
+        // That of the file.
+        out.insert("folder", JsonValue.string(""));
     } else if (rooted) {
         out.insert("folder", JsonValue.string(folder));
     } else {
@@ -1159,6 +1181,7 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             if (m.flag("json")) { printJson(told); } else { printPrograms(told); }
             return Ok(0);
         }
+        "act" => { return actIt(m, mut server); }
         "cp" => {
             let command = copyWords(Config.load(), m.value("from") ?? "", m.value("to") ?? "")?;
             // One that is waited for has its status to tell what went wrong.

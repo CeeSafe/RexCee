@@ -44,21 +44,8 @@ const TWICE_MS: u64 = 400;
 const MOST_LISTED: usize = 20000;
 const PART: usize = 1048576;
 
-const BROWSER_HELP: [StringView<static>; 18] = [
-    "Up, Down, j, k        another line",
-    "PgUp, PgDn, Home, End further",
-    "Enter, Right, l       open the folder, or show the file",
-    "Left, Backspace, h    the folder above",
-    "~                     your own folder",
-    "g                     go to a folder by its path",
-    "/                     only names with a text; Esc shows all again",
-    ".                     names that begin with a dot, too",
-    "s                     by name, by size, by time",
-    "r                     rename",
-    "y                     copy the path",
-    "o                     open with the system's own program",
-    "q                     end",
-    "",
+/// What the list of all keys says after them.
+const BROWSER_MORE: [StringView<static>; 4] = [
     "A click chooses a line, a second one opens it.",
     "Files that are dropped here are copied into the folder.",
     "",
@@ -87,6 +74,8 @@ public struct Browser {
     clicked: usize;
     clickedAt: u64;
     wishes: Vector<Wish>;
+    /// The user's own keys.
+    own: Vector<ActKey>;
 }
 
 fn changedAt(path: StringView) -> i64 => match (File.modified(path)) { Ok(t) => t.millis(), Err(_) => 0 };
@@ -213,10 +202,12 @@ impl Browser {
                 folder,
             ), all: Vector<Listed>.create(), seen: Vector<usize>.create(), at: 0, top: 0, columns: 80, rows: 24,
             dots: false, order: Order.Name, filter: String.create(), prompt: null, coming: Vector<String>.create(), says: String.create(),
-            help: false, stamp: 0, clicked: 0, clickedAt: 0, wishes: Vector<Wish>.create(),
+            help: false, stamp: 0, clicked: 0, clickedAt: 0, wishes: Vector<Wish>.create(), own: Vector<ActKey>.create(),
         };
         return if (out.go(folder)) Some(out) else null;
     }
+
+    public fn useKeys(borrow mut this, own: Vector<ActKey>) { this.own = own; }
 
     public fn place(borrow this) -> StringView => this.folder.view();
 
@@ -364,26 +355,6 @@ impl Browser {
         }
         this.says.clear();
         match (one) {
-            Press.Up => { this.step(1, false); }
-            Press.Down => { this.step(1, true); }
-            Press.PageUp => { this.step(this.listRows(), false); }
-            Press.PageDown => { this.step(this.listRows(), true); }
-            Press.Home => { this.step(this.at, false); }
-            Press.End => { this.step(this.seen.length, true); }
-            Press.Enter | Press.Right => { this.openHere(); }
-            Press.Left | Press.Backspace => { this.goUp(); }
-            Press.Escape => {
-                if (this.filter.length > 0) {
-                    let name = this.nameHere();
-                    this.filter.clear();
-                    this.arrange();
-                    this.choose(name.view());
-                }
-            }
-            Press.Control(k) => {
-                if (k == 'c') { this.wishes.push(Wish.Quit); }
-                if (k == 'f') { this.ask(Ask.Filter, ""); }
-            }
             Press.Wheel(down) => {
                 // The list moves, and the line only where it would be left behind.
                 let rows = this.listRows();
@@ -405,54 +376,100 @@ impl Browser {
                 if (twice) { this.openHere(); }
             }
             Press.Pasted(text) => { this.dropped(text.view()); }
-            Press.Letter(c) => { this.letter(if (c < 128) truncate<u8>(c) else 0); }
-            Press.Tab => {}
+            _ => {
+                let act = actOf(false, this.own[..], keyName(one).view());
+                this.perform(act.view());
+            }
         }
     }
 
-    fn letter(borrow mut this, key: u8) {
-        match (key) {
-            'q' => { this.wishes.push(Wish.Quit); }
-            'j' => { this.step(1, true); }
-            'k' => { this.step(1, false); }
-            'l' => { this.openHere(); }
-            'h' => { this.goUp(); }
-            '?' => { this.help = true; }
-            '/' => {
-                let now = this.filter.clone();
-                this.ask(Ask.Filter, now.view());
+    /// Does what somebody wants from outside, whatever is being asked here: one of the acts, some with a text. False for none of them.
+    public fn act(borrow mut this, name: StringView, text: StringView) -> bool {
+        if (!isAct(false, name)) { return false; }
+        this.help = false;
+        this.coming.clear();
+        this.prompt = null;
+        this.says.clear();
+        if (text.length == 0) {
+            this.perform(name);
+            return true;
+        }
+        match (name) {
+            "go-to" => { this.goTo(text); }
+            "rename" => { this.rename(text); }
+            "filter" => {
+                this.filter = String.from(text);
+                this.at = 0;
+                this.arrange();
             }
-            'g' => { this.ask(Ask.GoTo, ""); }
-            '~' => {
+            "choose" => {
+                var there = false;
+                for (i in this.seen[..]) { if (this.all[i].name.view() == text) { there = true; } }
+                if (there) {
+                    this.choose(text);
+                } else {
+                    this.says = String.format("{} is not in the list", cleaned(text.bytes()));
+                }
+            }
+            _ => { this.perform(name); }
+        }
+        return true;
+    }
+
+    fn perform(borrow mut this, name: StringView) {
+        match (name) {
+            "up" => { this.step(1, false); }
+            "down" => { this.step(1, true); }
+            "page-up" => { this.step(this.listRows(), false); }
+            "page-down" => { this.step(this.listRows(), true); }
+            "first" => { this.step(this.at, false); }
+            "last" => { this.step(this.seen.length, true); }
+            "open" => { this.openHere(); }
+            "above" => { this.goUp(); }
+            "own-folder" => {
                 let home = homeFolder();
                 let _ = this.go(home.view());
             }
-            '.' => {
-                let name = this.nameHere();
+            "go-to" => { this.ask(Ask.GoTo, ""); }
+            "filter" => {
+                let now = this.filter.clone();
+                this.ask(Ask.Filter, now.view());
+            }
+            "no-filter" => {
+                if (this.filter.length == 0) { return; }
+                let here = this.nameHere();
+                this.filter.clear();
+                this.arrange();
+                this.choose(here.view());
+            }
+            "dots" => {
+                let here = this.nameHere();
                 this.dots = !this.dots;
                 this.arrange();
-                this.choose(name.view());
+                this.choose(here.view());
             }
-            's' => {
-                let name = this.nameHere();
+            "sort" => {
+                let here = this.nameHere();
                 this.order = match (this.order) {
                     Order.Name => Order.Size,
                     Order.Size => Order.Time,
                     Order.Time => Order.Name,
                 };
                 this.arrange();
-                this.choose(name.view());
+                this.choose(here.view());
             }
-            'r' => {
-                let name = this.nameHere();
-                if (name.length > 0) { this.ask(Ask.Rename, name.view()); }
+            "rename" => {
+                let here = this.nameHere();
+                if (here.length > 0) { this.ask(Ask.Rename, here.view()); }
             }
-            'y' => {
+            "copy-path" => {
                 let path = this.pathHere() ?? { return; };
                 this.says = String.format("copied: {}", cleaned(path.view().bytes()));
                 this.wishes.push(Wish.Copy(path));
             }
-            'o' => { this.wishes.push(Wish.Outside(this.pathHere() ?? { return; })); }
+            "outside" => { this.wishes.push(Wish.Outside(this.pathHere() ?? { return; })); }
+            "help" => { this.help = true; }
+            "quit" => { this.wishes.push(Wish.Quit); }
             _ => {}
         }
     }
@@ -576,7 +593,7 @@ impl Browser {
     /// The rows of the screen.
     public fn draw(borrow this) -> Vector<String> {
         var out = Vector<String>.create();
-        if (this.help) { return helpRows(BROWSER_HELP[..], "Files", this.rows); }
+        if (this.help) { return helpRows(false, this.own[..], BROWSER_MORE[..], "Files", this.rows); }
         let place = shortPath(this.folder.view());
         out.push(String.format("{}{}{}", BOLD, fitted(place.view(), this.columns, false), PLAIN));
         let wide = this.columns >= 60;
@@ -632,16 +649,68 @@ impl Browser {
         if (this.filter.length > 0) {
             text.append(String.format(", only with “{}”", cleaned(this.filter.view().bytes())).view());
         }
-        text.append("   Enter opens   / filters   ? all keys   q ends");
+        for (one in ["open", "filter", "help", "quit"]) { putHint(mut text, false, this.own[..], one); }
         return String.format("{}{}", DIM, fitted(text.view(), this.columns, false));
     }
 }
 
-fn helpRows(lines: Slice<StringView>, title: StringView, rows: usize) -> Vector<String> {
+/// Adds the first key of an act, and what it is for.
+fn putHint(to: borrow mut String, views: bool, own: Slice<ActKey>, name: StringView) {
+    let keys = keysOfAct(views, own, name);
+    let key = shownKey(keys.view().split(" ").next() ?? "");
+    if (key.length == 0) { return; }
+    let what: StringView = match (name) {
+        "open" => "opens",
+        "filter" => "filters",
+        "find" => "finds",
+        "help" => "all keys",
+        _ => "ends",
+    };
+    if (to.length > 0 && !to.view().endsWith(" ")) { to.append("   "); }
+    to.append(String.format($"{key} {what}").view());
+}
+
+/// `page-up` as it is on most keyboards.
+fn shownKey(key: StringView) -> String => String.from(match (key) {
+    "page-up" => "PgUp",
+    "page-down" => "PgDn",
+    "enter" => "Enter",
+    "escape" => "Esc",
+    "tab" => "Tab",
+    "space" => "Space",
+    "backspace" => "Backspace",
+    "up" => "Up",
+    "down" => "Down",
+    "left" => "Left",
+    "right" => "Right",
+    "home" => "Home",
+    "end" => "End",
+    _ => key,
+});
+
+/// All that can be done, with the keys for it.
+fn helpRows(
+    views: bool,
+    own: Slice<ActKey>,
+    more: Slice<StringView>,
+    title: StringView,
+    rows: usize,
+) -> Vector<String> {
     var out = Vector<String>.create();
     out.push(String.format("{}{}", BOLD, title));
     out.push(String.create());
-    for (line in lines) { if (out.length < rows) { out.push(String.from(line)); } }
+    for (one in actsOf(views)) {
+        let keys = keysOfAct(views, own, one.name);
+        if (keys.length == 0 || out.length >= rows) { continue; }
+        var shown = String.create();
+        for (key in keys.view().split(" ")) {
+            if (shown.length > 0) { shown.append(", "); }
+            shown.append(shownKey(key).view());
+        }
+        out.push(String.format("{}  {}", fitted(shown.view(), 22, false), one.says));
+    }
+    if (out.length < rows) { out.push(String.create()); }
+    for (line in more) { if (out.length < rows) { out.push(String.from(line)); } }
     while (out.length < rows) { out.push(String.create()); }
     return out;
 }

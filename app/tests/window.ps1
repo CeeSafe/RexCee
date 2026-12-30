@@ -1,7 +1,8 @@
 # The app's window on Windows, with nothing on the screen: several windows, addresses, the form, folders, the hidden bar, the background.
-#   powershell -ExecutionPolicy Bypass -File window.ps1 FOLDER [PICTURES]
+#   powershell -ExecutionPolicy Bypass -File window.ps1 FOLDER [PICTURES] [SSH]
+# SSH stands for ssh, as in cli/tests/live.ps1; without it blocks of another computer are left out.
 # FOLDER has rexcee.exe and rexcee_app.exe. The server and the configuration are its own, in a temporary folder.
-param([string]$programs, [string]$pictures = "")
+param([string]$programs, [string]$pictures = "", [string]$ssh = "")
 $bin = Join-Path $programs "rexcee.exe"; $exe = Join-Path $programs "rexcee_app.exe"
 $d = Join-Path $env:TEMP ("rexcee-window-" + $PID); New-Item -ItemType Directory $d | Out-Null
 $env:REXCEE_SOCKET = "$d\near"; $env:REXCEE_CONFIG = "$d\config"
@@ -105,6 +106,27 @@ $loose = ((& $bin ls) | Select-Object -Last 1).Trim().Split(" ")[0]
 $null = & $bin bring $loose -s one
 Until "it is brought back" 0 { @((& $bin ls) | Select-String -SimpleMatch "in the background").Count }
 
+if ($ssh) {
+    "-- files of a block of another computer"
+    $near = $env:REXCEE_SOCKET; $env:FAR_SOCKET = "$d\far"; $env:FAR_PROGRAM = $bin; $env:REXCEE_SSH = $ssh
+    "host far = me@far" | Add-Content -Encoding ascii "$d\config"
+    & $bin server stop --forget | Out-Null; Start-Sleep 1
+    function Far { $env:REXCEE_SOCKET = "$d\far"; & $bin @args; $env:REXCEE_SOCKET = $near }
+    New-Item -ItemType Directory "$d\their" | Out-Null; "there" | Set-Content -Encoding ascii "$d\their\notes.txt"; "two" | Set-Content -Encoding ascii "$d\to send.txt"
+    $null = & $bin new -n both; $b = & $bin split --on far -c "$d\their" -- cmd /k
+    Start-Sleep 4
+    & $bin send -b $b --enter 'cls & for /l %i in (1,1,60) do @echo .\notes.txt:3 .\notes.txt:3 .\notes.txt:3' | Out-Null; Start-Sleep 1
+    $had = @((State).blocks).Count
+    Open @("200:drop:900,500:$d\to send.txt", "600:move:850,300", "700:click:850,300,2")
+    foreach ($i in 1..60) { if (@((State).blocks).Count -gt $had) { break }; Start-Sleep -Milliseconds 500 }
+    Until "a click on a name there opens the file beside" ($had + 1) { @((State).blocks).Count }
+    $view = (@((State).blocks).id | Measure-Object -Maximum).Maximum
+    Until "with what is in it" True { (& $bin capture -b $view --trim | Out-String).Contains("there") }
+    Until "a file that was dropped is there" 1 { @(Get-ChildItem -Recurse "$d\far.files", "$d\their" -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*to send.txt" -and $_.Length -eq 5 }).Count }
+    Until "and its path is written" True { (& $bin capture -b $b --trim | Out-String).Contains("to send.txt") }
+    Shut
+    Far server stop --forget | Out-Null
+}
 & $bin server stop --forget | Out-Null; Start-Sleep 1
 cmd /c "rmdir /s /q `"$d`""; Is "nothing is left" False (Test-Path $d)
 exit $script:bad

@@ -92,6 +92,7 @@ impl App {
             Aim.Address(address) => Aim.Address(address.clone()),
             Aim.Posing(address) => Aim.Posing(address.clone()),
             Aim.Path(path) => Aim.Path(path.clone()),
+            Aim.Far(there, path) => Aim.Far(there, path.clone()),
             Aim.Nothing => Aim.Nothing,
         };
     }
@@ -256,10 +257,11 @@ impl App {
                             Aim.Address(text) | Aim.Posing(text) | Aim.Path(text) => {
                                 this.copyText(text, "the link");
                             }
+                            Aim.Far(_, text) => { this.copyText(text, "the path"); }
                             Aim.Nothing => {}
                         }
                     }
-                    "link-open" => { this.openAim(link); }
+                    "link-open" => { this.openAim(link, id); }
                     "block-read" => {
                         var params = blockParams(id);
                         params.insert("unread", JsonValue.fromBool(false));

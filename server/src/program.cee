@@ -56,6 +56,16 @@ public fn quoted(word: StringView) -> String {
     return out;
 }
 
+/// Whether a program of Windows is a shell; elsewhere one without a command is known by its `-`.
+fn isShellHere(program: StringView) -> bool {
+    if (!onWindows()) { return false; }
+    let name = nameOf(program);
+    for (one in ["cmd", "powershell", "pwsh", "bash", "nu", "sh", "zsh", "fish"]) {
+        if (one.equalsIgnoreAsciiCase(name)) { return true; }
+    }
+    return false;
+}
+
 /// The shell's arguments: it alone, or to run a command in its place, with what a login sets.
 fn shellArguments(shell: StringView, command: Slice<String>) -> Vector<String> {
     let name = nameOf(shell);
@@ -145,6 +155,9 @@ fn environmentFor(block: u64, socket: StringView, folder: StringView, rules: bor
     out.push(String.format($"PWD={folder}"));
     out.push(String.format($"REXCEE_BLOCK={block}"));
     out.push(String.format($"REXCEE_SOCKET={socket}"));
+    // `rexcee` in a block has the same configuration as this server.
+    let config = Environment.variable("REXCEE_CONFIG") ?? "";
+    if (config.length > 0) { out.push(String.format($"REXCEE_CONFIG={config}")); }
     return out;
 }
 

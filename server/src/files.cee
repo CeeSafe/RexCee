@@ -1,11 +1,13 @@
-// Files that a window sends from its computer, for a program here to read. They are in a folder beside the socket, which only the user may
-// enter, until the server starts the next time.
+// Files that a window sends from its computer, for a program here to read. One for a shell at its prompt goes into its folder. The others
+// are in a folder beside the socket, which only the user may enter, until the server starts the next time or they need too much room.
 
+import json;
 import rex_config;
+import rex_model;
 import rex_wire;
 
-/// The longest file that is taken.
-public const MOST_SENT: usize = 64 * 1024 * 1024;
+/// How many names are looked for at once.
+const MOST_NAMES: usize = 8;
 
 fn sentFolder(socket: StringView) -> String => String.format($"{socket}.files");
 
@@ -67,19 +69,155 @@ fn makeOpener(socket: StringView) {
     }
 }
 
+/// The folder that something is in.
+fn folderAbove(path: StringView) -> String {
+    let bytes = path.bytes();
+    var at = bytes.length;
+    while (at > 0 && bytes[at - 1] != '/' && !(onWindows() && bytes[at - 1] == '\\')) { at -= 1; }
+    // With its separator only at the top, as in `/` and `C:\`.
+    let isTop = at <= 1 || (onWindows() && at == 3 && bytes[1] == ':');
+    return String.from(if (at == 0) path else path[..if (isTop) at else at - 1]);
+}
+
+/// One of those that were sent, as it is on the disk.
+struct SentFile {
+    path: String;
+    size: u64;
+    changed: i64;
+}
+
+fn sentFiles(folder: StringView) -> Vector<SentFile> {
+    var out = Vector<SentFile>.create();
+    let names = Directory.list(folder).ok() ?? { return out; };
+    for (i in 0..names.length) {
+        let name = names[i].view();
+        let path = String.format($"{folder}/{name}");
+        let file = File.openRegular(path.view()).ok() ?? { continue; };
+        let changed = match (File.modified(path.view())) { Ok(t) => t.millis(), Err(_) => 0 };
+        out.push(SentFile { size: file.length().ok() ?? 0, path: path, changed: changed });
+    }
+    out.sortBy((a, b) => if (a.changed < b.changed) -1 else if (a.changed > b.changed) 1 else 0);
+    return out;
+}
+
+/// An empty file of this name in a folder, with a number if there is one. `apart` nobody else can read it.
+fn emptyFile(folder: StringView, name: StringView, apart: bool) -> String? {
+    let mark: StringView = if (folder.endsWith("/") || (onWindows() && folder.endsWith("\\"))) ""
+        else if (onWindows() && !apart) "\\"
+        else "/";
+    for (n in 1u32..1000) {
+        let path = if (n == 1) String.format($"{folder}{mark}{name}") else String.format($"{folder}{mark}{n}-{name}");
+        if (File.createNew(path.view()).isErr()) { continue; }
+        if (apart && !onWindows() && File.setPermissions(path.view(), 0o600).isErr()) { return null; }
+        return Some(path);
+    }
+    return null;
+}
+
 impl Server {
-    /// An empty file for what is sent, which nobody else can read.
-    fn newFile(borrow this, given: StringView) -> String? {
-        let folder = sentFolder(this.socket.view());
-        let _ = Directory.create(folder.view());
-        if (!onWindows() && File.setPermissions(folder.view(), 0o700).isErr()) { return null; }
-        let name = fileName(given);
-        for (n in 1u32..1000) {
-            let path = if (n == 1) String.format($"{folder}/{name}") else String.format($"{folder}/{n}-{name}");
-            if (File.createNew(path.view()).isErr()) { continue; }
-            if (!onWindows() && File.setPermissions(path.view(), 0o600).isErr()) { return null; }
-            return Some(path);
+    /// Whether a block's shell waits for a command.
+    fn waitsForCommand(borrow this, i: usize) -> bool {
+        let one = borrow this.runners[i];
+        if (!one.isShell || one.over || one.away.isSome()) { return false; }
+        let shell = one.pty.process();
+        if (shell == 0) { return false; }
+        return if (onWindows()) programsBelow([shell][..]).length <= 1 else one.pty.frontProcess() == shell;
+    }
+
+    /// Whether another client's file is still coming.
+    fn isComing(borrow this, path: StringView) -> bool {
+        for (c in 0..this.clients.length) {
+            if (this.clients[c].file.view() != path) { continue; }
+            if (this.clients[c].sends is Some(whole)) { if (this.clients[c].sent < whole) { return true; } }
         }
-        return null;
+        return false;
+    }
+
+    /// Has the files that are apart leave room for one more, the oldest first. False when that does not help.
+    fn makeRoom(borrow this, folder: StringView, wanted: u64) -> bool {
+        let limit = this.rules.sentLimit as u64 * 1048576;
+        if (wanted > limit) { return false; }
+        let all = sentFiles(folder);
+        var had: u64 = 0;
+        for (i in 0..all.length) { had += all[i].size; }
+        for (i in 0..all.length) {
+            if (had + wanted <= limit) { return true; }
+            if (this.isComing(all[i].path.view())) { continue; }
+            if (File.remove(all[i].path.view()).isOk()) { had -= all[i].size; }
+        }
+        return had + wanted <= limit;
+    }
+
+    fn beginFile(borrow mut this, client: usize, params: borrow JsonValue, block: u64) -> Answer {
+        let limit = this.rules.sentLimit as u64 * 1048576;
+        let size = numberAt(params, "size");
+        let most = this.rules.sentLimit;
+        if ((size ?? 0) > limit) {
+            return refused(String.format($"it has more than {most} MB: see `sent-files-limit` there").view());
+        }
+        let name = fileName(textAt(params, "name"));
+        var path: String? = null;
+        if (this.rules.sendsToFolder) {
+            if (this.runnerOf(block) is Some(i)) {
+                let folder = this.folderAt(i);
+                if (folder.length > 0 && this.waitsForCommand(i)) {
+                    path = emptyFile(folder.view(), name.view(), false);
+                }
+            }
+        }
+        if (path.isNull()) {
+            let folder = sentFolder(this.socket.view());
+            let _ = Directory.create(folder.view());
+            if (!onWindows() && File.setPermissions(folder.view(), 0o700).isErr()) {
+                return refused("the file cannot be made there");
+            }
+            if (!this.makeRoom(
+                folder.view(),
+                size ?? 0,
+            )) { return refused("there is no room for it: see `sent-files-limit` there"); }
+            path = emptyFile(folder.view(), name.view(), true);
+        }
+        let made = path ?? { return refused("the file cannot be made there"); };
+        var out = JsonValue.object();
+        out.insert("path", JsonValue.string(made.view()));
+        out.insert("windows", JsonValue.fromBool(onWindows()));
+        this.clients[client].file = made;
+        this.clients[client].sent = 0;
+        this.clients[client].sends = size;
+        this.clients[client].takes = size ?? limit;
+        return Answer.Now(out);
+    }
+
+    fn addToFile(borrow mut this, client: usize, params: borrow JsonValue) -> Answer {
+        if (this.clients[client].file.length == 0) { return refused("no file was begun"); }
+        let bytes = fromBase64(textAt(params, "data")) ?? { return refused("data is base64"); };
+        this.clients[client].sent += bytes.length as u64;
+        let path = this.clients[client].file.clone();
+        let well = this.clients[client].sent <= this.clients[client].takes && addTo(path.view(), bytes[..]);
+        if (!well) {
+            let _ = File.remove(path.view());
+            this.clients[client].file.clear();
+            return refused("the file cannot be written there");
+        }
+        return done();
+    }
+
+    /// Which of some names is a file here, as a block's programs mean them.
+    fn findFile(borrow this, params: borrow JsonValue, block: u64) -> Answer {
+        let folder = match (this.runnerOf(block)) { Some(i) => this.folderAt(i), null => String.create() };
+        let names = (params.get("names") ?? { return refused("names is a list of texts"); }).asArray() ?? {
+            return refused("names is a list of texts");
+        };
+        var out = JsonValue.object();
+        for (i in 0..names.length.min(MOST_NAMES)) {
+            let name = names[i].asStr() ?? { continue; };
+            let path = pathOf(name, folder.view()) ?? { continue; };
+            out.insert("path", JsonValue.string(path.view()));
+            out.insert("folder", JsonValue.fromBool((File.kind(path.view()).ok() ?? null) == Some(PathKind.Directory)));
+            out.insert("name", JsonValue.string(name));
+            return Answer.Now(out);
+        }
+        out.insert("path", JsonValue.string(""));
+        return Answer.Now(out);
     }
 }

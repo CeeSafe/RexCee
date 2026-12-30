@@ -31,7 +31,7 @@ fn newToken() -> String? {
 /// What is started there, of what was asked for here.
 fn startThere(params: borrow JsonValue) -> String {
     var out = JsonValue.object();
-    for (name in ["command", "folder", "label", "env", "shell"]) {
+    for (name in ["command", "open", "folder", "label", "env", "shell"]) {
         if (params.get(name) is Some(value)) { out.insert(name, value.clone()); }
     }
     let Ok(bytes) = Json.encode(out) else { return String.from("{}"); };
@@ -85,7 +85,11 @@ impl Server {
             return this.notStarted(block, "there is no `rexcee` beside this server, which would connect");
         }
         if (this.state.blockAt(block) is Some(at)) {
-            this.state.blocks[at].title = String.from(if (command.length > 0) nameOf(command[0].view()) else "shell");
+            this.state.blocks[at].title = String.from(
+                if (command.length > 0) nameOf(command[0].view())
+                    else if (textAt(params, "open").length > 0) nameOf(textAt(params, "open"))
+                    else "shell",
+            );
             this.state.blocks[at].host = String.from(host);
         }
         return Ok(block);
@@ -104,8 +108,8 @@ impl Server {
         let own = ownCommand() ?? { return false; };
         let home = homeOf();
         var environment = environmentFor(block, this.socket.view(), home.view(), this.rules);
-        // Which ssh, and which computers: as this server has it.
-        for (name in ["REXCEE_SSH", "REXCEE_CONFIG"]) {
+        // Which ssh: as this server has it.
+        for (name in ["REXCEE_SSH"]) {
             let value = Environment.variable(name) ?? "";
             if (value.length > 0) { environment.push(String.format($"{name}={value}")); }
         }

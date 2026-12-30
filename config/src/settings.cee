@@ -145,7 +145,7 @@ public enum CaretLook {
 /// How large the sidebar's text usually is.
 public const USUAL_SIDE_TEXT: f32 = 13.0;
 
-public const SETTINGS: usize = 96;
+public const SETTINGS: usize = 99;
 
 fn setting<region r>(name: StringView<r>, title: StringView<r>, kind: SettingKind<r>) -> Preference<r> =>
     Preference { name: name, title: title, kind: kind };
@@ -238,6 +238,9 @@ public fn allSettings() -> [Preference<static>; SETTINGS] => [
     setting("activity-idle", "Idle Programs in Activity", SettingKind.Switch),
     setting("windows-in", "Where Windows Are Listed", SettingKind.Choice("both tabs sidebar")),
     setting("links-to-window", "Links of Programs Open Where the Window Is", SettingKind.Switch),
+    setting("clicked-files", "Files That You Click Open", SettingKind.Choice("system beside")),
+    setting("sent-files", "Files for a Shell of Another Computer Go", SettingKind.Choice("folder apart")),
+    setting("sent-files-limit", "Megabytes of Sent Files Kept Apart", SettingKind.Number(1.0, 1048576.0, 256.0)),
     setting("app-links", "Links That Lead to Other Programs", SettingKind.Choice("ask always never")),
     setting("trusted-links", "Such Links That Open Without a Question", SettingKind.Text),
     setting("clipboard-write", "Programs May Put Text on the Clipboard", SettingKind.Switch),
@@ -424,6 +427,9 @@ impl Config {
         "connect-hosts" => wordOf(this.connectsHosts),
         "share-ssh" => wordOf(this.sharesLogins),
         "links-to-window" => wordOf(this.linksToWindow),
+        "clicked-files" => String.from(if (this.clicksBeside) "beside" else "system"),
+        "sent-files" => String.from(if (this.sendsToFolder) "folder" else "apart"),
+        "sent-files-limit" => numberText(this.sentLimit as f64),
         "look-for-updates" => wordOf(this.looksForUpdates),
         "install-updates" => wordOf(this.installsUpdates),
         "ssh-agent-for" => this.agentFor.clone(),
@@ -643,6 +649,9 @@ impl Config {
             "connect-hosts" => { this.connectsHosts = on; }
             "share-ssh" => { this.sharesLogins = on; }
             "links-to-window" => { this.linksToWindow = on; }
+            "clicked-files" => { this.clicksBeside = value == "beside"; }
+            "sent-files" => { this.sendsToFolder = value == "folder"; }
+            "sent-files-limit" => { this.sentLimit = truncate<u32>(number); }
             "look-for-updates" => { this.looksForUpdates = on; }
             "install-updates" => { this.installsUpdates = on; }
             "ssh-agent-for" => { this.agentFor = String.from(value); }

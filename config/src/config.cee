@@ -205,6 +205,16 @@ public struct Config {
     public sharesLogins: bool;
     /// What programs open in a browser goes to the computer where the window is.
     public linksToWindow: bool;
+    /// A click on a file's name shows it in a block, and not with the system's program.
+    public clicksBeside: bool;
+    /// A file that is sent to a shell at its prompt goes into its folder.
+    public sendsToFolder: bool;
+    /// How many megabytes of files that were sent are kept.
+    public sentLimit: u32;
+    openers: Vector<Opener>;
+    /// The user's keys in `rexcee files` and in `rexcee view`.
+    public filesKeys: Vector<ActKey>;
+    public viewKeys: Vector<ActKey>;
     /// GitHub is asked once a day whether there is a newer version.
     public looksForUpdates: bool;
     public installsUpdates: bool;
@@ -336,6 +346,12 @@ impl Config {
         connectsHosts: false,
         sharesLogins: true,
         linksToWindow: true,
+        clicksBeside: false,
+        sendsToFolder: true,
+        sentLimit: 2048,
+        openers: Vector<Opener>.create(),
+        filesKeys: Vector<ActKey>.create(),
+        viewKeys: Vector<ActKey>.create(),
         looksForUpdates: false,
         installsUpdates: false,
         agentFor: String.create(),
@@ -410,6 +426,9 @@ impl Config {
         if (line.startsWith("mode ")) { return this.takeMode(line["mode ".length..].trim()); }
         if (line.startsWith("let ")) { return this.takeValue(line["let ".length..]); }
         if (line.startsWith("again ")) { return this.takeAgain(line["again ".length..].trim()); }
+        if (line.startsWith("open ")) { return this.takeOpener(line["open ".length..].trim()); }
+        if (line.startsWith("files-key ")) { return this.takeActKey(line["files-key ".length..].trim(), false); }
+        if (line.startsWith("view-key ")) { return this.takeActKey(line["view-key ".length..].trim(), true); }
         if (line.startsWith("host ")) { return this.takeHost(line["host ".length..]); }
         let halves = line.splitOnce("=") ?? { return Some(String.from("a line is `name = value`")); };
         let name = halves.left.trim();
@@ -938,6 +957,21 @@ public fn sample() -> String {
         # Links such as ssh:// or vscode:// have another program do something: ask, always or never. Those named need no question.
         # app-links = ask
         # trusted-links = ssh vscode
+
+        # What opens a file that you click or choose in `rexcee files`, by its ending or name; `folder` and `*` are kinds too, and the
+        # first line that fits counts. It is `view`, `files`, `system`, or a program for a block, with the path in place of {}.
+        # open .md .txt = less
+        # open .png .jpg = system
+        # What a click does with those that no line is for: system, or beside for a block. Those of another computer are always beside.
+        # clicked-files = system
+        # Keys in `rexcee files` and `rexcee view`; `rexcee act --list` has all that they do.
+        # files-key x = quit
+        # view-key d = page-down
+        # A file that you drop on a shell of another computer goes into its folder, or apart: beside the server's socket, where those of
+        # programs go, as many megabytes as you say.
+        # sent-files = folder
+        # sent-files-limit = 2048
+
         # A program in the block with the keys may put text on the clipboard (OSC 52), and may read it: ask, always or never.
         # clipboard-write = on
         # clipboard-read = ask

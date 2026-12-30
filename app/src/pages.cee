@@ -27,7 +27,7 @@ const KEYS: usize = 9;
 const COLORS: usize = 10;
 const FILE: usize = 11;
 
-const GROUPS: usize = 27;
+const GROUPS: usize = 28;
 
 fn group<region r>(page: usize, title: StringView<r>, names: StringView<r>) -> FormGroup<r> =>
     FormGroup { page: page, title: title, names: names };
@@ -61,6 +61,7 @@ fn allGroups() -> [FormGroup<static>; GROUPS] => [
     group(5, "How", "notices program-notices sound-volume"),
     group(5, "List of Activity", "activity activity-order activity-idle"),
     group(6, "Links", "links-to-window app-links trusted-links"),
+    group(6, "Files", "clicked-files sent-files sent-files-limit"),
     group(6, "Clipboard", "clipboard-write clipboard-read ask-before-paste paste-trims"),
     group(7, "New Sessions", "session-folder recent-folders"),
     group(7, "After a Restart of the Server", "keep-sessions resume-programs"),
@@ -119,6 +120,11 @@ fn hintOf(name: StringView) -> StringView<static> => match (name) {
         "The command that a program gave to bring it back: ask has it at the new shell's prompt, always runs it.",
     "look-for-updates" => "Asks GitHub. It tells you, and installs nothing.",
     "install-updates" => "On a Mac. Looks once a day; a new one takes its place when no server runs.",
+    "clicked-files" =>
+        "Those of another computer always open in a block. Lines `open .md = less` say it for a kind of file.",
+    "sent-files" =>
+        "When the shell is at its prompt, else always apart. The computer that gets them decides, by its own configuration.",
+    "sent-files-limit" => "Those that are apart: the oldest go when there is no room for a new one.",
     "links-to-window" => "In terminals that are opened from now on. Not on Windows, nor where BROWSER is set.",
     "ask-before-closing" => "busy asks while a program there says that it works or waits, or has just ended.",
     "empty-sessions" => "Else a session goes with its last window.",

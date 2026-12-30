@@ -20,7 +20,7 @@ fn method<region r>(
 ) -> Method<r> =>
     Method { name: name, takes: takes, gives: gives, about: about };
 
-public const METHODS: usize = 72;
+public const METHODS: usize = 76;
 
 public fn allMethods() -> [Method<static>; METHODS] => [
     method(
@@ -51,8 +51,19 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     ),
     method("folder.list", "path:text", "path:text windows:yes folders:words files:words", "What is in a folder"),
     method("folder.recent", "", "folders:words", "The folders that blocks were in lately, the last first"),
-    method("file.begin", "name:text", "path:text windows:yes", "Makes an empty file that file.add fills"),
-    method("file.add", "data:base64", "", "Adds to the file that was begun, up to 64 MiB in all"),
+    method(
+        "file.begin",
+        "name:text size:number? block:number?",
+        "path:text windows:yes",
+        "Makes an empty file that file.add fills: in the block's folder if a shell waits there, else apart",
+    ),
+    method("file.add", "data:base64", "", "Adds to the file that was begun, up to what `sent-files-limit` allows"),
+    method(
+        "file.find",
+        "names:words block:number?",
+        "path:text folder:yes name:text",
+        "The first of the names that is a file or a folder, seen from a block's folder; an empty path for none",
+    ),
     method("client.list", "all:yes?", "list", "The windows that are connected; with all every connection"),
     method(
         "client.show",
@@ -89,7 +100,7 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     method("client.limit", "", "", "From now on this connection may only watch"),
     method(
         "session.create",
-        "name:text? window:text? command:words? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
+        "name:text? window:text? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
         "session:number window:number block:number",
         "A new session with one window",
     ),
@@ -100,13 +111,13 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     method("session.close", "session:number undo:yes?", "", "Closes a session; with undo it can come back for a while"),
     method(
         "window.create",
-        "session:number name:text? focus:yes? command:words? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
+        "session:number name:text? focus:yes? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
         "session:number window:number block:number",
         "A new window in a session",
     ),
     method(
         "window.float",
-        "window:number focus:yes? x:part? y:part? w:part? h:part? command:words? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
+        "window:number focus:yes? x:part? y:part? w:part? h:part? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
         "session:number window:number block:number",
         "A new block that floats over a window",
     ),
@@ -127,13 +138,13 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     method("window.close", "window:number undo:yes? others:yes?", "", "Closes a window, or the session's others"),
     method(
         "block.run",
-        "command:words? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
+        "command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
         "block:number",
         "Runs something in the background, in no window",
     ),
     method(
         "block.split",
-        "block:number way:way? ratio:part? focus:yes? command:words? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
+        "block:number way:way? ratio:part? focus:yes? command:words? open:text? folder:text? label:text? keep:yes? env:words? shell:text? host:text?",
         "session:number window:number block:number",
         "A new block beside one",
     ),
@@ -187,6 +198,24 @@ public fn allMethods() -> [Method<static>; METHODS] => [
     ),
     method("block.mark", "block:number unread:yes?", "", "Marks a block as read or unread"),
     method("block.notify", "block:number title:text? text:text?", "", "Tells the user something in a block's name"),
+    method(
+        "block.acts",
+        "block:number acts:words token:text? place:text?",
+        "",
+        "A program tells what it does by name; it is told to by a paste that begins with the token",
+    ),
+    method(
+        "block.act",
+        "block:number act:text? text:text?",
+        "acts:words? place:text?",
+        "Has a block's program do something by name, or without a name tells what it can do and where it is",
+    ),
+    method(
+        "block.carried",
+        "block:number",
+        "host:text work:text",
+        "The computer that a block's program is on, and the work of its block there",
+    ),
     method("block.write", "block:number text:text", "", "Types into a block"),
     method(
         "block.capture",

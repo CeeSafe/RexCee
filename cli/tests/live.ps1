@@ -155,7 +155,25 @@ Until 'and the next one there, as a table' { (& $bin capture -b $view --trim) -m
 Until 'q ends it' { @((& $bin api state.get | ConvertFrom-Json).blocks).Count -eq $before }
 & $bin send -b $list ('r' + [char]0xE9) --enter | Out-Null
 Until 'a file is renamed, with a letter beyond ASCII' { Test-Path ("$things\b.csv" + [char]0xE9) }
-& $bin send -b $list q | Out-Null; Start-Sleep 1
+Is 'what it does can be asked' $things (@(& $bin act -b $list)[0])
+& $bin act -b $list choose a.txt | Out-Null; & $bin act -b $list rename 'new name.txt' | Out-Null
+Until 'and it does it by name' { Test-Path "$things\new name.txt" }
+& $bin act -b $list quit | Out-Null
+Until 'also to end' { -not ((& $bin ls) -match "$list ") }
+$null = & $bin new -n opens; $view = & $bin run -s opens --open "$things\new name.txt"
+Until 'a file is opened by its name' { (& $bin capture -b $view --trim) -match '^hello there' }
+& $bin act -b $view quit | Out-Null
+[IO.File]::AppendAllText($env:REXCEE_CONFIG, "`nopen .txt = cmd /k type {}`nfiles-key x = quit`n"); & $bin config reload | Out-Null
+$view = & $bin run -s opens --open "$things\new name.txt"
+Until 'a kind with a program of its own' { (& $bin capture -b $view --trim) -match '^hello there' }
+Is 'which has nothing to do by name' 1 $(& $bin act -b $view 2>$null | Out-Null; $LASTEXITCODE)
+& $bin close $view | Out-Null
+$list = & $bin run -s opens --open $things
+Until 'a folder opens as a list' { (& $bin capture -b $list --trim) -match 'deep/' }
+& $bin send -b $list x | Out-Null
+Until 'which ends with a key of the user''s own' { -not ((& $bin ls) -match "$list ") }
+$place = ((& $bin api file.begin '{\"name\":\"sent.txt\"}') | ConvertFrom-Json).path
+Is 'a file that is sent has a place' True (Test-Path $place)
 cmd /c "rmdir /s /q `"$things`""
 # A block of another computer, which is a second server here.
 if ($ssh) {

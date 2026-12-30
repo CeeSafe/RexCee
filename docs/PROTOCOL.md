@@ -51,8 +51,9 @@ Those who show a block get `{"event": "clipboard", "block", "text"}` when its pr
 | client.rename | client, name: not a number alone | |
 | folder.recent | | folders: the whole paths of those that blocks stayed in lately, the last first |
 | folder.list | path, `~` for the home folder | path, windows (true there), folders, files: names without control characters |
-| file.begin | name | path of an empty file in `<socket>.files`, windows |
-| file.add | data: base64 of what follows, up to 64 MiB in all | |
+| file.begin | name, size, block | path of an empty file, windows. It is in the block's folder if a shell waits there for a command, else in `<socket>.files`, whose oldest files go when there is no room (`sent-files-limit`). With `size`, one that is not whole goes when the connection does |
+| file.add | data: base64 of what follows, up to `size` | |
+| file.find | names, block | path of the first that is there, seen from the block's folder, or ""; folder (true for one), name |
 | state.get | | the state; its `last` is the session that a window showed last |
 | state.watch | | the state as an event, now and with each change |
 | session.create | name, window (its name), and *start* | session, window, block |
@@ -89,6 +90,9 @@ Those who show a block get `{"event": "clipboard", "block", "text"}` when its pr
 | block.widen | block, way, amount (0.05) | |
 | block.rename, block.close | block; name | |
 | block.write | block, text | |
+| block.acts | block, acts: words, token, place | a program tells what it does by name. It is told to with a paste `TOKEN ACT TEXT`, the text in base64. No acts: it does nothing by name any more |
+| block.act | block, act, text | has the program do it; without `act`: acts, place |
+| block.carried | block | host, work: the computer that its program is on, and the `work` of its block there |
 | block.capture | block, format | text, with the rows that scrolled away, a line for each that a program wrote; with the format `ansi` with its colours, but for a program that fills the screen |
 | block.status | block | columns, rows, kept (rows, with the past), seconds, fills (whether its program fills the screen), shown (by how many clients) |
 | block.wait | block; text, or state, quiet (milliseconds); for (milliseconds) | its exit status, once it ended; with text or quiet nothing, once it shows the text or wrote nothing for so long; `late` when `for` was over first |
@@ -100,7 +104,7 @@ programs then run on for as long as `undo-time` says, usually 15 seconds, in whi
 and `block.close` the window's other blocks. Those who show a block that was cleared get `{"event": "clear", "block"}`. In the state a block has `unread`, when it wrote
 something that no user had before them, and `alert`, when it rang the bell or told something then.
 
-*start*: `host` (a computer of the server's configuration, or its address: the program runs there, as `block.run` of the server there with a token
+*start*: `open` (a file or folder, in place of `command`: what opens it, the configuration of the computer that has it says), `host` (a computer of the server's configuration, or its address: the program runs there, as `block.run` of the server there with a token
 as its `work`, and the block here runs `rexcee carry HOST TOKEN`; `folder` is one there), `command` (a list of texts; else the login shell), `folder`, `label`, `keep` (whether the block stays when the program
 ended), `env` (a list of `NAME=value`), `shell` (that starts it; `none` for the program alone).
 

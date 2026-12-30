@@ -3,6 +3,7 @@
 
 import args;
 import json;
+import rex_config;
 import rex_files;
 import rex_model;
 import rex_server;
@@ -24,11 +25,20 @@ struct Stage {
     size: [usize; 2];
     /// The block beside the list that shows files.
     beside: u64?;
+    /// What a paste begins with that has this do something by name.
+    token: String;
 
     fn open() -> Result<Stage, String> {
         let screen = OwnScreen.open() ?? { return Err(text("this fills a terminal, and there is none")); };
         return Ok(
-            Stage { screen: screen, keys: Keys.create(), painting: Painting.create(), size: [0, 0], beside: null },
+            Stage {
+                screen: screen,
+                keys: Keys.create(),
+                painting: Painting.create(),
+                size: [0, 0],
+                beside: null,
+                token: newToken(),
+            },
         );
     }
 
@@ -71,14 +81,55 @@ fn commandName() -> String {
     return own;
 }
 
+/// 128 bits that nobody guesses; "" when there are none to be had, and then nothing is done by name.
+fn newToken() -> String {
+    var bytes = [0u8; 16];
+    var out = String.create();
+    if (Random.fill(mut bytes[..]).isErr()) { return out; }
+    for (b in bytes) { out.append(String.format($"{b:02x}").view()); }
+    return out;
+}
+
+/// What a paste has this do, and with which text; null for one that is no such thing.
+fn actIn(paste: StringView, token: StringView) -> (String, String)? {
+    if (token.length == 0 || !paste.startsWith(token) || !paste[token.length..].startsWith(" ")) { return null; }
+    let halves = paste[token.length + 1..].splitOnce(" ") ?? { return null; };
+    let bytes = fromBase64(halves.right.trim()) ?? { return null; };
+    let said = cleaned(bytes[..]);
+    return Some((String.from(halves.left), said));
+}
+
+/// Tells the server what this does by name, and where it is; nothing at its end.
+fn tellActs(server: borrow mut Caller, block: u64, token: StringView, views: bool, path: StringView, ends: bool) {
+    if (token.length == 0) { return; }
+    var acts = JsonValue.array();
+    if (!ends) {
+        for (one in actsOf(views)) { acts.push(JsonValue.string(one.name)); }
+        if (views) { acts.push(JsonValue.string("show")); }
+    }
+    var params = blockParams(block);
+    params.insert("acts", acts);
+    params.insert("token", JsonValue.string(token));
+    params.insert("place", JsonValue.string(path));
+    let _ = server.call("block.acts", params);
+}
+
+/// Nothing can be done by name any more.
+fn tellEnd(token: StringView) {
+    let block = ownBlock() ?? { return; };
+    let Ok(var server) = Caller.open(false) else { return; };
+    tellActs(mut server, block, token, false, "", true);
+}
+
 /// Tells the terminal the title, and the server how this comes back after a restart.
-fn tellPlace(what: StringView, path: StringView) {
-    let name = cleaned(nameIn(path).bytes());
+fn tellPlace(what: StringView, path: StringView, token: StringView) {
+    let name = cleaned(rex_files.nameIn(path).bytes());
     Console.write(String.format($"\u{1B}]2;{name}\u{1B}\\").view());
     let block = ownBlock() ?? { return; };
+    let Ok(var server) = Caller.open(false) else { return; };
+    tellActs(mut server, block, token, what == "view", path, false);
     // On Windows the server does not learn when a program ends.
     if (onWindows()) { return; }
-    let Ok(var server) = Caller.open(false) else { return; };
     var words = JsonValue.array();
     let own = commandName();
     for (word in [own.view(), what, path]) { words.push(JsonValue.string(word)); }
@@ -130,6 +181,18 @@ fn showBeside(stage: borrow mut Stage, path: StringView) -> bool {
     return stage.beside.isSome();
 }
 
+/// Has a line of the configuration open a file, in a block beside. False when there is none for it, or that cannot be.
+fn openByLine(config: borrow Config, path: StringView) -> bool {
+    let words = config.openerFor(path, false);
+    if (words.length == 0 || words[0].view() == "view") { return false; }
+    let block = ownBlock() ?? { return false; };
+    let Ok(var server) = Caller.open(false) else { return false; };
+    var params = blockParams(block);
+    params.insert("way", JsonValue.string("right"));
+    params.insert("open", JsonValue.string(path));
+    return server.call("block.split", params).isOk();
+}
+
 fn hereFolder() -> Result<String, String> => match (Directory.current()) {
     Ok(folder) => Ok(folder),
     Err(_) => Err(text("the folder that this runs in is gone")),
@@ -139,7 +202,9 @@ fn browseFiles(m: borrow Matches) -> Result<i32, String> {
     let here = hereFolder()?;
     let folder = fullPath(m.value("folder") ?? ".", here.view());
     var browser = Browser.open(folder.view()) ?? { return Err(String.format($"{folder} cannot be read")); };
-    if (m.flag("all")) { browser.press(Press.Letter('.')); }
+    let config = Config.load();
+    browser.useKeys(copiedKeys(config.filesKeys[..]));
+    if (m.flag("all")) { let _ = browser.act("dots", ""); }
     let inside = m.flag("here");
     var stage = Stage.open()?;
     var draws = true;
@@ -147,16 +212,26 @@ fn browseFiles(m: borrow Matches) -> Result<i32, String> {
         let wishes = browser.takeWishes();
         for (wish in wishes) {
             match (wish) {
-                Wish.Quit => { return Ok(0); }
-                Wish.Went(to) => { tellPlace("files", to.view()); }
+                Wish.Quit => {
+                    tellEnd(stage.token.view());
+                    return Ok(0);
+                }
+                Wish.Went(to) => { tellPlace("files", to.view(), stage.token.view()); }
                 Wish.Copy(what) => { copyOut(what.view()); }
                 Wish.Outside(path) => { browser.say(openWithSystem(path.view())); }
                 Wish.Show(path) => {
+                    let words = config.openerFor(path.view(), false);
+                    if (words.length > 0 && words[0].view() == "system") {
+                        browser.say(openWithSystem(path.view()));
+                        continue;
+                    }
+                    if (!inside && openByLine(config, path.view())) { continue; }
                     if (!inside && showBeside(mut stage, path.view())) { continue; }
                     match (Viewer.open(path.view())) {
                         Some(var viewer) => {
+                            viewer.useKeys(copiedKeys(config.viewKeys[..]));
                             if (!runViewer(mut stage, mut viewer)) { return Ok(0); }
-                            tellPlace("files", browser.place());
+                            tellPlace("files", browser.place(), stage.token.view());
                         }
                         null => { browser.say("it cannot be read"); }
                     }
@@ -171,7 +246,16 @@ fn browseFiles(m: borrow Matches) -> Result<i32, String> {
         if (draws) { stage.paint(browser.draw()); }
         let done = stage.wait() ?? { return Ok(0); };
         draws = done.length > 0 || browser.tick();
-        for (one in done) { browser.press(one); }
+        for (one in done) {
+            if (one is Press.Pasted(paste)) {
+                if (actIn(paste.view(), stage.token.view()) is Some(told)) {
+                    let (name, given) = told;
+                    let _ = browser.act(name.view(), given.view());
+                    continue;
+                }
+            }
+            browser.press(one);
+        }
     }
 }
 
@@ -184,7 +268,7 @@ fn runViewer(stage: borrow mut Stage, viewer: borrow mut Viewer) -> bool {
         for (wish in wishes) {
             match (wish) {
                 Wish.Quit => { return true; }
-                Wish.Went(to) => { tellPlace("view", to.view()); }
+                Wish.Went(to) => { tellPlace("view", to.view(), stage.token.view()); }
                 Wish.Copy(what) => { copyOut(what.view()); }
                 Wish.Outside(path) => { viewer.say(openWithSystem(path.view())); }
                 Wish.Show(_) => {}
@@ -198,15 +282,69 @@ fn runViewer(stage: borrow mut Stage, viewer: borrow mut Viewer) -> bool {
         if (draws) { stage.paint(viewer.draw()); }
         let done = stage.wait() ?? { return false; };
         draws = done.length > 0 || viewer.tick();
-        for (one in done) { viewer.press(one); }
+        for (one in done) {
+            if (one is Press.Pasted(paste)) {
+                if (actIn(paste.view(), stage.token.view()) is Some(told)) {
+                    let (name, given) = told;
+                    let _ = viewer.act(name.view(), given.view());
+                    continue;
+                }
+            }
+            viewer.press(one);
+        }
     }
+}
+
+fn copiedKeys(all: Slice<ActKey>) -> Vector<ActKey> {
+    var out = Vector<ActKey>.create();
+    for (one in all) { out.push(ActKey { key: one.key.clone(), act: one.act.clone() }); }
+    return out;
+}
+
+/// `rexcee act`: has the program of a block do something by name.
+fn actIt(m: borrow Matches, server: borrow mut Caller) -> Result<i32, String> {
+    if (m.flag("list")) {
+        for (views in [false, true]) {
+            Console.writeLine(if (views) "rexcee view:" else "rexcee files:");
+            let config = Config.load();
+            let own = if (views) copiedKeys(config.viewKeys[..]) else copiedKeys(config.filesKeys[..]);
+            for (one in actsOf(views)) {
+                let keys = keysOfAct(views, own[..], one.name);
+                Console.writeLine(
+                    String.format(
+                        "  {} {} {}",
+                        fitted(one.name, 14, false),
+                        fitted(keys.view(), 18, false),
+                        one.says,
+                    ).view(),
+                );
+            }
+        }
+        return Ok(0);
+    }
+    let state = server.state()?;
+    var params = blockParams(blockFor(state, m.value("block"))?);
+    params.insert("act", JsonValue.string(m.value("act") ?? ""));
+    params.insert("text", JsonValue.string(m.value("text") ?? ""));
+    let told = server.call("block.act", params)?;
+    if (m.flag("json")) {
+        printJson(told);
+    } else if (m.value("act").isNull()) {
+        Console.writeLine(shownPlain(textAt(told, "place")).view());
+        for (one in ((told.get("acts") ?? { return Ok(0); }).asArray() ?? { return Ok(0); })) {
+            Console.writeLine(shownPlain(one.asStr() ?? "").view());
+        }
+    }
+    return Ok(0);
 }
 
 fn viewFile(m: borrow Matches) -> Result<i32, String> {
     let path = fullPath(m.value("file") ?? "", hereFolder()?.view());
     var viewer = Viewer.open(path.view()) ?? { return Err(String.format($"{path} cannot be read")); };
+    viewer.useKeys(copiedKeys(Config.load().viewKeys[..]));
     var stage = Stage.open()?;
     let _ = stage.isResized();
     let _ = runViewer(mut stage, mut viewer);
+    tellEnd(stage.token.view());
     return Ok(0);
 }

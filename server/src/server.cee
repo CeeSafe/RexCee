@@ -58,6 +58,10 @@ struct Runner {
     comebacks: Comebacks;
     /// The program that it stands for, when that is on another computer.
     away: Away?;
+    /// It is a shell that nobody gave a command.
+    isShell: bool;
+    /// What its program does by name.
+    acting: Acting?;
     /// It wrote something.
     hasSpoken: bool;
     /// Since when it is in its folder, and whether that was noted.
@@ -93,7 +97,10 @@ struct Client {
     agent: String;
     /// The file that it sends, once it began one, and how much of that came.
     file: String;
-    sent: usize;
+    sent: u64;
+    /// How long it is to be, if that was told, and the most that is taken.
+    sends: u64?;
+    takes: u64;
     /// It is told what happens.
     hears: bool;
 }
@@ -346,7 +353,7 @@ impl Server {
             this.clients.push(Client {
                 id: id, link: Link.over(fd), onlyWatches: false,
                 name: String.create(), watches: false, shows: Vector<u64>.create(), place: 0, stuck: 0,
-                session: 0, commands: Vector<String>.create(), asks: false, used: 0, agent: String.create(), file: String.create(), sent: 0, hears: false,
+                session: 0, commands: Vector<String>.create(), asks: false, used: 0, agent: String.create(), file: String.create(), sent: 0, sends: null, takes: 0, hears: false,
             });
         }
     }
@@ -370,6 +377,10 @@ impl Server {
                 let gone = this.clients.remove(i);
                 if (gone.commands.length > 0) { this.happened.push(happeningOf("client-closed", gone)); }
                 if (gone.agent.length > 0) { this.leadToAgent(); }
+                // The half of a file is of no use to anybody.
+                if (gone.sends is Some(whole)) {
+                    if (gone.file.length > 0 && gone.sent < whole) { let _ = File.remove(gone.file.view()); }
+                }
                 var k: usize = 0;
                 while (k < this.waiters.length) {
                     if (this.waiters[k].client == gone.id) { let _ = this.waiters.remove(k); } else { k += 1; }
@@ -447,7 +458,10 @@ impl Server {
                 Told.Progress(rest) => { this.runners[i].records.takeProgress(rest.view()); }
                 Told.Asks => { this.runners[i].unsent.extend(UNDERSTOOD.bytes()); }
                 Told.Comeback(body) => { this.hearComeback(i, body.view()); }
-                Told.Prompt => { this.runners[i].records.stopped(); }
+                Told.Prompt => {
+                    this.runners[i].records.stopped();
+                    this.runners[i].acting = null;
+                }
                 Told.Reset => { this.runners[i].records.reset(); }
                 Told.Copies(copied) => { this.tellClipboard(block, Some(copied.view())); }
                 Told.WantsClipboard => { this.tellClipboard(block, null); }
@@ -813,9 +827,30 @@ impl Server {
             }
         }
         let host = textAt(params, "host");
+        let opened = textAt(params, "open");
+        if (opened.length > 0 && command.length > 0) { return Err(String.from("open a file, or run a program")); }
         if (host.length > 0) { return this.startAway(params, host, command[..], from); }
         // The folder that is asked for, or that of the block it comes from.
         var folder = String.from(textAt(params, "folder"));
+        var asked = String.from(textAt(params, "shell"));
+        if (opened.length > 0) {
+            let path = wholePath(opened);
+            let kind = (File.kind(path.view()).ok() ?? null) ?? { return Err(String.format($"{path} is not there")); };
+            let isFolder = kind == PathKind.Directory;
+            command = this.rules.openerFor(path.view(), isFolder);
+            if (command.length < 2) {
+                // The system's own program is for who sits there.
+                let own = ownCommand() ?? { return Err(String.from("there is no `rexcee` beside this server")); };
+                let given = if (command.length == 1) command[0].clone() else String.create();
+                let lists = if (isFolder) given.view() != "view" else given.view() == "files";
+                command.clear();
+                command.push(own);
+                command.push(String.from(if (lists) "files" else "view"));
+                command.push(path.clone());
+                asked = String.from("none");
+            }
+            if (folder.length == 0) { folder = if (isFolder) path.clone() else folderAbove(path.view()); }
+        }
         if (folder.length == 0) {
             if (this.state.blockAt(from) is Some(at)) { folder = this.state.blocks[at].folder.clone(); }
         }
@@ -833,16 +868,15 @@ impl Server {
         let block = this.state.newBlock(textAt(params, "label"), folder.view());
         var shell = userShell(this.shell.view());
         var arguments = shellArguments(shell.view(), command[..]);
-        let asked = textAt(params, "shell");
         if (asked.length > 0) {
-            if (asked == "none" && command.length == 0) {
+            if (asked.view() == "none" && command.length == 0) {
                 return this.notStarted(block, "without a shell a program is needed");
             }
-            let wanted = if (asked == "none") command[0].view() else asked;
+            let wanted = if (asked.view() == "none") command[0].view() else asked.view();
             shell = programAt(wanted, folder.view()) ?? {
                 return this.notStarted(block, String.format($"no such program: {wanted}").view());
             };
-            if (asked == "none") {
+            if (asked.view() == "none") {
                 arguments.clear();
                 for (i in 0..command.length) { arguments.push(command[i].clone()); }
             } else {
@@ -861,7 +895,7 @@ impl Server {
         if (!this.begin(
             block, shell.view(), arguments[..], environment[..], folder.view(), columns, rows, flagAt(params, "keep"),
         )) { return this.notStarted(block, "it cannot be started"); }
-        if (asked.length > 0 && asked != "none") { this.runners[this.runners.length - 1].shell = shell.clone(); }
+        if (asked.length > 0 && asked.view() != "none") { this.runners[this.runners.length - 1].shell = shell.clone(); }
         // Until it is seen who has the terminal, which the system does not tell of another user's program.
         if (this.state.blockAt(block) is Some(at)) {
             let program = if (command.length > 0) command[0].view() else shell.view();
@@ -927,6 +961,8 @@ impl Server {
             resume: Resume.none(),
             comebacks: Comebacks.with(token),
             away: null,
+            isShell: arguments.length == 1 && (arguments[0].view().startsWith("-") || isShellHere(program)),
+            acting: null,
             hasSpoken: false,
             folderAt: Timer.now(),
             folderNoted: false,

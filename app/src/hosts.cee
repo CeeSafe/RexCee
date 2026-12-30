@@ -49,6 +49,8 @@ impl App {
         this.tiles.clear();
         this.upload = null;
         this.waiting.clear();
+        this.sought = null;
+        this.carried.clear();
         this.deeds.clear();
         this.deedsFor = 0;
         this.showOther("");

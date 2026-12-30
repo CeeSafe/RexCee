@@ -27,22 +27,31 @@ struct Paths {
     files: Vector<String>;
 }
 
-/// A file on its way to another computer.
+/// A file on its way to a server.
 struct Upload {
     block: u64;
     name: String;
+    /// What is sent: a file, or these bytes.
+    file: File?;
     bytes: Vector<u8>;
-    sent: usize;
-    /// Where it is there, once that is known; and the last request.
+    size: u64;
+    sent: u64;
+    /// Where it is there, once that is known.
     path: String;
     windows: bool;
+    /// The computer that gets it, "" for the one that shows; and the requests: to begin it, and for its parts.
+    host: String;
     asked: u64;
+    parts: Vector<u64>;
+    /// All of it is sent.
+    isWhole: bool;
 }
 
-/// A file that is to be sent after others, by its path here.
+/// Something that is to be sent after others: a file by its path here, or bytes with a name.
 struct Waiting {
     block: u64;
     path: String;
+    bytes: Vector<u8>?;
 }
 
 /// Files that were dropped on a block.
@@ -82,8 +91,6 @@ fn pathWord(path: StringView, windows: bool) -> String? {
     }
     return Some(if (plain) String.from(path) else if (windows) String.format($"\"{path}\"") else quoted(path));
 }
-
-const NOT_SENT: StringView<static> = "Files are not sent to a block of another computer: `rexcee cp` does it";
 
 impl App {
     fn openPaths(borrow mut this, asking: Asking) {
@@ -225,58 +232,114 @@ impl App {
             }
             return true;
         }
+        return false;
+    }
+
+    /// An answer about the file that is sent, from the computer that gets it. False when it is about something else.
+    fn takeUpload(borrow mut this, host: StringView, message: borrow JsonValue) -> bool {
+        let id = numberAt(message, "id") ?? { return false; };
+        let why = textAt(message, "error");
         let up = borrow mut this.upload ?? { return false; };
-        if (why.length > 0 && id != 0 && id >= up.asked) {
-            this.upload = null;
-            this.say(why);
-            this.sendNext();
-            return true;
-        }
-        if (id != up.asked) { return false; }
-        if (up.path.length == 0) {
-            let made = message.get("result") ?? { return true; };
-            up.path = String.from(textAt(made, "path"));
-            up.windows = flagAt(made, "windows");
-            // The number of the last part comes with that.
-            up.asked = 0xFFFFFFFF;
-            return true;
+        if (id == 0 || up.host.view() != host) { return false; }
+        if (id == up.asked) {
+            up.asked = 0;
+            if (why.length == 0) {
+                let made = message.get("result") ?? { return true; };
+                up.path = String.from(textAt(made, "path"));
+                up.windows = flagAt(made, "windows");
+                return true;
+            }
+        } else {
+            var place: usize? = null;
+            for (i in 0..up.parts.length) { if (up.parts[i] == id) { place = Some(i); } }
+            let _ = up.parts.remove(place ?? { return false; });
+            if (why.length == 0 && (!up.isWhole || up.parts.length > 0)) { return true; }
         }
         let gone = this.upload.take() ?? { return true; };
-        this.writePath(gone.block, gone.path.view(), gone.windows);
+        if (why.length > 0) {
+            this.say(why);
+        } else {
+            this.writePath(gone.block, gone.path.view(), gone.windows);
+        }
         this.sendNext();
         return true;
     }
 
-    /// One that cannot be read is told of and passed over.
+    /// The computer that gets a file is not connected any more.
+    fn dropUploadTo(borrow mut this, host: StringView) {
+        let up = borrow this.upload ?? { return; };
+        if (up.host.view() != host) { return; }
+        this.upload = null;
+        this.say("The connection broke before the file was there");
+    }
+
+    /// Begins with the next one, if there is a way to where it goes. One that cannot be read is told of and passed over.
     fn sendNext(borrow mut this) {
         while (this.upload.isNull() && this.waiting.length > 0) {
+            let block = this.waiting[0].block;
+            var host = String.create();
+            var there: u64 = 0;
+            match (this.wayTo(block)) {
+                Reach.Wait => { return; }
+                Reach.No(why) => {
+                    this.say(why.view());
+                    var i: usize = 0;
+                    while (i < this.waiting.length) {
+                        if (this.waiting[i].block == block) { let _ = this.waiting.remove(i); } else { i += 1; }
+                    }
+                    continue;
+                }
+                Reach.Here(id) => { there = id; }
+                Reach.There(p, id) => {
+                    host = this.parked[p].host.clone();
+                    there = id;
+                }
+            }
             let next = this.waiting.remove(0);
-            this.giveFile(next.block, next.path.view());
+            this.send(next, host, there);
         }
+    }
+
+    /// The connection that a file goes over.
+    fn lineTo(borrow mut this, host: StringView) -> borrow mut(this) Line? {
+        if (host.length == 0) { return Some(borrow mut this.line); }
+        let p = this.parkedAt(host) ?? { return null; };
+        return Some(borrow mut this.parked[p].line);
     }
 
     /// Sends on what fits.
     fn sendFile(borrow mut this, ui: borrow mut Ui) {
-        var line = String.create();
-        if (borrow mut this.upload is Some(up)) {
-            if (up.path.length == 0 || up.sent > up.bytes.length) { return; }
-            while (this.line.unsent() < MOST_UNSENT) {
-                let end = (up.sent + PART).min(up.bytes.length);
-                var params = JsonValue.object();
-                params.insert("data", JsonValue.string(toBase64(up.bytes[up.sent..end]).view()));
-                let asked = this.line.ask("file.add", params);
-                up.sent = end;
-                if (end == up.bytes.length) {
-                    up.asked = asked;
-                    up.sent += 1;
-                    return;
-                }
+        if (this.upload.isNull()) {
+            if (this.waiting.length == 0) { return; }
+            this.sendNext();
+            if (this.waiting.length > 0 && this.upload.isNull()) {
+                this.say("Connecting to where the file goes …");
+                ui.requestFrameAfter(WAY_LOOK);
+                return;
             }
-            let percent = up.sent * 100 / up.bytes.length.max(1);
-            line = String.format($"Sending {up.name}: {percent}%");
-            ui.requestFrameAfter(0.02);
         }
-        if (line.length > 0) { this.say(line.view()); }
+        var up = this.upload.take() ?? { return; };
+        if (up.path.length > 0) {
+            let line = this.lineTo(up.host.view()) ?? { return; };
+            let _ = line.flush();
+            while (line.unsent() < MOST_UNSENT && !up.isWhole) {
+                let part = nextPart(mut up) ?? {
+                    // What came of it there goes when the connection does: another begins, and that is the end of this one.
+                    this.say(String.format("{} cannot be read any more", up.name).view());
+                    return;
+                };
+                var params = JsonValue.object();
+                params.insert("data", JsonValue.string(toBase64(part[..]).view()));
+                up.parts.push(line.ask("file.add", params));
+                up.isWhole = up.sent >= up.size;
+            }
+        }
+        if (!up.isWhole || up.size > PART as u64) {
+            let percent = up.sent * 100 / up.size.max(1);
+            this.say(String.format($"Sending {up.name}: {percent}%").view());
+        }
+        ui.requestFrameAfter(0.02);
+        this.upload = Some(up);
     }
 
     /// Types a path into a block, and does not press Return.
@@ -327,10 +390,6 @@ impl App {
             this.say("You may only watch here");
             return;
         }
-        if (this.isAway(block)) {
-            this.say(NOT_SENT);
-            return;
-        }
         if (paths.length > MOST_DROPPED) {
             this.say("Those are too many files at once");
             return;
@@ -352,48 +411,49 @@ impl App {
             this.say("The clipboard has no text and no picture");
             return;
         };
-        if (bytes.length > MOST_SENT) {
-            this.say("That picture has more than 64 MB");
-            return;
-        }
-        if (this.upload.isSome()) {
-            this.say("Another file is on its way");
-            return;
-        }
-        this.send(block, "picture.png", bytes);
+        this.waiting.push(Waiting { block: block, path: String.from("picture.png"), bytes: Some(bytes) });
+        this.sendNext();
     }
 
     fn giveFile(borrow mut this, block: u64, path: StringView) {
-        if (this.isAway(block)) {
-            this.say(NOT_SENT);
-            return;
-        }
-        if (this.host.length == 0) {
+        if (this.host.length == 0 && !this.isAway(block)) {
             this.writePath(block, path, onWindows());
             return;
         }
-        if (this.upload.isSome()) {
-            this.waiting.push(Waiting { block: block, path: String.from(path) });
-            return;
-        }
-        if ((File.kind(path).ok() ?? null) == Some(PathKind.Directory)) {
-            this.say("A folder is sent with `rexcee cp`");
-            return;
-        }
-        let bytes = fileBytes(path, MOST_SENT) ?? {
-            this.say("That file cannot be read, or has more than 64 MB: use `rexcee cp`");
-            return;
-        };
-        this.send(block, path[lastPart(path)..], bytes);
+        this.waiting.push(Waiting { block: block, path: String.from(path), bytes: null });
+        this.sendNext();
     }
 
-    fn send(borrow mut this, block: u64, called: StringView, bytes: Vector<u8>) {
-        let name = String.from(called);
-        var params = JsonValue.object();
+    /// Begins to send one to a block's server, which has another number for the block when it is another computer's.
+    fn send(borrow mut this, what: Waiting, host: String, there: u64) {
+        let path = what.path.view();
+        var file: File? = null;
+        var size: u64 = 0;
+        var bytes = Vector<u8>.create();
+        if (what.bytes is Some(given)) {
+            size = given.length as u64;
+            bytes = given;
+        } else {
+            if ((File.kind(path).ok() ?? null) == Some(PathKind.Directory)) {
+                this.say("A folder is sent with `rexcee cp`");
+                return;
+            }
+            let opened = File.openRegular(path).ok() ?? {
+                this.say(String.format("{} cannot be read", path[lastPart(path)..]).view());
+                return;
+            };
+            size = opened.length().ok() ?? 0;
+            file = Some(opened);
+        }
+        let name = String.from(path[lastPart(path)..]);
+        var params = blockParams(there);
         params.insert("name", JsonValue.string(name.view()));
-        let asked = this.line.ask("file.begin", params);
+        params.insert("size", JsonValue.fromU64(size));
+        let line = this.lineTo(host.view()) ?? { return; };
+        let asked = line.ask("file.begin", params);
         this.upload = Some(Upload {
-            block: block, name: name, bytes: bytes, sent: 0, path: String.create(), windows: false, asked: asked,
+            block: what.block, name: name, file: file, bytes: bytes, size: size, sent: 0, path: String.create(), windows: false,
+            host: host, asked: asked, parts: Vector<u64>.create(), isWhole: false,
         });
     }
 
@@ -490,15 +550,22 @@ fn hasControls(text: StringView) -> bool {
     return false;
 }
 
-/// A file's bytes; null when it cannot be read, or has more than so many.
-fn fileBytes(path: StringView, most: usize) -> Vector<u8>? {
-    var file = File.openRegular(path).ok() ?? { return null; };
+/// The next bytes to send; null when the file became shorter meanwhile, or cannot be read.
+fn nextPart(up: borrow mut Upload) -> Vector<u8>? {
+    let wanted = truncate<usize>((up.size - up.sent).min(PART as u64));
     var out = Vector<u8>.create();
-    var room = [0u8; 65536];
-    loop {
-        let n = file.read(mut room[..]).ok() ?? { return null; };
-        if (n == 0) { return Some(out); }
-        out.extend(room[..n]);
-        if (out.length > most) { return null; }
+    if (borrow mut up.file is Some(file)) {
+        out.resize(wanted, 0);
+        var had: usize = 0;
+        while (had < wanted) {
+            let n = file.read(mut out[had..]).ok() ?? { return null; };
+            if (n == 0) { return null; }
+            had += n;
+        }
+    } else {
+        let from = truncate<usize>(up.sent);
+        out.extend(up.bytes[from..from + wanted]);
     }
+    up.sent += wanted as u64;
+    return Some(out);
 }

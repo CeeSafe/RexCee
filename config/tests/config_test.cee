@@ -1,3 +1,5 @@
+import rex_wire;
+
 fn commandOn(config: borrow Config, keys: StringView, mac: bool) -> String {
     let all = config.bindings(mac);
     for (i in 0..all.length) { if (all[i].keys.view() == keys) { return all[i].command.clone(); } }
@@ -318,4 +320,33 @@ fn wrongRulesForbid() -> Result<void, TestFailure> {
     }
     Check.isTrue(onlyRoots(0, 0o100644) && !onlyRoots(501, 0o100644), "root's")?;
     return Check.isTrue(!onlyRoots(0, 0o100664) && !onlyRoots(0, 0o100646), "and nobody else writes");
+}
+
+@test
+fn filesHaveTheirPrograms() -> Result<void, TestFailure> {
+    let config = Config.read(
+        "open .md .TXT = less -R\nopen Makefile = ed {} -x\nopen folder = files\nopen .png = system\nopen * = view\nopen = x\nfiles-key x = quit\nfiles-key ctrl-d = page-down\nview-key N = none\nview-key ctrl-i = up\nview-key ctrl-c = up\nfiles-key y = fly\n",
+    );
+    Check.isTrue(joinedWords(config.openerFor("/a/read me.md", false)).view() == "less|-R|/a/read me.md", "line 1")?;
+    Check.isTrue(joinedWords(config.openerFor("/a/B.txt", false)).view() == "less|-R|/a/B.txt", "line 2")?;
+    Check.isTrue(joinedWords(config.openerFor("/a/Makefile", false)).view() == "ed|/a/Makefile|-x", "line 3")?;
+    Check.isTrue(joinedWords(config.openerFor("/a.md", true)).view() == "files", "line 4")?;
+    Check.isTrue(joinedWords(config.openerFor("/a/b.png", false)).view() == "system", "line 5")?;
+    Check.isTrue(joinedWords(config.openerFor("/a/c", false)).view() == "view", "line 6")?;
+    Check.isTrue(config.filesKeys.length == 2, "line 7")?;
+    Check.isTrue(config.viewKeys.length == 1, "line 8")?;
+    Check.isTrue(config.problems.length == 4, "line 9")?;
+    Check.isTrue(actOf(false, config.filesKeys[..], "x").view() == "quit", "line 10")?;
+    Check.isTrue(actOf(true, config.viewKeys[..], "N").view() == "", "line 11")?;
+    Check.isTrue(actOf(true, config.viewKeys[..], "ctrl-c").view() == "quit", "line 12")?;
+    return Ok();
+}
+
+fn joinedWords(words: Vector<String>) -> String {
+    var out = String.create();
+    for (word in words) {
+        if (out.length > 0) { out.append("|"); }
+        out.append(word.view());
+    }
+    return out;
 }

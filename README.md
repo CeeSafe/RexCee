@@ -163,7 +163,8 @@ A block of another computer can also stand beside those of this one, in the same
 In the window that is "Split on Another Computer…" and "New Window on Another Computer…". Its header names the computer, and "Browse Files Beside" lists the
 files there. The program runs in the background of the RexCee there. It goes on when the connection breaks, and also when the server here restarts, and
 then the block shows it again. Closing the block ends it; if the computer cannot be reached then, it stays, and `rexcee -H laptop ls` lists it.
-RexCee has to be there too, 1.4.0 or later. Files dropped on such a block are not sent.
+RexCee has to be there too, 1.4.0 or later. Files dropped on such a block are sent there, and a click on a file's name in it
+opens the file beside it, there too.
 
 The system's `ssh` and `scp` do it, with your keys, your `~/.ssh/config` and your known hosts. When ssh asks for something, a password, a code,
 a passphrase, or whether you trust a computer that it does not know, the window asks you in the place of the blocks, and shows what the
@@ -289,12 +290,15 @@ terminal, where their blocks then are. A block goes by its head to a side of ano
 window's tab, or beside the tabs to get a window of its own. Sessions go up and down by their row. A pointer that rests on a tab or a row
 shows a card with what is in that window; `window-cards = off` has none.
 
-Files that you drop on a terminal are written there as paths; on another computer they are sent first, in the same way. Pasting does it with a picture
+Files that you drop on a terminal are written there as paths; on another computer they are sent first, in the same way. For a shell at its prompt they go into
+its folder, with a number before a name that is taken; `sent-files = apart` keeps them out of it. Those for other programs are kept apart, where
+the oldest go once there are more than 2 GB of them (`sent-files-limit`, in megabytes). The computer that gets them decides that. Pasting does it with a picture
 from the clipboard, if there is no text in it (macOS and Windows). Links that programs open, such as a login page, open where the window is: `BROWSER` is set
 for them on macOS and Linux, and a link from another computer asks first. `links-to-window = off` leaves that alone.
 
 Links in a terminal open with a click while Command is held, or Ctrl on Windows and Linux: addresses, those that programs put behind
-words, and files and folders of this computer by their names, also with a line behind them (`main.cee:12`). A link that leads to another
+words, and files and folders by their names, also with a line behind them (`main.cee:12`). Those of this computer open with the system's program, or with
+`clicked-files = beside` in a block; those of another computer in a block there. A link that leads to another
 program, such as `ssh://` or `vscode://`, asks first, and so does a file that opening may run. `app-links` and `trusted-links` change that.
 A link whose words are an address on another computer than the one it leads to asks as well, and shows where it leads.
 
@@ -422,7 +426,7 @@ have allowed it there with `/hooks`.
 
 ### Settings
 
-"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 96 of them, on pages: general, appearance, terminal,
+"Settings" at the window's upper right (⌘, or Ctrl+comma) opens a form with all 99 of them, on pages: general, appearance, terminal,
 windows, quick terminal, notifications, links and clipboard, sessions, computers, keys, colours, and the file. On a Mac the menu "Settings"
 opens each page; everywhere the list of commands does ("Settings: Terminal"). The field at the top finds a setting or a command by its name, and a
 command by what it belongs to or by its keys, such as `ctrl shift d`.
@@ -492,9 +496,27 @@ the same from a shell.
 block beside the list, and the next file in that same block. `/` filters by name, `r` renames, `y` copies the path, `g` goes to a folder, and `?` lists all keys.
 Files that are dropped on the list are copied into the folder once you say so. Nothing is ever replaced or deleted.
 
+Which program opens which kind of file, in the list and with a click, lines of the configuration say. The first that fits counts:
+
+    open .md .txt = less
+    open .png .jpg = system
+    open Makefile = vim {}
+    open folder = files
+
+`view` and `files` are RexCee's own, `system` is the system's program, and any other runs in a block beside, with the path for `{}` or at its end.
+`rexcee split --open FILE` opens one that way too, as `new`, `run` and `float` do.
+
 `rexcee view FILE` shows text, JSON with a line for each value, CSV and TSV as tables, pictures (PNG, JPEG, GIF, BMP), any file's bytes, and what is in a folder, or in a
 zip, tar or tar.gz file. Tab goes through the ways to see it, `/` finds, and a file that changes is read again. Pictures are drawn with coloured cells, so that they
 are coarse. Both are programs of the terminal: they work in any other one too, and on another computer over ssh. After a restart of the server their command stands at the prompt.
+
+Their keys are yours to choose, and scripts and agents can have them do the same by name:
+
+    files-key x = above              # in the configuration; none for a key that is to do nothing
+    view-key d = page-down
+    rexcee act --list                # all that they do, with the keys
+    rexcee act -b b3 go-to ~/code    # in the list of files in b3
+    rexcee act -b b3                 # what b3 can do, and which folder or file it shows
 
 ### Floating blocks
 

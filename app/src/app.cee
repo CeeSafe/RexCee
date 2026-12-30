@@ -130,6 +130,9 @@ struct App {
     upload: Upload?;
     /// Files that wait for the one that is on its way, and the block that files were dropped on with the drop's number.
     waiting: Vector<Waiting>;
+    /// Where the programs of blocks are that are on other computers, and the name that such a one is asked about.
+    carried: Vector<Afar>;
+    sought: Sought?;
     landed: Landed?;
     pastesPicture: bool;
     waker: WindowWaker?;
@@ -303,6 +306,8 @@ impl App {
         upload: null,
         waiting: Vector<Waiting>.create(),
         landed: null,
+        carried: Vector<Afar>.create(),
+        sought: null,
         pastesPicture: false,
         waker: null,
         config: Config.usual(),
@@ -541,7 +546,8 @@ impl App {
             _ => {}
         }
         this.endOwn(message);
-        if (this.takePaths(message) || this.takeRunning(message)) { return; }
+        if (this.takePaths(message) || this.takeWay(message) || this.takeRunning(message)) { return; }
+        if (this.takeName("", message) || this.takeUpload("", message)) { return; }
         let why = textAt(message, "error");
         if (why.length > 0) { this.say(why); }
         if (this.awaited != 0 && numberAt(message, "id") == Some(this.awaited)) {
@@ -565,6 +571,7 @@ impl App {
             this.leaves = true;
         }
         this.state = state;
+        this.dropCarried();
         let first = !this.known;
         this.known = true;
         if (first) { this.again.worked(Timer.now()); }

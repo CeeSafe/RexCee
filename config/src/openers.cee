@@ -1,0 +1,108 @@
+// Which program opens which kind of file: `open .md .txt = less`; and the keys of the list of files and of the viewer:
+// `files-key x = act`, `view-key x = act`.
+
+import rex_wire;
+
+const MOST_OPENERS: usize = 200;
+
+struct Opener {
+    /// Endings with their dot and in small letters, whole names, `folder`, or `*` for every file.
+    kinds: Vector<String>;
+    words: Vector<String>;
+}
+
+/// The last part of a path.
+fn lastName(path: StringView) -> StringView {
+    var from: usize = 0;
+    let bytes = path.bytes();
+    for (i in 0..bytes.length) {
+        if ((bytes[i] == '/' || (bytes[i] == '\\' && onWindows())) && i + 1 < bytes.length) { from = i + 1; }
+    }
+    return path[from..];
+}
+
+impl Opener {
+    fn isFor(borrow this, name: StringView, isFolder: bool) -> bool {
+        for (kind in this.kinds[..]) {
+            let one = kind.view();
+            if (isFolder) {
+                if (one == "folder") { return true; }
+                continue;
+            }
+            if (one == "*" || one.equalsIgnoreAsciiCase(name)) { return true; }
+            if (one.startsWith(".") && name.length > one.length &&
+                name[name.length - one.length..].equalsIgnoreAsciiCase(one)) { return true; }
+        }
+        return false;
+    }
+}
+
+impl Config {
+    /// A line after `open `. What is wrong with it.
+    fn takeOpener(borrow mut this, text: StringView) -> String? {
+        let form = "a line for files is `open .md .txt = less`, with view, files, system or a program";
+        let halves = text.splitOnce(" = ") ?? { return Some(String.from(form)); };
+        let kinds = quotedWords(halves.left) ?? { return Some(String.from(form)); };
+        let words = quotedWords(halves.right) ?? { return Some(String.from(form)); };
+        if (words[0].length == 0) { return Some(String.from(form)); }
+        for (kind in kinds[..]) {
+            if (kind.length == 0 || kind.view().contains("/")) {
+                return Some(String.format($"a kind of file is an ending such as .md, a name, folder or *: {kind}"));
+            }
+        }
+        if (this.openers.length >= MOST_OPENERS) { return Some(String.from("there are too many such lines")); }
+        this.openers.push(Opener { kinds: kinds, words: words });
+        return null;
+    }
+
+    /// What opens a file or a folder, by the first line that it fits: the program and its arguments with the path in them, or
+    /// one of `view`, `files` and `system` alone. Nothing without such a line.
+    public fn openerFor(borrow this, path: StringView, isFolder: bool) -> Vector<String> {
+        var out = Vector<String>.create();
+        for (o in 0..this.openers.length) {
+            if (!this.openers[o].isFor(lastName(path), isFolder)) { continue; }
+            let words = borrow this.openers[o].words;
+            if (words.length == 1 && isOwnOpener(words[0].view())) {
+                out.push(words[0].clone());
+                return out;
+            }
+            var placed = false;
+            for (word in words[..]) {
+                if (word.view() == "{}") {
+                    out.push(String.from(path));
+                    placed = true;
+                } else {
+                    out.push(word.clone());
+                }
+            }
+            if (!placed) { out.push(String.from(path)); }
+            return out;
+        }
+        return out;
+    }
+
+    /// A line after `files-key ` or `view-key `.
+    fn takeActKey(borrow mut this, text: StringView, views: bool) -> String? {
+        let which: StringView = if (views) "view" else "files";
+        let halves = text.splitOnce(" = ") ?? { return Some(String.format($"such a line is `{which}-key x = down`")); };
+        let given = halves.left.trim();
+        let name = halves.right.trim();
+        if (given == "ctrl-c") { return Some(String.from("ctrl-c always ends it")); }
+        let key = actKeyOf(given) ?? {
+            return Some(String.format($"no such key: {given}. It is a character, ctrl-x, or a name such as page-down"));
+        };
+        let known = isAct(views, name);
+        if (!known && name != "none") { return Some(String.format($"`rexcee {which}` does nothing called {name}")); }
+        let all = if (views) borrow mut this.viewKeys else borrow mut this.filesKeys;
+        for (i in 0..all.length) {
+            if (all[i].key.view() != key.view()) { continue; }
+            all[i].act = String.from(name);
+            return Some(String.format($"{key} was given before; this one counts"));
+        }
+        all.push(ActKey { key: key, act: String.from(name) });
+        return null;
+    }
+}
+
+/// Whether it is no program, but what RexCee has itself, or the system's own way.
+public fn isOwnOpener(word: StringView) -> bool => word == "view" || word == "files" || word == "system";

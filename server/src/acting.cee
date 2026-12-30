@@ -1,0 +1,76 @@
+// What programs in blocks do by name, as `rexcee files` and `rexcee view` do. Such a program says what that is, with a token that only it and
+// this server know; what it is to do comes to it as a paste that begins with the token, for a paste gets through every terminal.
+
+import json;
+import rex_config;
+import rex_model;
+import rex_wire;
+
+const MOST_ACTS: usize = 100;
+const MOST_ACT: usize = 64;
+/// More is no path and no name.
+const MOST_ACT_TEXT: usize = 8192;
+
+struct Acting {
+    acts: Vector<String>;
+    token: String;
+    /// Where it is, such as the folder that it lists.
+    place: String;
+}
+
+/// Whether it may stand in a paste.
+fn isActWord(text: StringView, most: usize) -> bool {
+    if (text.length == 0 || text.length > most) { return false; }
+    for (b in text.bytes()) {
+        let known = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || b == '-';
+        if (!known) { return false; }
+    }
+    return true;
+}
+
+impl Server {
+    fn takeActing(borrow mut this, i: usize, words: Slice<JsonValue>, token: StringView, place: StringView) -> Answer {
+        if (words.length == 0) {
+            this.runners[i].acting = null;
+            return done();
+        }
+        if (words.length > MOST_ACTS || token.length < 16 || !isActWord(token, 128) || place.length > MOST_ACT_TEXT) {
+            return refused("too many acts, or no token of 16 to 128 small letters and digits");
+        }
+        var acts = Vector<String>.create();
+        for (k in 0..words.length) {
+            let word = words[k].asStr() ?? { return refused("acts is a list of texts"); };
+            if (!isActWord(word, MOST_ACT)) { return refused("an act has small letters, digits and -"); }
+            acts.push(String.from(word));
+        }
+        this.runners[i].acting = Some(Acting { acts: acts, token: String.from(token), place: String.from(place) });
+        return done();
+    }
+
+    /// Has the program do it, or tells what it can.
+    fn act(borrow mut this, i: usize, name: StringView, text: StringView) -> Answer {
+        // One that was killed did not say that it ends.
+        let isGone = !onWindows() && this.runners[i].pty.frontName().view() != "rexcee";
+        if (isGone) { this.runners[i].acting = null; }
+        var typed = String.create();
+        if (borrow this.runners[i].acting is Some(one)) {
+            if (name.length == 0) {
+                var acts = JsonValue.array();
+                for (act in one.acts[..]) { acts.push(JsonValue.string(act.view())); }
+                var out = JsonValue.object();
+                out.insert("acts", acts);
+                out.insert("place", JsonValue.string(one.place.view()));
+                return Answer.Now(out);
+            }
+            var known = false;
+            for (act in one.acts[..]) { if (act.view() == name) { known = true; } }
+            if (!known) { return refused("the program in the block does nothing of that name"); }
+            if (text.length > MOST_ACT_TEXT) { return refused("the text is too long"); }
+            let coded = toBase64(text.bytes());
+            typed = String.format("\u{1B}[200~{} {} {}\u{1B}[201~", one.token, name, coded);
+        }
+        if (typed.length == 0) { return refused("the program in the block does nothing by name"); }
+        let block = this.runners[i].block;
+        return if (this.typeInto(block, typed.view().bytes())) done() else refused("its program has ended");
+    }
+}
