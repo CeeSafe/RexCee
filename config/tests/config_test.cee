@@ -287,3 +287,35 @@ fn fontsForCodeAreToldByTheirFiles() -> Result<void, TestFailure> {
     Check.isTrue(codeFontName("JetBrainsMono-Bold").isNull() && codeFontName("Arial Unicode").isNull(), "no other")?;
     return Check.isTrue(isSameFont("JetBrains Mono", "JetBrainsMono"), "with or without spaces");
 }
+
+@test
+fn administratorsFixSettings() -> Result<void, TestFailure> {
+    var c = Config.read("clipboard-write = on\nfont-size = 15\nhost mac = me@mac.local");
+    c.fix("# ours\nmanaged-by = Example Corp\nclipboard-write = off\r\nremote = on\nlater-thing = 3\n");
+    Check.isTrue(!c.clipboardWrite && c.fontSize == 15.0, "theirs counts, and the rest is the user's")?;
+    Check.isTrue(c.isFixed("clipboard-write") && !c.isFixed("font-size"), "it is known which")?;
+    Check.isTrue(c.rules == Rules.Hold && c.rulesWrong.length == 1, "a name of a later version is told")?;
+    Check.isTrue(c.allowsRemote && c.allowsPairing && c.hosts.length == 1, "and forbids nothing")?;
+    return Check.equalText("Example Corp", c.fixer().view());
+}
+
+@test
+fn otherComputersAreTurnedOff() -> Result<void, TestFailure> {
+    var c = Config.read("host mac = me@mac.local");
+    c.fix("pairing = off");
+    Check.isTrue(c.allowsRemote && !c.allowsPairing && c.hosts.length == 1, "pairing alone")?;
+    c.fix("remote = off\npairing = on");
+    return Check.isTrue(!c.allowsRemote && !c.allowsPairing && c.hosts.length == 0, "and all, whatever follows");
+}
+
+@test
+fn wrongRulesForbid() -> Result<void, TestFailure> {
+    for (text in ["remote = maybe", "clipboard-write = perhaps", "hello"]) {
+        var c = Config.read("host mac = me@mac.local");
+        c.fix(text);
+        Check.isTrue(c.rules == Rules.Broken && !c.allowsRemote && !c.allowsPairing, text)?;
+        Check.isTrue(c.hosts.length == 0 && c.rulesWrong.length == 1, "and it is told")?;
+    }
+    Check.isTrue(onlyRoots(0, 0o100644) && !onlyRoots(501, 0o100644), "root's")?;
+    return Check.isTrue(!onlyRoots(0, 0o100664) && !onlyRoots(0, 0o100646), "and nobody else writes");
+}

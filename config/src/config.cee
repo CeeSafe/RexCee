@@ -98,6 +98,14 @@ public struct Config {
     public sshAgent: String;
     /// Also versions that are to be tried before all get them.
     public takesPreviews: bool;
+    /// The administrator's rules: what they fix, and what is wrong with them.
+    public rules: Rules;
+    public managedBy: String;
+    public fixed: Vector<String>;
+    public rulesWrong: Vector<String>;
+    /// Whether other computers may be reached and reach this one, and whether devices may be paired.
+    public allowsRemote: bool;
+    public allowsPairing: bool;
     /// TERM in new blocks.
     public terminalType: String;
     public followsMouse: bool;
@@ -297,6 +305,12 @@ impl Config {
         shell: String.create(),
         quickKey: String.create(),
         hosts: Vector<Host>.create(),
+        rules: Rules.None,
+        managedBy: String.create(),
+        fixed: Vector<String>.create(),
+        rulesWrong: Vector<String>.create(),
+        allowsRemote: true,
+        allowsPairing: true,
         connectsHosts: false,
         linksToWindow: true,
         looksForUpdates: false,
@@ -333,8 +347,15 @@ impl Config {
         return config;
     }
 
-    /// The user's configuration: the usual one when there is no file.
+    /// The user's configuration, with what an administrator has fixed.
     public fn load() -> Config {
+        var config = Config.loadOwn();
+        config.takeRulesHere();
+        return config;
+    }
+
+    /// The user's own: the usual one when there is no file.
+    fn loadOwn() -> Config {
         let path = configPath() ?? { return Config.usual(); };
         if (!isThere(path.view())) { return Config.usual(); }
         let text = textOf(path.view()) ?? {
@@ -706,6 +727,7 @@ public fn keepHost(name: StringView, address: StringView) -> String? {
         return Some(String.from("that is no name or no address"));
     }
     var trial = Config.load();
+    if (trial.remoteRefusal() is Some(why)) { return Some(why); }
     if (trial.takeHost(String.format($"{name} = {address}").view()) is Some(wrong)) { return Some(wrong); }
     let path = configPath() ?? { return Some(String.from("there is no folder for it")); };
     let text = if (!isThere(path.view())) sample() else textOf(path.view()) ?? {

@@ -3,6 +3,7 @@
 // lock the user out, so what is odd is refused rather than guessed.
 
 import encoding;
+import rex_config;
 import rex_wire;
 
 const KEY_KINDS: [StringView<static>; 7] = [
@@ -204,6 +205,7 @@ fn givenKey(given: StringView) -> Result<PublicKey, String> {
 }
 
 fn addDevice(name: StringView, given: StringView, watches: bool, agreed: bool) -> Result<i32, String> {
+    if (Config.load().pairingRefusal() is Some(why)) { return Err(why); }
     if (!isDeviceName(name)) {
         return Err(String.from("a device's name is of letters, digits, `-`, `_` and `.`, at most 40"));
     }

@@ -22,7 +22,7 @@ impl App {
             // Which computers there are, that server's configuration has.
             this.say("Show the sessions of this computer first");
         } else if (this.config.hosts.length == 0) {
-            this.say("The configuration has no hosts");
+            this.sayNoHosts();
         } else {
             this.openField(asking);
         }

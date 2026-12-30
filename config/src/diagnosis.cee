@@ -60,6 +60,16 @@ public fn diagnosisOf(program: StringView, status: borrow JsonValue?, config: bo
     }
     out.append("\nSettings    ");
     out.append(if (others.length > 0) others.view() else "all as they come");
+    match (config.rules) {
+        Rules.None => {}
+        Rules.Hold => {
+            let count = config.fixed.length;
+            out.append(String.format($"\nFixed       {count} settings by an administrator").view());
+        }
+        Rules.Broken => { out.append("\nFixed       by an administrator, but the rules are wrong"); }
+    }
+    if (!config.allowsRemote) { out.append("\n            Other computers are turned off"); }
+    if (!config.allowsPairing) { out.append("\n            Pairing is turned off"); }
     let (commands, hosts) = (config.commands.length, config.hosts.length);
     out.append(String.format($"\nOwn         {commands} commands, {hosts} hosts").view());
     out.append("\nWrong       ");

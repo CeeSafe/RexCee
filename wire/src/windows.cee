@@ -675,10 +675,17 @@ public enum Setting {
 }
 
 const USER_KEY: usize = 0xFFFFFFFF80000001;
+const MACHINE_KEY: usize = 0xFFFFFFFF80000002;
+
+/// A text in the user's part of the registry.
+public fn settingOf(key: StringView, name: StringView) -> Setting => settingBelow(USER_KEY, key, name);
+
+/// A text in the whole computer's part, which only administrators write. One of several lines is a text with line ends.
+public fn machineSettingOf(key: StringView, name: StringView) -> Setting => settingBelow(MACHINE_KEY, key, name);
 
 /// Safety: the names end in a zero and live through the call; the room has the size that is given, in bytes. The type is
 /// RegGetValueW's.
-public fn settingOf(key: StringView, name: StringView) -> Setting {
+fn settingBelow(root: usize, key: StringView, name: StringView) -> Setting {
     let at = loaded("advapi32.dll", "RegGetValueW");
     if (at == 0) { return Setting.Unreadable; }
     let (wideKey, wideName) = (wide(key), wide(name));
@@ -691,16 +698,19 @@ public fn settingOf(key: StringView, name: StringView) -> Setting {
         let read = at as extern "C" fn(usize, *u16, *u16, u32, *mut u32, *mut u16, *mut u32) -> i32;
         // RRF_RT_ANY | RRF_NOEXPAND
         status = read(
-            USER_KEY, wideKey.view()
+            root, wideKey.view()
                 .ptr, wideName.view().ptr, 0x1000FFFF, borrow mut kind as *mut u32, room.viewMut().ptr,
             borrow mut size as *mut u32,
         );
     }
     // ERROR_FILE_NOT_FOUND; REG_SZ and REG_EXPAND_SZ
     if (status == 2) { return Setting.Missing; }
-    if (status != 0 || (kind != 1 && kind != 2)) { return Setting.Unreadable; }
+    let isLines = kind == 7 && root == MACHINE_KEY;
+    if (status != 0 || (kind != 1 && kind != 2 && !isLines)) { return Setting.Unreadable; }
     var end = (size / 2) as usize;
     while (end > 0 && room[end - 1] == 0) { end -= 1; }
+    // REG_MULTI_SZ has a zero after each line.
+    if (isLines) { for (i in 0..end) { if (room[i] == 0) { room[i] = 10; } } }
     let text = narrow(room[..end]) ?? { return Setting.Unreadable; };
     return Setting.Text(text, kind == 2);
 }

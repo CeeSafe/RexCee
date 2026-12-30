@@ -1,0 +1,135 @@
+// What an administrator fixes for all users of a computer: settings that the users' own files cannot change, and whether other computers
+// may be reached and paired at all. It stands where only an administrator can write; nothing the user sets points elsewhere.
+
+import rex_wire;
+
+/// How far the administrator's text goes.
+@derive(Equal)
+public enum Rules {
+    /// There is none.
+    None,
+    Hold,
+    /// It is there but cannot be trusted or understood: what it could forbid is forbidden.
+    Broken,
+}
+
+const RULES_KEY: StringView<static> = "SOFTWARE\\Policies\\RexCee";
+const RULES_NAME: StringView<static> = "Fixed";
+
+/// Where the administrator's text is.
+public fn rulesPlace() -> String => if (onWindows()) String.format($"HKLM\\{RULES_KEY}\\{RULES_NAME}")
+    else if (systemName() == "mac") String.from(
+        "/Library/Application Support/RexCee/fixed",
+    ) else String.from("/etc/rexcee/fixed");
+
+/// Whether nobody but root could have written this: it is root's, and neither a group nor others may write.
+public fn onlyRoots(owner: u32, permissions: u32) -> bool => owner == 0 && permissions & 0o022 == 0;
+
+fn isRoots(path: StringView) -> bool => match (File.status(path)) {
+    Ok(status) => onlyRoots(status.user, status.permissions),
+    Err(_) => false,
+};
+
+impl Config {
+    /// Takes the administrator's rules over what the user has set.
+    fn takeRulesHere(borrow mut this) {
+        let place = rulesPlace();
+        if (onWindows()) {
+            // Only administrators may write below this key.
+            match (machineSettingOf(RULES_KEY, RULES_NAME)) {
+                Setting.Text(text, _) => { this.fix(text.view()); }
+                Setting.Missing => {}
+                Setting.Unreadable => { this.distrust("it cannot be read as text"); }
+            }
+            return;
+        }
+        if (!isThere(place.view())) { return; }
+        let folder = place.view()[..place.view().lastIndexOf("/") ?? 0];
+        if (!isRoots(folder) || !isRoots(place.view())) {
+            this.distrust("it and its folder must be root's, and nobody else may write them");
+            return;
+        }
+        match (textOf(place.view())) {
+            Some(text) => { this.fix(text.view()); }
+            null => { this.distrust("it cannot be read as text"); }
+        }
+    }
+
+    fn distrust(borrow mut this, why: StringView) {
+        this.rules = Rules.Broken;
+        this.allowsRemote = false;
+        this.allowsPairing = false;
+        this.hosts.clear();
+        this.rulesWrong.push(String.from(why));
+    }
+
+    /// Takes the rules from a text: `name = value` lines as in the user's file, without conditions.
+    public fn fix(borrow mut this, text: StringView) {
+        this.rules = Rules.Hold;
+        var number: usize = 0;
+        for (whole in text.split("\n")) {
+            number += 1;
+            let line = whole.trim();
+            if (line.length == 0 || line.startsWith("#")) { continue; }
+            let halves = line.splitOnce("=") ?? {
+                this.distrust(String.format($"line {number}: a line is `name = value`").view());
+                continue;
+            };
+            let (name, value) = (halves.left.trim(), halves.right.trim());
+            if (name == "managed-by") {
+                this.managedBy = String.from(value);
+            } else if (name == "remote" || name == "pairing") {
+                let on = switchOf(value) ?? {
+                    this.distrust(String.format($"line {number}: {name} is on or off").view());
+                    continue;
+                };
+                // `on` is as without the line: it lets nothing in that another line forbids.
+                if (!on && name == "remote") { this.allowsRemote = false; }
+                if (!on) { this.allowsPairing = false; }
+            } else if (settingOfName(name) is Some(one)) {
+                if (this.takeSetting(one, value) is Some(wrong)) {
+                    this.distrust(String.format($"line {number}: {wrong}").view());
+                    continue;
+                }
+                if (!this.isFixed(name)) { this.fixed.push(String.from(name)); }
+            } else {
+                // Perhaps for a later RexCee. The others count.
+                this.rulesWrong.push(String.format($"line {number}: nothing that can be fixed is called {name}"));
+            }
+        }
+        if (!this.allowsRemote) { this.hosts.clear(); }
+    }
+
+    public fn isFixed(borrow this, name: StringView) -> bool {
+        for (i in 0..this.fixed.length) { if (this.fixed[i].view() == name) { return true; } }
+        return false;
+    }
+
+    /// Who fixed it, for the user to ask.
+    public fn fixer(borrow this) -> String => if (this.managedBy.length > 0) this.managedBy.clone()
+        else String.from("this computer's administrator");
+
+    /// Why other computers are out of reach, if they are.
+    public fn remoteRefusal(borrow this) -> String? {
+        if (this.allowsRemote) { return null; }
+        let who = this.fixer();
+        return Some(String.format($"other computers were turned off by {who}: see `rexcee config fixed`"));
+    }
+
+    public fn pairingRefusal(borrow this) -> String? {
+        if (this.allowsPairing) { return null; }
+        let who = this.fixer();
+        return Some(String.format($"pairing was turned off by {who}: see `rexcee config fixed`"));
+    }
+}
+
+/// Why the user's file is not to be given a value for this: it would not count.
+fn whyFixed(name: StringView) -> String? {
+    let config = Config.load();
+    if (config.isFixed(name)) {
+        let who = config.fixer();
+        return Some(String.format($"{name} was fixed by {who}"));
+    }
+    if (name.startsWith("host ")) { return config.remoteRefusal(); }
+    return null;
+}

@@ -347,6 +347,10 @@ impl App {
         this.noticeUntil = Timer.now() + NOTICE_MS;
     }
 
+    fn sayNoHosts(borrow mut this) {
+        this.say((this.config.remoteRefusal() ?? String.from("The configuration has no hosts")).view());
+    }
+
     fn connect(borrow mut this) {
         this.tiles.clear();
         this.keyed = 0;

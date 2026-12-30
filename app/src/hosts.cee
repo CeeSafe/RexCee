@@ -54,7 +54,7 @@ impl App {
     fn stepHost(borrow mut this) {
         let hosts = borrow this.config.hosts;
         if (hosts.length == 0) {
-            this.say("The configuration has no hosts");
+            this.sayNoHosts();
             return;
         }
         let next = match (this.config.hostOf(this.host.view())) { Some(i) => i + 1, null => 0 };

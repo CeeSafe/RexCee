@@ -685,6 +685,7 @@ public fn wholePath(path: StringView) -> String {
 public fn keepSetting(name: StringView, value: StringView) -> Result<String, String> {
     let one = settingOfName(name) ?? { return Err(String.format($"nothing is called {name}")); };
     if (value.contains("\n")) { return Err(String.from("a value is one line")); }
+    if (whyFixed(name) is Some(why)) { return Err(why); }
     var trial = Config.usual();
     if (trial.takeSetting(one, value.trim()) is Some(wrong)) { return Err(wrong); }
     let path = configPath() ?? { return Err(String.from("there is no folder for it")); };

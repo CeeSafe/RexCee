@@ -48,6 +48,7 @@ public fn dropHost(name: StringView) -> String? {
 
 /// Changes a computer's name, address or program; what is null stays. What is wrong, else null.
 public fn changeHost(name: StringView, newName: StringView?, address: StringView?, program: StringView?) -> String? {
+    if (Config.load().remoteRefusal() is Some(why)) { return Some(why); }
     let path = configPath() ?? { return Some(String.from("there is no folder for it")); };
     let text = textOf(path.view()) ?? { return Some(String.format($"{path} cannot be read as text")); };
     let before = Config.read(text.view());

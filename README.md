@@ -201,6 +201,9 @@ is. `tray = off` in the configuration does without it.
 `rexcee config check` tells what is wrong, with its line; `rexcee config reload` has the server and every window read it again. A
 wrong line is passed over, and the others count. `rexcee keys` lists the commands and their keys.
 
+On a company's computers an administrator can fix settings for all users, and turn off other computers and pairing:
+docs/ADMINISTRATORS.md. `rexcee config fixed` tells what was fixed.
+
 ### Commands of your own
 
 The configuration can have conditions, commands and what is to be done when something happens:

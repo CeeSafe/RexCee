@@ -59,7 +59,7 @@ A fifth comparison, after 1.5.1, read the pages on custom UI, program resume and
 | 44 | **Programs that say how they start again** (the Program Resume Protocol, OSC 7577), with the user's consent, beside `rexcee resume` | done: Enter starts it from the new shell, and no shell reads its words. Not: as the block's first process in place of a shell; not tried on Windows |
 | 45 | **Coding agents.** `rexcee guide` put where each agent looks for it, kept up to date and taken away again | done: `rexcee agents` for Claude Code, Codex, OpenCode, Pi and Antigravity; sessions of the first two come back after a restart, but not on Windows. Not: names of sessions by their task; tried with programs that play the agents, not with the agents themselves |
 | 46 | **Keys in the settings.** Pressed instead of written, grouped, and searched by what they are | done: also the quick terminal's key. Not: keys that follow one another, which are written in the file |
-| 47 | **Rules for a company's computers.** Settings that an administrator fixes in a file that the user cannot change | next |
+| 47 | **Rules for a company's computers.** Settings that an administrator fixes in a file that the user cannot change | done: docs/ADMINISTRATORS.md. Also turns off other computers, and pairing. Not: a profile of macOS, and an oldest version |
 
 These wait for CeeUI or CeeSafe: ligatures, the pace of the cursor's blinking, smooth scrolling, trackpad
 gestures, animations, an icon in Linux's tray, windows whose background alone is clear, and edges of terminals in a program's colour.

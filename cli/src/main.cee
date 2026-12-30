@@ -384,8 +384,8 @@ fn commandLine() -> Result<Command, ArgError> {
     all.subcommand(marks)?;
 
     var config = Command.create("config", "Check the configuration, or have it read again")?;
-    config.argument(Arg.named("what").required().choices(["path", "check", "reload", "init"][..])
-        .help("init writes a file with all that can be set"))?;
+    config.argument(Arg.named("what").required().choices(["path", "check", "reload", "init", "fixed"][..])
+        .help("init writes a file with all that can be set, fixed tells what an administrator fixed"))?;
     config.option(jsonOption())?;
     all.subcommand(config)?;
 
@@ -1033,6 +1033,12 @@ fn perform(all: borrow Matches) -> Result<i32, String> {
             return if (m.flag("end")) endCarried(host, token) else carry(host, token);
         }
         "pipe" => {
+            let config = Config.load();
+            if (config.remoteRefusal() is Some(why)) { return Err(why); }
+            // ssh tells the asked command to one that stands beside a key, as those of paired devices do.
+            if (Environment.variable("SSH_ORIGINAL_COMMAND").isSome()) {
+                if (config.pairingRefusal() is Some(why)) { return Err(why); }
+            }
             var own = Caller.open(true)?;
             // A window that lends its agent asked ssh for this too. One that is limited cannot lend.
             let agent = Environment.variable("SSH_AUTH_SOCK") ?? "";
@@ -1619,6 +1625,7 @@ fn configure(m: borrow Matches) -> Result<i32, String> {
         Console.writeLine(writeSample()?.view());
         return Ok(0);
     }
+    if (what == "fixed") { return tellFixed(Config.load(), m.flag("json")); }
     let path = configPath() ?? { return Err(text("there is no folder for it")); };
     let there = isThere(path.view());
     if (what == "path") {
@@ -1647,6 +1654,56 @@ fn configure(m: borrow Matches) -> Result<i32, String> {
         printProblems(config, true);
     }
     return Ok(if (config.problems.length == 0) 0 else 1);
+}
+
+/// What an administrator has fixed on this computer. 1 when there is something wrong with it.
+fn tellFixed(config: borrow Config, asJson: bool) -> Result<i32, String> {
+    let place = rulesPlace();
+    let state: StringView = match (config.rules) {
+        Rules.None => "none",
+        Rules.Hold => "valid",
+        Rules.Broken => "broken",
+    };
+    if (asJson) {
+        var out = JsonValue.object();
+        out.insert("place", JsonValue.string(place.view()));
+        out.insert("state", JsonValue.string(state));
+        out.insert("managedBy", JsonValue.string(config.managedBy.view()));
+        out.insert("remote", JsonValue.fromBool(config.allowsRemote));
+        out.insert("pairing", JsonValue.fromBool(config.allowsPairing));
+        var all = JsonValue.object();
+        for (i in 0..config.fixed.length) {
+            let name = config.fixed[i].view();
+            all.insert(name, JsonValue.string(config.valueOf(name).view()));
+        }
+        out.insert("settings", all);
+        var wrong = JsonValue.array();
+        for (i in 0..config.rulesWrong.length) { wrong.push(JsonValue.string(config.rulesWrong[i].view())); }
+        out.insert("problems", wrong);
+        printJson(out);
+        return Ok(if (config.rulesWrong.length > 0) 1 else 0);
+    }
+    if (config.rules == Rules.None) {
+        Console.writeLine($"nothing is fixed: {place} is not there");
+        return Ok(0);
+    }
+    let who = config.fixer();
+    Console.writeLine($"fixed by {who}, in {place}");
+    if (config.rules == Rules.Broken) {
+        Console.writeLine("what is written there cannot be relied on, so all that it could turn off is off");
+    }
+    if (!config.allowsRemote) { Console.writeLine("other computers: off"); }
+    if (!config.allowsPairing) { Console.writeLine("pairing: off"); }
+    for (i in 0..config.fixed.length) {
+        let name = config.fixed[i].view();
+        let value = config.valueOf(name);
+        Console.writeLine($"{name} = {value}");
+    }
+    for (i in 0..config.rulesWrong.length) {
+        let wrong = config.rulesWrong[i].view();
+        Console.writeErrorLine($"{place}: {wrong}");
+    }
+    return Ok(if (config.rulesWrong.length > 0) 1 else 0);
 }
 
 /// As compilers write them, so that editors find the place.

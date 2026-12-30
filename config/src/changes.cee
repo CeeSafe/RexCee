@@ -52,6 +52,7 @@ public fn keepLines(lines: Slice<String>) -> Result<String, String> {
     for (line in lines) {
         let halves = line.view().splitOnce(" = ") ?? { continue; };
         if (line.view().contains("\n")) { return Err(String.from("a value is one line")); }
+        if (whyFixed(halves.left) is Some(why)) { return Err(why); }
         // By itself first, which tells what is wrong with it and not with another.
         let alone = Config.read(line.view());
         if (alone.problems.length > 0) { return Err(alone.problems[0].what.clone()); }
@@ -67,6 +68,7 @@ public fn keepLine(name: StringView, value: StringView) -> Result<String, String
 
 /// Takes the lines out that set this, so that it is as usual again. Those under a condition stay, and are told of.
 public fn dropLine(name: StringView) -> Result<String, String> {
+    if (whyFixed(name) is Some(why)) { return Err(why); }
     let path = pathToChange()?;
     let before = textToChange(path.view())?;
     let made = linesWithout(before.view(), (line) => setsThis(line, name));

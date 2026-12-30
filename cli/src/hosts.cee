@@ -8,6 +8,7 @@ import rex_model;
 import rex_wire;
 
 fn hostNamed(config: borrow Config, name: StringView) -> Result<Host, String> {
+    if (config.remoteRefusal() is Some(why)) { return Err(why); }
     if (config.hostOf(name) is Some(i)) {
         return Ok(Host {
             name: config.hosts[i].name.clone(),
@@ -61,6 +62,7 @@ fn placeFor(config: borrow Config, given: StringView) -> (String, bool) {
 
 /// The command that copies.
 fn copyWords(config: borrow Config, from: StringView, to: StringView) -> Result<Vector<String>, String> {
+    if (config.remoteRefusal() is Some(why)) { return Err(why); }
     let (source, sourceAway) = placeFor(config, from);
     let (target, targetAway) = placeFor(config, to);
     if (!sourceAway && !targetAway) {

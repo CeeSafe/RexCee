@@ -420,6 +420,14 @@ impl App {
         }
         let value = this.config.valueOf(one.name);
         let usual = Config.usual().valueOf(one.name).view() == value.view();
+        if (this.config.isFixed(one.name)) {
+            let who = this.config.fixer();
+            this.formRow(mut ui, one.title);
+            ui.label(if (value.length > 0) value.view() else "none", TextStyle.of().size(14.0).color(c.quiet));
+            ui.close();
+            formNote(mut ui, c, String.format($"Fixed by {who}").view());
+            return;
+        }
         var next: String? = null;
         var drops = false;
         ui.open(Style.column().w(Size.grow()));
@@ -564,6 +572,11 @@ impl App {
 
     fn formComputers(borrow mut this, ui: borrow mut Ui, metrics: borrow Raster) {
         let c = this.colors;
+        if (!this.config.allowsRemote) {
+            let who = this.config.fixer();
+            formNote(mut ui, c, String.format($"Other computers were turned off by {who}").view());
+            return;
+        }
         formNote(mut ui, c, "Other computers that have RexCee. The address is as ssh takes it: me@laptop.local");
         for (i in 0..this.config.hosts.length) {
             let name = this.config.hosts[i].name.clone();
@@ -579,6 +592,10 @@ impl App {
             let next = this.formText(mut ui, metrics, place.view(), address.view(), "me@computer", 260.0);
             let removes = formButton(mut ui, c, gone.view(), if (asked) "Really Remove" else "Remove", asked);
             ui.close();
+            if (this.config.isFixed("ssh-agent-for")) {
+                let who = this.config.fixer();
+                formNote(mut ui, c, String.format($"Who may use your SSH agent was fixed by {who}").view());
+            }
             this.formRow(mut ui, "    May use the keys of your SSH agent");
             var lends = this.config.lendsTo(name.view());
             let turned = Controls.switchToggle(
