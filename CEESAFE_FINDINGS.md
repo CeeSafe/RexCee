@@ -20,6 +20,22 @@ it says. **Gap**: something is missing. **Papercut**: it works, but costs time. 
 | 13 | ceesafec | Gap | One package cannot have sources, C types or C constants for one system | worked around |
 | 14 | ceesafec check | Papercut | `--target` does not find C declarations that fail to compile for that system | build instead |
 
+## Looked at again on 31 December 2026
+
+With ceesafec 0.95.140, CeeUI 0.13.0 and the terminal of CeeSafe's editor as of that day. "Tried" means by a small program; the others were
+read in the sources and the documentation. RexCee still has all of its workarounds.
+
+| State | Findings |
+|---|---|
+| Fixed, tried | 1, 2, 3, 7, 8, 9, 20, 39, 44 |
+| Fixed, read | 14 (the help says it), 26, 28 |
+| In part | 6 (`takeKeys`), 13 (conditions on C items, tried; no sources for one system), 21 and 29 (ceeui-pack puts an icon into a Mac's app, and an icon, a name and a version into a Windows program; no second program, address scheme or signing for others), 34 (`Ui.roomLeft`) |
+| Open | 4, 5, 10, 11, 12, 15, 16, 18, 19, 22, 23, 24, 25, 27, 30, 31, 32, 33, 35, 36, 37, 38, 40, 41, 42, 43, 45 |
+| No gap | 17 |
+
+How to use 1: one `extern` block, and in it two names of one's own, each with its `@cfg` and `@cname("poll")`. For 9: `[patch]` in the
+app's ceesafe.toml.
+
 ## 1. One C function cannot have a type for each system
 
 `poll`'s count is `nfds_t`: `unsigned int` on macOS and `unsigned long` on Linux. Two declarations under opposite `@cfg`
